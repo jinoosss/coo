@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"strconv"
 
 	"github.com/gnolang/gno/gnovm/pkg/gnolang"
@@ -208,6 +209,17 @@ func (r *Reader) IsKeeper(ctx context.Context, addr string) (bool, error) {
 	}
 
 	return ParseBool(raw)
+}
+
+// GasPrice reads the chain gas price (auth/gasprice) in ugnot per 1000
+// gas.
+func (r *Reader) GasPrice(ctx context.Context) (*big.Rat, error) {
+	p, err := r.rpc.GasPrice(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return p.Per1000()
 }
 
 // ChainID reads coo.ConfigJSON().chainId, used at startup to catch a

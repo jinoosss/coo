@@ -67,8 +67,8 @@ func TestLoad_MnemonicGuard(t *testing.T) {
 
 func TestLoad_AssetAllowlistAndGasPriceCap(t *testing.T) {
 	c, err := Load()
-	if err != nil || c.AssetAllowlist != nil || c.MaxGasPrice != nil {
-		t.Fatalf("defaults: every asset, no cap: %+v %v", c, err)
+	if err != nil || c.AssetAllowlist != nil || c.MaxGasPrice == nil || c.MaxGasPrice.RatString() != "5" {
+		t.Fatalf("defaults: every asset, a cap of 5: %+v %v", c, err)
 	}
 
 	t.Setenv("COO_ASSET_ALLOWLIST", " gno.land/r/demo/defi/foo20.FOO , ,gno.land/r/x/bar.BAR")
@@ -95,6 +95,42 @@ func TestLoad_AssetAllowlistAndGasPriceCap(t *testing.T) {
 		if _, err := Load(); err == nil {
 			t.Fatalf("%q accepted", bad)
 		}
+	}
+
+	// A fixed fee has no cap: it does not depend on the gas price.
+	t.Setenv("COO_MAX_GAS_PRICE", "")
+	t.Setenv("COO_GAS_FEE", "50000ugnot")
+
+	if c, err = Load(); err != nil || c.MaxGasPrice != nil || len(c.Notices) != 0 {
+		t.Fatalf("fixed fee: %v %v %q", c.MaxGasPrice, err, c.Notices)
+	}
+}
+
+// The keeper role is checked every minute and the gas price every 10s by
+// default; an interval must be above 0.
+func TestLoad_RelayCheckIntervals(t *testing.T) {
+	c, err := Load()
+	if err != nil || c.RoleInterval != time.Minute || c.GasPriceInterval != 10*time.Second {
+		t.Fatalf("defaults: %v %v %v", c.RoleInterval, c.GasPriceInterval, err)
+	}
+
+	t.Setenv("COO_ROLE_INTERVAL", "5m")
+	t.Setenv("COO_GAS_PRICE_INTERVAL", "3s")
+
+	if c, err = Load(); err != nil || c.RoleInterval != 5*time.Minute || c.GasPriceInterval != 3*time.Second {
+		t.Fatalf("set: %v %v %v", c.RoleInterval, c.GasPriceInterval, err)
+	}
+
+	for _, k := range []string{"COO_ROLE_INTERVAL", "COO_GAS_PRICE_INTERVAL"} {
+		for _, bad := range []string{"0s", "-1s", "often"} {
+			t.Setenv(k, bad)
+
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), k) {
+				t.Fatalf("%s=%q: %v", k, bad, err)
+			}
+		}
+
+		t.Setenv(k, "")
 	}
 }
 

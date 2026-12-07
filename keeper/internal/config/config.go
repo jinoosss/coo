@@ -50,7 +50,8 @@ type Config struct {
 	// fee per transaction in ugnot ("50000ugnot").
 	GasFee string
 	// MaxGasPrice caps the chain's gas price when GasFee is "auto", in
-	// ugnot per 1000 gas ("2.5", "3"); nil means no cap.
+	// ugnot per 1000 gas ("2.5", "3"; default DefaultMaxGasPrice): above
+	// it claims wait. nil means no cap ("0", or a fixed GasFee).
 	MaxGasPrice *big.Rat
 	MinClaimFee int64 // ugnot; claims of campaigns paying a lower claim fee are refused
 	// AssetAllowlist lists the GRC20 tokens whose claims this keeper relays;
@@ -112,6 +113,11 @@ type Config struct {
 	MinBalance      int64 // ugnot; claims are refused below it (0 disables)
 	BalanceInterval time.Duration
 	AlertWebhookURL string
+	// RoleInterval and GasPriceInterval are how often the keeper role and
+	// the chain gas price are checked: without the role, or above
+	// MaxGasPrice, claims wait.
+	RoleInterval     time.Duration
+	GasPriceInterval time.Duration
 
 	// Event indexer (live claim notifications).
 	Indexer       bool
@@ -270,7 +276,9 @@ func loadGas(c *Config) error {
 	// wallet. Unset: every asset.
 	c.AssetAllowlist = split(os.Getenv("COO_ASSET_ALLOWLIST"))
 
-	if c.MaxGasPrice, err = ratEnv("COO_MAX_GAS_PRICE"); err != nil {
+	// Above this chain gas price (ugnot per 1000 gas) claims wait; "0" sends
+	// at any price.
+	if c.MaxGasPrice, err = ratEnv("COO_MAX_GAS_PRICE", DefaultMaxGasPrice); err != nil {
 		return err
 	}
 
@@ -319,9 +327,11 @@ func checkGasFee(c *Config) error {
 			"for a campaign paying that claim fee loses money; prefer COO_GAS_FEE=auto", c.GasFee, c.MinClaimFee))
 	}
 
-	if c.MaxGasPrice != nil {
+	if env("COO_MAX_GAS_PRICE", "") != "" {
 		c.Notices = append(c.Notices, "COO_MAX_GAS_PRICE only applies to COO_GAS_FEE=auto; it is ignored with a fixed fee")
 	}
+
+	c.MaxGasPrice = nil
 
 	return nil
 }
@@ -438,7 +448,8 @@ func loadProxy(c *Config) error {
 	return nil
 }
 
-// loadBalance reads the balance monitor settings.
+// loadBalance reads the balance, keeper role and gas price monitor
+// settings.
 func loadBalance(c *Config) error {
 	var err error
 	if c.MinBalance, err = nonNegIntEnv("COO_MIN_BALANCE", 1_000_000); err != nil {
@@ -447,6 +458,27 @@ func loadBalance(c *Config) error {
 
 	if c.BalanceInterval, err = durEnv("COO_BALANCE_INTERVAL", "30s"); err != nil {
 		return err
+	}
+
+	intervals := []struct {
+		dst *time.Duration
+		key string
+		def string
+	}{
+		{&c.RoleInterval, "COO_ROLE_INTERVAL", "60s"},
+		{&c.GasPriceInterval, "COO_GAS_PRICE_INTERVAL", "10s"},
+	}
+	for _, f := range intervals {
+		d, durErr := durEnv(f.key, f.def)
+		if durErr != nil {
+			return durErr
+		}
+
+		if d == 0 {
+			return fmt.Errorf("%s must be > 0", f.key)
+		}
+
+		*f.dst = d
 	}
 
 	c.AlertWebhookURL = os.Getenv("COO_ALERT_WEBHOOK_URL")
@@ -647,10 +679,13 @@ func depositEnv(k string) (string, error) {
 	return strconv.FormatInt(n, 10) + "ugnot", nil
 }
 
-// ratEnv parses a non-negative decimal or fraction ("2.5", "1/3"); unset,
-// empty or zero means nil.
-func ratEnv(k string) (*big.Rat, error) {
-	v := env(k, "")
+// DefaultMaxGasPrice is COO_MAX_GAS_PRICE when unset (ugnot per 1000 gas).
+const DefaultMaxGasPrice = "5"
+
+// ratEnv parses a non-negative decimal or fraction ("2.5", "1/3"); unset or
+// empty means def, zero means nil.
+func ratEnv(k, def string) (*big.Rat, error) {
+	v := env(k, def)
 	if v == "" {
 		return nil, nil //nolint:nilnil // nil: no cap
 	}

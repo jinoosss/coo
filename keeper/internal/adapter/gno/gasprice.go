@@ -22,21 +22,30 @@ type GasPrice struct {
 	Price string `json:"price"`
 }
 
+// Per1000 is the price in ugnot per 1000 gas.
+func (p GasPrice) Per1000() (*big.Rat, error) {
+	m := coinRe.FindStringSubmatch(p.Price)
+
+	gas, ok := new(big.Int).SetString(p.Gas, 10)
+	if len(m) != 3 || m[2] != "ugnot" || !ok || gas.Sign() <= 0 {
+		return nil, fmt.Errorf("unexpected gas price %q per %q gas", p.Price, p.Gas)
+	}
+
+	amount, _ := new(big.Int).SetString(m[1], 10)
+
+	return new(big.Rat).SetFrac(new(big.Int).Mul(amount, big.NewInt(1000)), gas), nil
+}
+
 // check refuses a price above limit (ugnot per 1000 gas; nil: no cap).
 func (p GasPrice) check(limit *big.Rat) error {
 	if limit == nil {
 		return nil
 	}
 
-	m := coinRe.FindStringSubmatch(p.Price)
-
-	gas, ok := new(big.Int).SetString(p.Gas, 10)
-	if len(m) != 3 || m[2] != "ugnot" || !ok || gas.Sign() <= 0 {
-		return fmt.Errorf("unexpected gas price %q per %q gas", p.Price, p.Gas)
+	per1000, err := p.Per1000()
+	if err != nil {
+		return err
 	}
-
-	amount, _ := new(big.Int).SetString(m[1], 10)
-	per1000 := new(big.Rat).SetFrac(new(big.Int).Mul(amount, big.NewInt(1000)), gas)
 
 	if per1000.Cmp(limit) > 0 {
 		return domain.Errorf(domain.CodeUnavailable,

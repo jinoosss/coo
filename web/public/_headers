@@ -1,4 +1,4 @@
-# Cloudflare response headers (copied to dist/ by vite).
+# Response headers in the _headers format of static hosts (copied to dist/ by vite).
 # X-Frame-Options: creators sign a link-derivation message here, so the app
 # must never render inside a frame. Referrer-Policy: claim URLs carry campaign
 # ids in the path (link secrets stay in the #fragment, which is never sent).

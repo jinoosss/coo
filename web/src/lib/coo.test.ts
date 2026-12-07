@@ -165,10 +165,10 @@ describe('misc', () => {
   });
 
   it('derives a realm address from its package path', () => {
-    // As the chain reports it (ConfigJSON) for this path on dev.gnoswap.
-    expect(packageAddress('gno.land/r/jinoosss/rc2/coo')).toBe('g17mkmjef20hsuswr8csxum04gvandl5snvd5g60');
-    expect(realmSpender('gno.land/r/jinoosss/rc2/coo', 'g17mkmjef20hsuswr8csxum04gvandl5snvd5g60')).toBe('g17mkmjef20hsuswr8csxum04gvandl5snvd5g60');
-    expect(() => realmSpender('gno.land/r/jinoosss/rc2/coo', BOB)).toThrow();
+    // As the realm reports it (ConfigJSON "address") for its own path.
+    expect(packageAddress('gno.land/r/jinoosss/coo')).toBe('g13s4q7t4yuwz0c4usv2746j9f7chdcl9rkedgqv');
+    expect(realmSpender('gno.land/r/jinoosss/coo', 'g13s4q7t4yuwz0c4usv2746j9f7chdcl9rkedgqv')).toBe('g13s4q7t4yuwz0c4usv2746j9f7chdcl9rkedgqv');
+    expect(() => realmSpender('gno.land/r/jinoosss/coo', BOB)).toThrow();
   });
 
   it('describes realm errors', () => {

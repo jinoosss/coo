@@ -54,7 +54,7 @@ creator ──CreateCampaign(+deposit)──▶  realm  ◀──Claim(signed)�
 
 ## Contracts
 
-Eight packages, deployed in this order. `<ns>` is the deploy namespace (`jinoosss` in the repository; `scripts/deploy.sh` rewrites every path).
+Eight packages, deployed in this order. `<ns>` is the namespace (`jinoosss` in the repository); deploying under another namespace changes every package path and import.
 
 | Package | Kind | Responsibility |
 | ------- | ---- | -------------- |
@@ -188,16 +188,15 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  U[Users] --> CF[Cloudflare Workers<br/>static SPA + _headers/CSP]
-  U --> T[HTTPS reverse proxy<br/>or tunnel]
-  T --> K["coo-keeper@&lt;name&gt;<br/>systemd, 127.0.0.1"]
+  U[Users] --> W[Static host<br/>web/dist + _headers/CSP]
+  U --> P[HTTPS reverse proxy]
+  P --> K["coo-keeper<br/>127.0.0.1"]
   K --> RPC[gno.land RPC]
   U -- "wallet txs, qeval" --> RPC
 ```
 
-- **Web**: a static build (`web/dist`) served as static assets of a Cloudflare Worker (`web/wrangler.jsonc` is an example config) or by any static host that applies the same headers. The build writes the Content-Security-Policy into `_headers`.
-- **Keeper**: one service instance per chain (e.g. systemd), bound to `127.0.0.1` behind a reverse proxy or tunnel that serves HTTPS. Public settings and secrets come from two environment files on the host; the secrets file is readable only by the keeper.
-- **Realm**: deployed and configured with `scripts/deploy.sh` and `scripts/register-keeper.sh`.
-- **Reference deployment**: a push to `chain/dev` or `chain/onyx` triggers a separate deployment repository (`.github/workflows/deploy-dispatch.yml`), which deploys the contracts, keeper and web app for that chain.
+- **Web**: a static build (`web/dist`) served by any static host that answers unknown paths with `index.html` and sends the response headers of `_headers`. The build writes the Content-Security-Policy into `_headers`.
+- **Keeper**: one process per chain and key, configured only through `COO_*` environment variables, bound to `127.0.0.1` behind a reverse proxy that serves HTTPS. Its secrets come from the environment, never from the command line or the repository.
+- **Realm**: the eight packages above, then the admin and governance settings and the keeper role.
 
-Step-by-step guides: [deploy.md](deploy.md) (production) and [deploy-test.md](deploy-test.md) (gnodev, dev.gnoswap, previews).
+What to set after deploying the contracts, every keeper variable and every web build variable are in [operations.md](operations.md).

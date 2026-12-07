@@ -66,7 +66,7 @@ It is not a transaction and costs nothing.
 
 ### Pinning the site origin
 
-The message names the site origin, and a different origin derives different links. With `VITE_SITE_ORIGIN` set (recommended in production), link URLs and the message always name the canonical site, and creating, registering and recovering links is **blocked on any other origin** (PR previews, `*.workers.dev`). This keeps links recoverable on the real domain and makes a lookalike page's request visibly different. Wallets do not verify the origin of a `SignArbitrary` request, so the origin line helps users notice phishing; it does not prevent it.
+The message names the site origin, and a different origin derives different links. With `VITE_SITE_ORIGIN` set (recommended in production), link URLs and the message always name the canonical site, and creating, registering and recovering links is **blocked on any other origin** (for example a staging address). This keeps links recoverable on the real domain and makes a lookalike page's request visibly different. Wallets do not verify the origin of a `SignArbitrary` request, so the origin line helps users notice phishing; it does not prevent it.
 
 ### PINs
 
@@ -202,11 +202,11 @@ The manage and print pages open only for the campaign creator, after the wallet 
 
 ## Keeper hardening
 
-- Secrets (`COO_KEEPER_MNEMONIC`, `COO_CHALLENGE_SECRET`, `COO_TURNSTILE_SECRET`, `COO_ALERT_WEBHOOK_URL`) live in a root-owned env file, never on the command line or in the repository.
+- Secrets (`COO_KEEPER_MNEMONIC`, `COO_CHALLENGE_SECRET`, `COO_TURNSTILE_SECRET`, `COO_ALERT_WEBHOOK_URL`) reach the keeper through its environment from a file only the keeper can read, never on the command line or in the repository.
 - Off the `dev` chain the keeper refuses to start with: a public dev mnemonic, a challenge secret shorter than 32 bytes, shared QR without Turnstile, Turnstile without checkable site hostnames, a proxy-trusting setup that is reachable from outside without `COO_TRUSTED_PROXIES`, or shared QR without `COO_DATA_DIR`. A key without an explicit `COO_CHAIN_ID` is refused on any chain, and the keeper serves nothing until the realm confirms the chain id.
-- It binds `127.0.0.1` behind a reverse proxy or tunnel in production; client IPs come only from trusted proxies.
+- It binds `127.0.0.1` behind an HTTPS reverse proxy in production; client IPs come only from trusted proxies.
 - URLs in errors and logs are cut to scheme and host, since RPC, indexer and webhook URLs often carry tokens.
-- Rate limits, stream limits, the balance gate and the on-chain failure budget bound what one client can make it spend. See [deploy.md](deploy.md).
+- Rate limits, stream limits, the balance gate and the on-chain failure budget bound what one client can make it spend. See [operations.md](operations.md).
 
 ## Known limitations
 
@@ -239,7 +239,7 @@ The manage and print pages open only for the campaign creator, after the wallet 
 **Operators**
 
 - Set `VITE_SITE_ORIGIN` to the canonical domain.
-- Run the keeper with `COO_DATA_DIR`, Turnstile, trusted proxies and secrets in a `0600`/`0640` env file.
+- Run the keeper with `COO_DATA_DIR`, Turnstile, trusted proxies and secrets only the keeper can read ([operations.md](operations.md)).
 - Restrict relayed tokens with `COO_ASSET_ALLOWLIST`; watch `COO_MIN_BALANCE` alerts.
 - Keep the keeper role on the keeper's account (the keeper warns at startup without it): without the role its claims pay it no fee, and it cannot gatekeep shared QRs.
 - Grant `treasury_manager` to a key other than the admin's, and guard the admin key.

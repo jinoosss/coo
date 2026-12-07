@@ -63,7 +63,7 @@
 coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 ```
 
-- `<realmPath>`는 배포된 realm 경로다. 기본값은 `gno.land/r/jinoosss/coo`이고, 다른 namespace에 배포하면(`NAMESPACE=<이름>`) `gno.land/r/<이름>/coo`가 된다. realm이 init에서 읽은 자기 패키지 경로, 키퍼 `COO_REALM`, 웹 `VITE_REALM`이 모두 같아야 한다.
+- `<realmPath>`는 배포된 realm 경로다. 기본값은 `gno.land/r/jinoosss/coo`이고, 다른 namespace `<ns>`에 배포하면 `gno.land/r/<ns>/coo`가 된다. realm이 init에서 읽은 자기 패키지 경로, 키퍼 `COO_REALM`, 웹 `VITE_REALM`이 모두 같아야 한다.
 
 - 링크 키로 이 UTF-8 바이트열에 ed25519 서명을 하고, 결과를 hex 128자로 보낸다.
 - 체인, realm, 캠페인, 수령인, 수수료 수령자(keeper)가 모두 서명에 묶인다. 그래서 중간에 가로챈 사람이 돈의 목적지를 바꿀 수 없다.
@@ -86,7 +86,7 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 | `gno.land/r/jinoosss/coo/treasury`  | realm | 서비스 수수료를 받는 금고. access realm의 `treasury_manager` role(id 2)이 `Withdraw`/`WithdrawToken`한다.                                                              |
 | `gno.land/r/jinoosss/coo`           | realm | 공개 API. 권한, 자산 이동(`Asset` 인터페이스: ugnot·GRC20), 이벤트와 조회 JSON을 맡고 규칙은 `campaign/v0`, 저장은 `coo/v0`에 맡긴다.                                       |
 
-- 다른 namespace로 배포하면(`scripts/deploy.sh <ns>`) 모든 경로의 `jinoosss`가 모두 `<ns>`로 바뀐다. `docs/deploy.md` 참고.
+- 다른 namespace `<ns>`로 배포하면 모든 경로와 import의 `jinoosss`가 모두 `<ns>`로 바뀐다. [operations.ko.md](operations.ko.md) 참고.
 - 버전을 올릴 때는 새 경로(`.../v2`)로 배포한다. 배포된 패키지는 고칠 수 없다.
 
 ### 캠페인 모드
@@ -318,7 +318,7 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
 
 | 메서드·경로                                               | 설명                                                                                                                                                                                                                                  |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /healthz`                                            | 프로세스가 요청을 받는 동안 항상 **200**이다(liveness). 본문 `{status: ok\|low_balance, keeper, balance, minBalance, checkedAt, balanceError?, indexedHeight}`에 잔고 상태를 담는다. 배포 확인·재시작 정책에는 이것을 쓴다. |
+| `GET /healthz`                                            | 프로세스가 요청을 받는 동안 항상 **200**이다(liveness). 본문 `{status: ok\|low_balance, keeper, balance, minBalance, checkedAt, balanceError?, indexedHeight}`에 잔고 상태를 담는다. 릴리스 뒤 상태 확인과 재시작 정책에는 이것을 쓴다. |
 | `GET /readyz`                                             | 본문은 `/healthz`와 같다. 잔고가 `COO_MIN_BALANCE`보다 적으면(`status: low_balance`) **503**이다(claim을 받을 수 있는지). 로드밸런서가 claim 트래픽을 보낼지 정할 때 쓴다. |
 | `GET /v1/config`                                          | `{chainId, realm, keeper, minClaimFee, assets?, shared:{enabled, powBits, captchaSiteKey?}, features:{events}}`를 반환한다. `minClaimFee`는 `COO_MIN_CLAIM_FEE`다(ugnot, 문자열. `"0"`이면 claim 수수료와 상관없이 받는다). 이 키퍼는 `claimFee`가 이 값 이상인 캠페인만 전달한다. `assets`는 `COO_ASSET_ALLOWLIST`를 켰을 때만 있고, 이 키퍼가 전달하는 자산 목록이다(없으면 모든 자산). shared 캠페인의 gatekeeper는 이 `keeper` 주소여야 하고, 그 주소가 realm에 키퍼로 등록돼 있어야 한다.                             |
 | `GET /v1/challenge?campaignId=N`                          | `{challenge, bits, expiresAt}`. shared claim에 쓰는 PoW 문제다.                                                                                                                                                                       |
@@ -434,74 +434,12 @@ claim tx에는 메시지와 무관한 고정 비용(서명 검증, 계정 처리
 
 ### 환경변수
 
-| 변수                                             | 기본값                        | 설명                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------------------------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `COO_KEEPER_ADDR` | `:8095` | 받을 주소다. `:8095`는 모든 인터페이스다. 프록시 뒤에서는 `127.0.0.1:8095`로 묶는다(아래 `COO_TRUST_PROXY`). dev가 아닌 체인에서 loopback이 아닌 주소면 시작할 때 경고를 남긴다. |
-| `COO_RPC_URL`                                    | `http://127.0.0.1:26657`      |                                                                                                                                                                                                                                                                                                                                                                                               |
-| `COO_CHAIN_ID`                                   | `dev`                         | 시작할 때 realm이 알려주는 chain id와 다르면 시작하지 않는다. `COO_KEEPER_MNEMONIC`을 설정했으면 이 값도 직접 설정해야 한다(`dev` 기본값은 키가 없을 때만 쓴다). dev가 아닌 체인의 키퍼는 realm이 응답할 때까지 아무것도 받지 않고 간격을 늘려 가며(1초에서 두 배씩, 최대 30초, 시도마다 로그) 다시 확인한다. dev 체인은 경고만 남긴다.                                                                                                                                                                                                                                                                                                                                 |
-| `COO_REALM`                                      | `gno.land/r/jinoosss/coo`     |                                                                                                                                                                                                                                                                                                                                                                                               |
-| `COO_KEEPER_MNEMONIC`                           | dev 체인이면 dev `keeper` 키 | dev가 아닌 체인에서는 필수다. `config/dev-accounts.json`의 공개 니모닉(platform, alice, keeper, bob)은 dev가 아닌 체인에서 모두 거부한다.                                                                                                                                                                                                                                                                                                     |
-| `COO_GAS_WANTED` | `40000000` | ugnot 선물 claim의 gas 한도다(0보다 커야 한다). 실제로는 시뮬레이션 값 + 여유분을 쓴다. gnodev 측정(gno 4c8ca191a, claim 수수료 전): fixed claim 약 22M(요청 약 27M), shared claim 약 27M(요청 약 33M), sealed claim 약 30M. role을 가진 키퍼에게 claim 수수료를 주는 지금의 fixed claim은 약 26–27M이다. |
-| `COO_GAS_WANTED_GRC20` | `50000000` | GRC20 선물 claim의 gas 한도다(0보다 커야 한다). |
-| `COO_MAX_GAS_PRICE` | (없음) | `COO_GAS_FEE=auto`일 때 체인 gas price의 상한이다. 단위는 1000 gas당 ugnot(`3`, `2.5`)이다. 넘으면 tx를 보내지 않고 `unavailable`로 거절해, 사용자가 자기 지갑으로 받게 한다. 혼자 나가는 claim의 수수료(gas price × 그 gasWanted. fixed claim은 약 26–27M gas)가 전달하는 캠페인의 claim 수수료(기본 50,000ugnot)보다 작게 유지되도록 정한다(묶음 claim은 claim당 gas가 훨씬 적다). `0`이나 빈 값이면 상한이 없다. |
-| `COO_ASSET_ALLOWLIST` | (없음: 모든 자산) | 이 키퍼가 전달할 GRC20 토큰 키 목록이다(쉼표 구분, `gno.land/r/demo/defi/foo20.FOO`). ugnot은 항상 전달한다. 목록에 없는 토큰의 claim은 `asset_not_served`(422)로 거절한다. 이 키퍼가 gatekeeper인 shared 캠페인에도 적용된다. 토큰을 처음 받는 주소의 claim은 그 주소의 잔고 칸(약 2KB, 약 0.2 GNOT, 기본 claim 수수료보다 크다)을 키퍼가 내므로 손해다. 받는 사람은 잔고를 비우면 그 deposit을 돌려받는다(토큰 realm이 빈 잔고 칸을 지우고, 체인이 그 deposit을 지운 쪽에 환불한다). 그래서 새 주소로 받는 claim은 단순한 비용이 아니라 키퍼의 GNOT를 빼 가는 경로다. `COO_ASSET_ALLOWLIST`는 전달할 토큰을 제한할 뿐, faucet이 있거나 공급이 값싼 토큰을 목록에 넣으면 이 경로를 막지 못한다. 누구나 토큰 캠페인을 만들 수 있으므로, 보유자에게 귀한 토큰만 이 목록에 넣는다. 나중에는 allowlist 기반으로 생성자에게 수수료를 받는 옵션을 둘 수 있다. |
-| `COO_GAS_FEE` | `auto` | `auto`(권장)는 tx마다 `auth/gasprice × 1.2`로 계산하고 `COO_MAX_GAS_PRICE`를 지킨다. 고정값(`50000ugnot`처럼 ugnot 금액)도 줄 수 있다. 고정값은 gas와 상관없이 tx마다 그대로 내고, `COO_MAX_GAS_PRICE`를 보지 않으며, 체인 최소 gas price에 묶음 tx의 gasWanted(claim 8개면 약 60M)를 곱한 값보다 작으면 체인이 거부한다. 형식이 틀리면 키퍼가 시작하지 않는다. `COO_MIN_CLAIM_FEE`를 정했고 고정값이 그보다 크면, 그 claim 수수료를 주는 캠페인의 claim을 혼자 보낼 때 손해이므로 시작할 때 알림을 남긴다. |
-| `COO_MIN_CLAIM_FEE` | `0` | `claimFee`(ugnot)가 이보다 적은 캠페인의 claim은 `fee_too_low`(422)로 거절하고, 사용자에게 자기 지갑으로 받으라고 안내한다. `0`이면 수수료와 상관없이 받는다. `COO_MIN_CARD_LEN`을 대신한다. |
-| `COO_BATCH_MAX`                                  | `8`                           | tx 하나에 묶는 claim 수의 상한이다(1–50). `1`이면 묶지 않는다.                                                                                                                                                                                                                                                                                                                                |
-| `COO_MAX_DEPOSIT`                                | `1000000ugnot`                | claim 하나가 잡을 수 있는 storage deposit의 상한이다. fixed claim은 약 2,400ugnot(24바이트), shared claim은 약 4,000ugnot(수령인 주소), 토큰을 처음 받는 주소로 가는 GRC20 선물은 토큰 realm에 약 0.2 GNOT를 잡는다.                                                                                                                                                                                                                                                                               |
-| `COO_FAIL_PER_CAMPAIGN` / `COO_FAIL_PER_CREATOR` | `3` / `5` | `COO_FAIL_WINDOW` 안에 체인에서 이만큼 실패한 캠페인 / 생성자의 claim을 `COO_FAIL_COOLDOWN` 동안 `relay_paused`(503)로 거절한다("체인 실패 예산"). `0`이면 끈다. |
-| `COO_FAIL_WINDOW` / `COO_FAIL_COOLDOWN` | `1h` / `1h` | 실패를 세는 기간과 거절 기간. 0보다 커야 한다. |
-| `COO_BREAKER_FAILURES` | `10` | `COO_BREAKER_WINDOW`(기본 `10m`) 안에 체인에서 실패한 claim이 이만큼이고 블록에 들어간 claim의 `COO_BREAKER_RATIO`(기본 `0.25`, 0 초과 1 이하) 이상이면, 모든 claim을 `COO_BREAKER_PAUSE`(기본 `5m`) 동안 `relay_paused`로 거절하고 `COO_ALERT_WEBHOOK_URL`로 알린다. `0`이면 끈다. 기간 값은 0보다 커야 한다. |
-| `COO_MIN_BALANCE` | `1000000` | 키퍼 잔고가 이 값보다 적으면 claim을 `keeper_low_balance`(503)로 거절하고, `/readyz`가 503을 준다(`/healthz`는 200). `0`이면 끈다. |
-| `COO_BALANCE_INTERVAL`                           | `30s`                         |                                                                                                                                                                                                                                                                                                                                                                                               |
-| `COO_ALERT_WEBHOOK_URL`                          | (없음)                        | 잔고 부족과 회복, 실패 차단기가 열린 것을 알린다. 본문은 `{"text","content"}`라서 Slack과 Discord 형식을 모두 지원한다. 부족 상태가 이어지면 6시간마다 다시 알린다.                                                                                                                                                                                                                                                  |
-| `COO_INDEXER`                                    | `true`                        | 이벤트 인덱서와 SSE를 켠다.                                                                                                                                                                                                                                                                                                                                                                   |
-| `COO_INDEX_INTERVAL`                             | `2s`                          |                                                                                                                                                                                                                                                                                                                                                                                               |
-| `COO_INDEX_BACKFILL`                             | `2000`                        | 저장소가 비어 있을 때 최근 몇 블록부터 스캔할지 정한다. `COO_DATA_DIR`에 커서가 있으면 무시하고 저장된 위치부터 이어 간다. 이벤트 소스와 상관없이 같은 뜻이다. |
-| `COO_INDEX_SOURCE` | `rpc` | 인덱서의 이벤트 소스다. `rpc`는 `COO_RPC_URL`로 블록을 하나씩 훑는다(`blockchain`, `block`, `block_results`). `txindexer`는 gnolang tx-indexer의 GraphQL에서 블록 구간의 Coo tx를 한 번에 가져온다(폴링 한 번에 최대 10,000블록). 한 번에 받은 tx가 1,000개 이상이면 결과가 잘렸을 수 있다고 보고, 마지막 높이는 버리고 그 직전 높이까지만 인덱싱한다(다음 폴링이 그 높이부터 다시 가져온다). tx가 모두 구간의 첫 높이에 있으면 그 높이를 tx index 순으로 나눠 끝까지 읽고, 그 높이까지만 인덱싱한다. 두 소스가 내는 이벤트는 같다. `txHash`도 둘 다 `base64(sha256(tx))`라서 claim 응답의 `txHash`와 같다. qeval 조회와 claim 전송은 소스와 상관없이 RPC를 쓴다. 소스가 높이 0을 주면 리셋으로 보지 않고 기다린다. 블록 meta가 빠진 구간은 건너뛰지 않고 다시 시도한다. 조회가 실패하면 다음 폴링 구간을 절반으로 줄이고(최소 1블록), 성공할 때마다 두 배로 되돌린다. 체인 리셋 판단은 `COO_INDEX_RESET_AFTER`를 본다. |
-| `COO_INDEX_RESET_AFTER` | `5m` | 인덱서는 인덱싱한 높이보다 약 64블록 아래 블록의 hash를 기록해 둔다. 소스의 그 블록 hash가 다르면 체인이 바뀐 것으로 보고 저장된 이벤트를 바로 지우고 다시 인덱싱한다(키퍼가 꺼진 동안 리셋된 체인이 옛 높이를 넘은 경우도 시작할 때 잡는다. 실행 중에 소스가 잠시 끊긴 사이 리셋되어 옛 높이를 넘은 경우는, 기록한 블록을 새 블록으로 옮기기 전에 그 hash를 다시 읽어 잡는다). hash가 같으면 소스가 뒤처졌을 뿐이므로 아무리 오래 뒤처져도 지우지 않는다. hash로 판단할 수 없을 때(기록한 블록보다 소스가 낮거나, hash 조회가 실패할 때)만 이 시간 동안 소스가 계속 인덱싱한 높이보다 낮으면 리셋으로 본다. 리셋 뒤에도 seq는 계속 커진다. |
-| `COO_EVENT_RETENTION` | `4320h`(180일) | 블록이 이 기간보다 오래된 인덱싱 이벤트를 한 시간마다 확인해 지운다(Go duration, 예: `720h`). `0`이면 영원히 둔다. seq 번호와 커서는 바뀌지 않는다. 더 오래된 `after`나 `Last-Event-ID`로 이어 받는 클라이언트는 남아 있는 가장 오래된 이벤트부터 받는다. |
-| `COO_TX_INDEXER_URL`                             | (없음)                        | `COO_INDEX_SOURCE=txindexer`일 때 필수다. GraphQL 엔드포인트(`https://dev.indexer.gnoswap.io/graphql/query`)나 base URL(경로가 없으면 `/graphql/query`를 붙인다)을 준다. 시작할 때 tx-indexer의 최신 블록 chain id가 `COO_CHAIN_ID`와 다르면 시작하지 않는다. tx-indexer가 아직 응답하지 않으면 dev가 아닌 체인의 키퍼는 응답할 때까지 간격을 늘려 가며 다시 확인한다(위 realm 확인과 같다). dev 체인은 경고만 남기고 계속 폴링한다.                                                                  |
-| `COO_DATA_DIR` | (없음) | pebble 저장소 디렉터리다. 인덱싱한 이벤트와 커서(기록한 블록 hash 포함), 사용한 PoW 챌린지, IP별 claim 수, 챌린지 secret을 재시작 후에도 유지한다. 비우면 모두 메모리에만 둔다. 체인 id나 realm이 바뀌면 이벤트를 지우고 다시 인덱싱한다. pebble이 디렉터리를 잠그므로 한 디렉터리는 키퍼 하나만 쓴다. 지워도 백필 구간을 다시 인덱싱할 뿐 자금에는 영향이 없다. dev가 아닌 체인에서 shared 캠페인을 켜면(`COO_SHARED=true`) 필수다. 없으면 재시작할 때 최근 챌린지를 다시 쓸 수 있고 IP별 수가 초기화되므로 키퍼가 시작하지 않는다(테스트용 `COO_SHARED_ALLOW_NO_CAPTCHA=true`이면 경고만 남긴다). |
-| `COO_SHARED` | `true` | shared 캠페인 gatekeeper 역할을 켠다. dev가 아닌 체인에서는 Turnstile이 필요하다(아래). |
-| `COO_CHALLENGE_SECRET` | `COO_DATA_DIR`에 저장된 값, 없으면 시작할 때 무작위 | 설정하면 **32바이트 이상**이어야 한다(예: `openssl rand -hex 32`). 짧으면 dev가 아닌 체인에서는 키퍼가 시작하지 않는다(dev 체인은 경고만). 발급한 챌린지 하나로 오프라인 대입을 막기 위해서다. 비우면 `COO_DATA_DIR`이 있을 때 처음 만든 값(32바이트)을 저장해 계속 쓰고, 없으면 재시작할 때마다 바뀌어 발급한 챌린지가 무효가 된다. |
-| `COO_POW_BITS` | `18` | PoW 난이도(0–32, `0`이면 18). |
-| `COO_SHARED_PER_IP`                              | `3`                           | 캠페인당 IP마다 허용하는 claim 수다. `0`이면 한도가 없다.                                                                                                                                                                                                                                                                                                                                     |
-| `COO_SHARED_IP_WINDOW`                           | `24h`                         |                                                                                                                                                                                                                                                                                                                                                                                               |
-| `COO_TURNSTILE_SECRET` / `COO_TURNSTILE_SITEKEY` | (없음) | 둘 다 설정하거나 둘 다 비운다. |
-| `COO_TURNSTILE_HOSTNAMES` | `COO_CORS_ORIGINS`의 호스트 | Turnstile 토큰을 받을 사이트 호스트(쉼표 구분, 대소문자 구분 없음). `*`는 어느 사이트의 토큰이든 받는다는 뜻이고 호스트 이름과 함께 쓸 수 없다. `*`이거나, `COO_CORS_ORIGINS=*`이고 이 값도 없으면 hostname을 검사하지 않으므로, shared 캠페인에 Turnstile을 켠 키퍼는 dev가 아닌 체인에서 시작하지 않는다(dev 체인은 경고만 하고 hostname을 검사하지 않는다). |
-| `COO_SHARED_ALLOW_NO_CAPTCHA` | `false` | dev가 아닌 체인에서 Turnstile 없이 shared 캠페인을 받는다. 테스트용 탈출구다. |
-| `COO_CHALLENGE_BIND_IP` | `false` | 챌린지를 발급받은 클라이언트 IP(키)에 묶는다. 풀이 결과를 다른 네트워크로 넘기는 봇 팜을 막지만, 네트워크를 옮기는 휴대폰은 챌린지를 다시 받아야 한다. |
-| `COO_RATE_LIMIT_PER_MIN` | `30` | IP마다 분당 허용하는 `GET /v1/challenge`와 `POST /v1/claims` 요청 수다. 토큰 버킷 방식이라, 한 번에 이 수만큼 보낼 수 있고(burst) 그 뒤로는 버킷이 차는 대로 `60초 / 값`마다 하나씩 더 보낼 수 있다. `0`이면 끈다. `make keeper`는 600으로 띄운다. |
-| `COO_READ_RATE_LIMIT_PER_MIN` | `300` | IP마다 분당 허용하는 이벤트 조회(`/events`)와 스트림 연결(`/stream`) 수다. `COO_RATE_LIMIT_PER_MIN`처럼 토큰 버킷이다. `0`이면 끈다. 제한기마다 클라이언트 버킷을 최대 100,000개까지 두고(가득 찬 버킷은 지운다), 모두 쓰이는 동안에는 새 클라이언트를 거절한다. |
-| `COO_MAX_STREAMS` / `COO_MAX_STREAMS_PER_IP` | `2000` / `4` | 동시 SSE 스트림 수의 전체 상한과 클라이언트 IP(IPv6는 /64, 그리고 /48마다 `COO_IPV6_48_FACTOR`배)당 상한이다. 기본값이면 전체 슬롯을 채우는 데 IP 500개가 필요하다. 스트림마다 연결(파일 디스크립터) 하나를 쓴다. `0`이면 기본값을 쓴다. |
-| `COO_TRUST_PROXY` | `false` | `true`면 프록시가 전달한 클라이언트 IP를 쓴다. 기본은 X-Forwarded-For의 **마지막** hop(프록시가 붙인 값)이다. IP로 읽히지 않는 값은 무시하고 연결 주소를 쓴다. IPv6는 /64 단위로 묶어 세고, /48 단위로도 한 번 더 센다(`COO_IPV6_48_FACTOR`). `COO_TRUSTED_PROXIES`가 없으면 직접 연결한 상대를 모두 프록시로 믿으므로, dev가 아닌 체인에서는 `COO_KEEPER_ADDR`가 loopback(`127.0.0.1`, `::1`, `localhost`)이 아니면 키퍼가 시작하지 않는다(dev 체인은 경고만). 고치려면 키퍼를 `127.0.0.1:8095`에 묶고 같은 호스트의 프록시 뒤에 두거나, `COO_TRUSTED_PROXIES`에 프록시를 적는다. |
-| `COO_TRUSTED_PROXIES` | (없음: 직접 연결한 상대를 신뢰) | 신뢰하는 프록시 IP·CIDR(쉼표 구분). 설정하면 이 범위에서 온 요청만 전달값을 믿고, X-Forwarded-For를 오른쪽부터 읽으며 이 범위의 hop을 건너뛴다. Cloudflare → nginx처럼 프록시가 두 단계면 둘 다 넣는다. |
-| `COO_CLIENT_IP_HEADER` | (없음: X-Forwarded-For) | 신뢰하는 프록시가 클라이언트 IP를 넣는 헤더(예: `CF-Connecting-IP`). `COO_TRUST_PROXY=true`일 때만 쓴다. 설정했는데 `COO_TRUSTED_PROXIES`가 없고 `COO_KEEPER_ADDR`가 loopback이 아니면 dev가 아닌 체인에서는 시작하지 않는다. |
-| `COO_IPV6_48_FACTOR` | `8` | IP별 한도(`COO_RATE_LIMIT_PER_MIN`, `COO_READ_RATE_LIMIT_PER_MIN`, `COO_SHARED_PER_IP`, `COO_MAX_STREAMS_PER_IP`)는 IPv6 클라이언트를 /64로 센다. 한 사이트가 /48 하나(/64 65,536개)를 쓸 수 있으므로, 같은 /48에 속한 /64들을 합쳐 각 한도의 이 배수까지만 허용한다. 예: 기본값이면 /48 하나는 분당 claim 요청 240개, shared 캠페인당 claim 24개, 스트림 32개까지다. `0`이면 /48 단계를 끈다. IPv4는 그대로 주소 하나 단위다. |
-| `COO_CORS_ORIGINS` | `*` | 허용할 브라우저 origin(쉼표 구분). Turnstile 토큰을 받을 호스트의 기본값이기도 하다(`COO_TURNSTILE_HOSTNAMES`). |
-| `COO_CLAIM_TIMEOUT` | `90s` | claim 요청 하나의 전체 제한이다(체인 조회, 큐 대기, 전송 포함). 0보다 커야 한다. tx 하나는 큐에서 나온 때부터 따로 60초 제한이 있다. |
-| `COO_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`. 잘못된 값이면 경고를 남기고 `info`를 쓴다. |
+키퍼는 `COO_*` 환경변수만 읽는다. 변수마다 기본값과 운영 권장값을 [operations.ko.md](operations.ko.md)("키퍼 설정")에 정리했다.
 
-예전 키퍼가 읽던 `COO_CLOSE_INTERVAL`, `COO_CLOSE_GRACE`, `COO_GAS_WANTED_CLOSE`, `COO_MIN_CARD_LEN`은 더 쓰지 않는다. 환경 파일에 남아 있으면 무시하고 시작할 때 경고만 남긴다.
-
-키퍼는 시작할 때 자기 계정이 realm의 키퍼 role을 가졌는지도 확인하고, 없으면 경고를 남긴다(시작은 한다). role이 없으면 제출한 claim에서 claim 수수료를 받지 못하고 shared 캠페인의 gatekeeper도 될 수 없다.
-
-값 형식:
-
-- 참·거짓 값(`COO_TRUST_PROXY`, `COO_INDEXER`, `COO_SHARED`, `COO_CHALLENGE_BIND_IP`, `COO_SHARED_ALLOW_NO_CAPTCHA`)은 Go의 `strconv.ParseBool` 형식(`true`/`false`/`1`/`0`/`TRUE` 등)이다. 그 밖의 값이면 키퍼가 시작하지 않는다. 비우면 기본값이다.
-- 한도·개수 값(`COO_RATE_LIMIT_PER_MIN`, `COO_READ_RATE_LIMIT_PER_MIN`, `COO_SHARED_PER_IP`, `COO_POW_BITS`, `COO_MIN_BALANCE`, `COO_MIN_CLAIM_FEE`, `COO_INDEX_BACKFILL`, `COO_MAX_STREAMS`, `COO_MAX_STREAMS_PER_IP`, `COO_IPV6_48_FACTOR`, `COO_FAIL_PER_CAMPAIGN`, `COO_FAIL_PER_CREATOR`, `COO_BREAKER_FAILURES`)이 음수이거나, 시간 값이 음수이거나, gas 한도(`COO_GAS_WANTED*`)가 0 이하면 시작하지 않는다.
-
-종료(SIGTERM/SIGINT):
+### 종료 (SIGTERM/SIGINT)
 
 - 새 연결을 받지 않고, SSE 스트림은 바로 닫는다(웹은 `Last-Event-ID`로 다시 연결한다).
 - 처리 중인 claim은 `COO_CLAIM_TIMEOUT`+1초(최대 30초)까지 기다린다. 그 뒤에도 남은 요청은 연결을 끊는다. 이미 보낸 tx는 체인에 들어갈 수 있고, 웹은 체인에서 claim 여부를 다시 확인한다. 이렇게 끝나도 종료 코드는 0이다.
-
-프로필 파일:
-
-- `config/dev-gnoswap.env`: dev.gnoswap용 공개 설정(커밋 대상). `make keeper-gnoswap`(`scripts/keeper-gnoswap.sh`)이 읽는다.
-- `config/dev-gnoswap.env.local`: 비밀값(`COO_KEEPER_MNEMONIC`, `COO_CHALLENGE_SECRET`, `COO_ALERT_WEBHOOK_URL`). gitignore 대상이고, `config/dev-gnoswap.env.local.example`을 복사해 만든다. 위 파일 다음에 읽으므로 같은 변수를 덮어쓸 수 있다.
-- `COO_REALM`을 비워 두면 키퍼 기본값(`keeper/internal/config/config.go`의 `DefaultRealm`)을 쓴다.
 
 ## 5. 웹
 
@@ -558,22 +496,6 @@ claim 화면 동작:
 - 직접 받기(self-claim)의 gasWanted는 시뮬레이션 사용량에 25%와 2M을 더한 값이다. 시뮬레이션을 못 하면(체인에 공개키가 없는 첫 tx 계정 등) ugnot 고정 40M, 행운 50M, GRC20 고정 60M, GRC20 행운 70M을 쓴다. 시뮬레이션에서 realm이 거절하면 tx를 보내지 않는다.
 - Adena 모바일: 요청을 보낼 때 무작위 요청 id, 용도, 링크 fragment를 localStorage에 30분 동안 둔다(앱이 콜백을 새 탭에서 열면 sessionStorage가 비어 있다). 콜백 URL에는 링크 secret을 싣지 않는다. 돌아온 `?response=`는 그 id와 같을 때만 받고, 받은 뒤 지운다. 앱이 알려 준 주소는 사용자가 확인한 뒤에만 저장한다. 실패 응답의 문구는 보여 주지 않고, 거절 여부와 단순한 오류 코드만 보여 준다. 남겨 둔 요청(링크 fragment를 담고 있다)은 그 링크의 선물을 받았을 때와, 만료 뒤 앱이 다시 시작될 때도 지운다.
 
-### 웹 환경변수 (빌드 시점, 모두 공개값)
+### 웹 환경변수
 
-| 변수               | 기본값                                      | 설명                                                  |
-| ------------------ | ------------------------------------------- | ----------------------------------------------------- |
-| `VITE_CHAIN_ID`    | `dev`                                       |                                                       |
-| `VITE_RPC_URL`     | `http://127.0.0.1:26657`                    |                                                       |
-| `VITE_REALM`       | `gno.land/r/jinoosss/coo` (`src/config.ts`) | 키퍼의 `COO_REALM`과 같아야 한다. GRC20 Approve의 spender(realm 주소)는 이 경로에서 직접 유도하고(`sha256("pkgPath:" + 경로)` 앞 20바이트), RPC의 `ConfigJSON().address`가 다르면 생성과 선물 추가를 거절한다. 배포 스크립트가 realm 경로를 바꿨다면 반드시 설정한다. |
-| `VITE_KEEPER_URL` | `http://127.0.0.1:8095`                     |                                                       |
-| `VITE_SITE_ORIGIN` | (없음: 페이지를 연 origin)                  | 사이트의 정식 origin(예: `https://coo.example`). 링크 URL과 링크 키 메시지에 이 값을 쓰고, 다른 origin에서는 링크 생성·등록·복구를 막는다. |
-| `VITE_SITE_URL`    | (`VITE_SITE_ORIGIN`)                        | 링크 미리보기(`og:image`)의 절대 URL 기준. 둘 다 없으면 이미지 URL이 상대 경로가 되어, 일부 크롤러는 미리보기 이미지를 못 읽는다. |
-| `VITE_DEV_WALLET`  | (끔)                                        | `true`면 dev 지갑을 번들한다. 체인 id가 `dev`일 때만 쓸 수 있고, 다른 체인으로 빌드하면 실패한다. |
-| `VITE_MAX_GAS_PRICE` | (없음: 한도 없음, 배포용 빌드는 경고)       | 지갑 트랜잭션을 보낼 최고 gas 가격. 단위는 1000 gas당 ugnot(키퍼 `COO_MAX_GAS_PRICE`와 같다, 소수 가능: `3`, `2.5`). 체인 가격이 이보다 높으면 아무것도 보내지 않고 알린다. 소수점 6자리 이하의 양수가 아니면 빌드가 거부한다. |
-
-- 빌드(`vite build`)는 `VITE_CHAIN_ID`, `VITE_RPC_URL`, `VITE_KEEPER_URL`이 하나라도 없으면 실패한다(`VITE_REALM`은 기본값이 정식 경로라 선택이다). 위 기본값은 개발 서버(`pnpm dev`)용이다. 배포하지 않는 빌드(CI)는 `COO_ALLOW_DEV_DEFAULTS=1`로 기본값을 허용한다.
-- 운영 빌드는 source map을 만들지 않는다.
-- 빌드에만 쓰는 설정(번들되지 않음): `COO_CSP`(기본 `enforce`. `report-only`는 정책을 `Content-Security-Policy-Report-Only`로 보낸다. `off`는 정책을 빼며, 배포용 빌드에서는 거부하고 미리보기와 `COO_ALLOW_DEV_DEFAULTS` 빌드에서만 받는다), 그리고 `Strict-Transport-Security`에 `includeSubDomains`를 붙이는 `COO_HSTS_INCLUDE_SUBDOMAINS=true`(사이트 도메인의 모든 서브도메인을 1년 동안 HTTPS로 묶으므로, 도메인 전체를 관리하는 운영자만 켠다).
-
-- `make web`은 `.env.development`(로컬 gnodev)를 쓴다.
-- `make web-gnoswap`은 `pnpm dev --mode gnoswap`으로 `.env.gnoswap`(dev.gnoswap, dev 지갑 끔)을 쓴다. `.env.local`이 있으면 mode 파일보다 우선하니, 로컬 조정은 `.env.gnoswap.local`에 둔다.
+빌드 시점의 `VITE_*`, `COO_*` 변수와 빌드 결과는 [operations.ko.md](operations.ko.md)("웹 빌드 변수")에 정리했다.

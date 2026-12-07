@@ -211,7 +211,7 @@ func newFake(t *testing.T, f *fakeIndexer) *Client {
 	return c
 }
 
-// cooTx is a Coo claim tx with the event layout seen on dev.gnoswap: other
+// cooTx is a Coo claim tx with the event layout of a gno.land testnet: other
 // packages' GnoEvents and non-GnoEvents ({}) mixed with the realm's.
 func cooTx(h int64, idx int, hash, typ, campaignID string) fakeTx {
 	events := fmt.Sprintf(`[
@@ -226,10 +226,10 @@ func cooTx(h int64, idx int, hash, typ, campaignID string) fakeTx {
 
 func TestNew_URL(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
-		{"https://dev.indexer.gnoswap.io", "https://dev.indexer.gnoswap.io/graphql/query"},
-		{"https://dev.indexer.gnoswap.io/", "https://dev.indexer.gnoswap.io/graphql/query"},
+		{"https://indexer.example.org", "https://indexer.example.org/graphql/query"},
+		{"https://indexer.example.org/", "https://indexer.example.org/graphql/query"},
 		{"http://127.0.0.1:8546/graphql/query", "http://127.0.0.1:8546/graphql/query"},
-		{" https://dev.indexer.gnoswap.io/graphql/query", "https://dev.indexer.gnoswap.io/graphql/query"}, // trimmed
+		{" https://indexer.example.org/graphql/query", "https://indexer.example.org/graphql/query"}, // trimmed
 	} {
 		c, err := New(tc.in)
 		if err != nil || c.Endpoint() != tc.want {
@@ -237,7 +237,7 @@ func TestNew_URL(t *testing.T) {
 		}
 	}
 
-	for _, bad := range []string{"", "dev.indexer.gnoswap.io", "ws://x/graphql/query", "https://"} {
+	for _, bad := range []string{"", "indexer.example.org", "ws://x/graphql/query", "https://"} {
 		if _, err := New(bad); err == nil {
 			t.Errorf("%q: expected an error", bad)
 		}
@@ -245,7 +245,7 @@ func TestNew_URL(t *testing.T) {
 }
 
 func TestClient_LatestChainIDAndRangeEvents(t *testing.T) {
-	f := &fakeIndexer{latest: 120, chainID: "dev.gnoswap", txs: []fakeTx{
+	f := &fakeIndexer{latest: 120, chainID: "test-1", txs: []fakeTx{
 		cooTx(110, 1, "B/+=", "Claimed", "2"),
 		cooTx(110, 0, "A/+=", "LinksAdded", "1"), // served out of order: sorted by index
 		cooTx(50, 0, "old=", "Claimed", "1"),
@@ -262,7 +262,7 @@ func TestClient_LatestChainIDAndRangeEvents(t *testing.T) {
 		t.Fatal(h, err)
 	}
 
-	if id, err := c.ChainID(ctx); err != nil || id != "dev.gnoswap" {
+	if id, err := c.ChainID(ctx); err != nil || id != "test-1" {
 		t.Fatal(id, err)
 	}
 
@@ -342,7 +342,7 @@ func TestClient_Errors(t *testing.T) {
 // The service indexer over the tx-indexer client: backfill window, follow,
 // retry after an outage, SSE subscription.
 func TestRangeIndexer_WithClient(t *testing.T) {
-	f := &fakeIndexer{latest: 100, chainID: "dev.gnoswap", txs: []fakeTx{
+	f := &fakeIndexer{latest: 100, chainID: "test-1", txs: []fakeTx{
 		cooTx(80, 0, "outside=", "Claimed", "1"), // before the backfill window
 		cooTx(95, 0, "h95=", "CampaignCreated", "1"),
 	}}

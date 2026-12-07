@@ -50,7 +50,7 @@ var (
 )
 
 // New creates a client. rawURL is either the GraphQL endpoint or the indexer
-// base URL (e.g. https://dev.indexer.gnoswap.io), in which case DefaultPath
+// base URL (e.g. https://indexer.example.org), in which case DefaultPath
 // is appended.
 func New(rawURL string) (*Client, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))

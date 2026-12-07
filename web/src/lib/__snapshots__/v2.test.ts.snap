@@ -1,0 +1,3 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`deterministic link keys > derives the same links from the same wallet signature 1`] = `"957536f0608fff433d1c8fd665e9517c3becd2a8204c791039d40e81f86ebf83"`;

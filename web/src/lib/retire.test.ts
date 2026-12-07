@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+
+import { CLOSE_GAS } from './coo';
+import { planRetire, purgeEntriesBound, purgePageGas } from './retire';
+import type { SimResult } from './simulate';
+import type { ContractCall } from './signer';
+
+const REALM = 'gno.land/r/jinoosss/coo';
+const camp = (o: Partial<{ closed: boolean; linkCount: number; maxClaims: number; mode: 'fixed' | 'sealed' | 'shared' }> = {}) => ({
+  id: '7',
+  closed: false,
+  purged: false,
+  linkCount: 10,
+  maxClaims: 10,
+  mode: 'fixed' as const,
+  ...o,
+});
+
+/** A chain whose campaign has `pages` Purge pages left; Close costs 14M, a page 8M. */
+function chain(pages: number, opts: { creator?: boolean; noKey?: boolean } = {}) {
+  const seen: string[][] = [];
+  const sim = async (calls: ContractCall[], gas: number): Promise<SimResult | null> => {
+    seen.push(calls.map((c) => c.func));
+    if (opts.noKey) return { ok: false, gasUsed: 0, error: 'PubKey not found', type: '/std.InvalidPubKeyError', log: '', failedMsg: null };
+    let used = 0;
+    let left = pages;
+    const data: string[] = [];
+    for (const [i, c] of calls.entries()) {
+      if (c.func === 'Close') {
+        if (opts.creator === false) return { ok: false, gasUsed: used, error: 'VM panic: coo: unauthorized: only the creator', type: '/abci.StringError', log: '', failedMsg: i };
+        used += 14_000_000;
+        data.push('(0 int64)');
+      } else {
+        if (left === 0) return { ok: false, gasUsed: used, error: 'VM panic: coo: inactive: campaign storage is already purged', type: '/abci.StringError', log: '', failedMsg: i };
+        left--;
+        used += 8_000_000;
+        data.push(`(${left === 0} bool)`);
+      }
+      if (used > gas) return { ok: false, gasUsed: gas, error: 'out of gas', type: '/std.OutOfGasError', log: '', failedMsg: null };
+    }
+    return { ok: true, gasUsed: used, data: data.join('\n\n') + '\n\n' };
+  };
+  return { sim, seen };
+}
+
+describe('ending a campaign', () => {
+  it('closes and purges a small campaign in one simulated transaction', async () => {
+    const { sim } = chain(1);
+    const p = await planRetire(camp(), REALM, 1_500_000_000, sim);
+    expect(p.calls.map((c) => c.func)).toEqual(['Close', 'Purge']);
+    expect(p.calls[1]!.args).toEqual(['7', '0']);
+    expect(p).toMatchObject({ purges: 1, done: true, simulated: true, gasWanted: Math.ceil(22_000_000 * 1.25) + 2_000_000 });
+  });
+
+  it('never sends a Purge past the end of the storage', async () => {
+    // The bound expects 4 pages (10k links); the chain has 3 left.
+    const { sim, seen } = chain(3);
+    const p = await planRetire(camp({ closed: true, linkCount: 6000 }), REALM, 1_500_000_000, sim);
+    expect(p.calls.map((c) => c.func)).toEqual(['Purge', 'Purge', 'Purge']);
+    expect(p.done).toBe(true);
+    expect(seen).toHaveLength(2);
+  });
+
+  it('keeps each transaction under the cap, leaving the rest for the next one', async () => {
+    const { sim } = chain(7);
+    const cap = CLOSE_GAS + 3 * purgePageGas(100);
+    const p = await planRetire(camp({ linkCount: 10_000 }), REALM, cap, sim);
+    expect(p.purges).toBe(3);
+    expect(p.done).toBe(false);
+    expect(p.gasWanted).toBeLessThanOrEqual(cap);
+  });
+
+  it('refuses what the realm would refuse', async () => {
+    const { sim } = chain(1, { creator: false });
+    await expect(planRetire(camp(), REALM, 1_500_000_000, sim)).rejects.toThrow(/unauthorized/);
+  });
+
+  it('falls back to one page with fixed limits when it cannot simulate', async () => {
+    for (const sim of [chain(1, { noKey: true }).sim, async () => null]) {
+      const p = await planRetire(camp(), REALM, 1_500_000_000, sim);
+      expect(p.calls.map((c) => c.func)).toEqual(['Close', 'Purge']);
+      expect(p).toMatchObject({ simulated: false, gasWanted: CLOSE_GAS + purgePageGas(purgeEntriesBound(camp())) });
+    }
+  });
+
+  it('bounds the storage a campaign leaves', () => {
+    expect(purgeEntriesBound({ linkCount: 10_000, maxClaims: 10_000, mode: 'fixed' })).toBe(34 + 625);
+    expect(purgeEntriesBound({ linkCount: 1, maxClaims: 160, mode: 'shared' })).toBe(34 + 1 + 10);
+    expect(purgePageGas(100)).toBe(160_000_000);
+    expect(purgePageGas(500)).toBe(160_000_000);
+  });
+});

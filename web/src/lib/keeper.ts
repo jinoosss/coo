@@ -1,0 +1,137 @@
+/** Client of the Coo keeper (keeper/): claims, shared-link challenges, live events. */
+
+export interface KeeperInfo {
+  chainId: string;
+  realm: string;
+  keeper: string;
+  /** The keeper only submits claims of campaigns whose message cards are at least this long (their refund pays its gas). */
+  minCardLen: string;
+  /** Assets whose claims the keeper relays; absent means every asset. */
+  assets?: string[];
+  shared?: { enabled: boolean; powBits: number; captchaSiteKey?: string };
+  features?: { events: boolean };
+}
+
+/** Whether this keeper serves the site's chain and realm: a keeper of another realm signs claims the realm refuses (bad_signature). */
+export function keeperMatches(info: Pick<KeeperInfo, 'chainId' | 'realm'>, site: { chainId: string; realm: string }): boolean {
+  return info.chainId === site.chainId && info.realm === site.realm;
+}
+
+/** Whether this keeper relays claims of asset (its operator may list only some tokens). */
+export function keeperServesAsset(info: KeeperInfo, asset: string): boolean {
+  return !info.assets || info.assets.includes(asset);
+}
+
+/** Whether this keeper submits claims of a campaign: its asset is relayed and its cards repay the keeper's gas. */
+export function keeperServes(info: KeeperInfo, campaign: { cardLen: number; asset: string }): boolean {
+  return keeperServesAsset(info, campaign.asset) && campaign.cardLen >= Number(info.minCardLen ?? 0);
+}
+
+export interface SubmittedClaim {
+  txHash: string;
+  height: string;
+  asset: string;
+  amount: string;
+  recipient: string;
+}
+
+export interface Challenge {
+  challenge: string;
+  bits: number;
+  expiresAt: number;
+}
+
+export interface ClaimRequest {
+  campaignId: string;
+  pubKey: string;
+  recipient: string;
+  signature: string;
+  /** sealed mode: the opened sealed amount (decimal) and its salt */
+  amount?: string;
+  salt?: string;
+  /** shared links only */
+  challenge?: string;
+  nonce?: string;
+  captcha?: string;
+}
+
+export interface CooEvent {
+  seq: number;
+  height: number;
+  time: number;
+  txHash: string;
+  type: string;
+  campaignId: string;
+  attrs: Record<string, string>;
+}
+
+export interface KeeperHealth {
+  status: 'ok' | 'low_balance';
+  keeper: string;
+  balance?: string;
+  minBalance: string;
+  indexedHeight?: number;
+}
+
+export class KeeperError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'KeeperError';
+  }
+}
+
+export class KeeperClient {
+  readonly url: string;
+  constructor(url: string) {
+    this.url = url.replace(/\/+$/, '');
+  }
+
+  private async request<T>(path: string, init?: RequestInit, okStatuses: number[] = []): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetch(this.url + path, init);
+    } catch (e) {
+      throw new KeeperError('unavailable', `The Coo keeper is not reachable (${(e as Error).message}).`, 0);
+    }
+    const body = (await res.json().catch(() => null)) as (T & { error?: { code: string; message: string } }) | null;
+    if ((!res.ok && !okStatuses.includes(res.status)) || !body) {
+      const err = body?.error;
+      throw new KeeperError(err?.code ?? 'unavailable', err?.message ?? `keeper HTTP ${res.status}`, res.status);
+    }
+    return body;
+  }
+
+  info(): Promise<KeeperInfo> {
+    return this.request<KeeperInfo>('/v1/config');
+  }
+
+  /** 503 with status "low_balance" is returned as data, not thrown. */
+  health(): Promise<KeeperHealth> {
+    return this.request<KeeperHealth>('/healthz', undefined, [503]);
+  }
+
+  challenge(campaignId: string): Promise<Challenge> {
+    return this.request<Challenge>(`/v1/challenge?campaignId=${encodeURIComponent(campaignId)}`);
+  }
+
+  claim(p: ClaimRequest): Promise<SubmittedClaim> {
+    return this.request<SubmittedClaim>('/v1/claims', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(p),
+    });
+  }
+
+  events(campaignId: string, after = 0, limit = 100): Promise<{ events: CooEvent[]; height: number }> {
+    return this.request(`/v1/campaigns/${encodeURIComponent(campaignId)}/events?after=${after}&limit=${limit}`);
+  }
+
+  /** Server-Sent Events URL; EventSource resumes with Last-Event-ID. */
+  streamUrl(campaignId: string, after = 0): string {
+    return `${this.url}/v1/campaigns/${encodeURIComponent(campaignId)}/stream?after=${after}`;
+  }
+}

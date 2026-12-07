@@ -1,0 +1,115 @@
+/**
+ * Coo realm errors look like `coo: <code>: <detail>` and may be embedded in a
+ * longer VM log (quoted or followed by a stack).
+ */
+import { has, t } from '../i18n/core';
+import { formatUnits } from './amount';
+import { cleanLine } from './text';
+
+const REALM_ERROR_RE = /coo: ([a-z][a-z0-9_]*)(?::[ \t]*([^\n"\\]*))?/;
+
+export function parseRealmError(message: string): { code: string; detail: string } | null {
+  const m = REALM_ERROR_RE.exec(message);
+  if (!m || !m[1]) return null;
+  return { code: m[1], detail: (m[2] ?? '').trim() };
+}
+
+/** Error raised by chain interactions (RPC failure, query error, failed tx). */
+export class ChainError extends Error {
+  readonly log: string;
+  readonly txHash?: string;
+  constructor(message: string, opts: { log?: string; txHash?: string; cause?: unknown } = {}) {
+    super(message, opts.cause !== undefined ? { cause: opts.cause } : undefined);
+    this.name = 'ChainError';
+    this.log = opts.log ?? '';
+    if (opts.txHash) this.txHash = opts.txHash;
+  }
+}
+
+/** Translated message for a realm or keeper error code, if there is one. */
+function friendly(code: string): string | undefined {
+  const key = `error.${code}`;
+  return has(key) ? t(key) : undefined;
+}
+
+/** Keeper errors carry a code; KeeperError lives in keeper.ts (kept import-free here). */
+function codeOf(e: Error): string | undefined {
+  return e.name === 'KeeperError' ? (e as Error & { code?: string }).code : undefined;
+}
+
+/** The keeper API's error codes the app has words for (keeper interface, "Errors"). */
+const KEEPER_CODES = new Set([
+  'invalid_argument',
+  'bad_signature',
+  'unauthorized',
+  'challenge_failed',
+  'not_found',
+  'already_claimed',
+  'claim_in_progress',
+  'inactive',
+  'fee_too_low',
+  'asset_not_served',
+  'rate_limited',
+  'halted',
+  'keeper_low_balance',
+  'relay_paused',
+]);
+
+/** Longest piece of keeper text shown (chain_error and unavailable only). */
+export const KEEPER_DETAIL_MAX = 160;
+
+/** Keeper text as shown: one line, without control or bidirectional characters, cut short. */
+function keeperDetail(text: string): string {
+  const line = cleanLine(text).replace(/\s+/g, ' ').trim();
+  return line.length > KEEPER_DETAIL_MAX ? `${line.slice(0, KEEPER_DETAIL_MAX - 1)}…` : line;
+}
+
+/**
+ * What a keeper error says. The keeper is a server the site does not
+ * control, so its own words are shown only where they carry what the app
+ * cannot know (the chain's answer, why it is unreachable), cleaned and
+ * short; every other code gets the app's own words, and a code the app does
+ * not know gets a generic message.
+ */
+function describeKeeperError(code: string, message: string): string {
+  if (code === 'chain_error' || code === 'unavailable') {
+    const realm = parseRealmError(message);
+    const base = (realm && KEEPER_CODES.has(realm.code) ? friendly(realm.code) : undefined) ?? t(code === 'chain_error' ? 'error.chain_error' : 'error.unavailable');
+    const detail = keeperDetail(message);
+    return detail ? `${base} (${detail})` : base;
+  }
+  if (KEEPER_CODES.has(code)) return friendly(code)!;
+  return t('error.keeperOther', { code: /^[a-z][a-z0-9_]{0,39}$/.test(code) ? code : '?' });
+}
+
+/** The chain refuses a transaction storing more than its default deposit covers (a message without max_deposit). */
+const DEPOSIT_CAP_RE = /not enough deposit to cover the storage usage: requires (\d+)ugnot/;
+
+/** CreateCampaign's refusal when the realm's card size is not the one the creator was quoted. */
+const CARD_LEN_CHANGED_RE = /^card length changed: the realm now uses (\d+) chars per card, not (-?\d+)/;
+
+/** Whether e is the realm refusing a campaign because its card size changed (the quote must be refreshed). */
+export function isCardLenChanged(e: unknown): boolean {
+  if (!(e instanceof Error)) return false;
+  const parsed = parseRealmError(`${e.message}\n${e instanceof ChainError ? e.log : ''}`);
+  return parsed?.code === 'invalid_argument' && CARD_LEN_CHANGED_RE.test(parsed.detail);
+}
+
+/** Human-readable message for any error thrown by the app's chain/keeper calls. */
+export function describeError(e: unknown): string {
+  if (e instanceof Error) {
+    const keeperCode = codeOf(e);
+    if (keeperCode !== undefined) return describeKeeperError(keeperCode, e.message);
+    const deposit = DEPOSIT_CAP_RE.exec(`${e.message}\n${e instanceof ChainError ? e.log : ''}`);
+    if (deposit) return t('error.depositCap', { gnot: formatUnits(BigInt(deposit[1]!), 6) });
+    const parsed = parseRealmError(`${e.message}\n${e instanceof ChainError ? e.log : ''}`);
+    const cardLen = parsed?.code === 'invalid_argument' ? CARD_LEN_CHANGED_RE.exec(parsed.detail) : null;
+    if (cardLen) return t('error.cardLenChanged', { now: cardLen[1]!, was: cardLen[2]! });
+    if (parsed) {
+      const base = friendly(parsed.code);
+      return base && parsed.detail ? `${base} (${parsed.detail})` : (base ?? `${parsed.code}: ${parsed.detail}`);
+    }
+    return e.message;
+  }
+  return String(e);
+}

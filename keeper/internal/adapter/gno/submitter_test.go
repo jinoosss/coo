@@ -620,3 +620,20 @@ func TestRealmAddress(t *testing.T) {
 		t.Fatal("empty path")
 	}
 }
+
+// The realm's hourly limit of shared claims, refused in simulation or on
+// chain, is rate_limited with the realm's retry time.
+func TestRealmRateLimitIsRateLimited(t *testing.T) {
+	logs := "--= Error =--\nData: coo: rate_limited: this shared link took its 300 claims of the hour; " +
+		"try again after 1800003600\nMsg Traces:"
+
+	for name, err := range map[string]error{
+		"simulation": simulationError(logs, 40_000_000),
+		"on chain":   chainError(logs),
+	} {
+		if domain.CodeOf(err) != domain.CodeRateLimited ||
+			!strings.HasSuffix(err.Error(), "of the hour; try again after 1800003600") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

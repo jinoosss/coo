@@ -114,9 +114,9 @@ type SubmitterOptions struct {
 	// and recipients can claim with their own wallet.
 	MaxGasPrice *big.Rat
 	// MaxDeposit is a coin ("1000000ugnot") capping each message's storage
-	// deposit. A claim usually frees storage (its message card) instead;
-	// a GRC20 gift to an address new to the token locks ~0.2 GNOT for the
-	// new balance entry. Empty means no cap.
+	// deposit. A shared claim locks ~4,000 ugnot (the recipient joins the
+	// campaign's claimants); a GRC20 gift to an address new to the token
+	// locks ~0.2 GNOT for the new balance entry. Empty means no cap.
 	MaxDeposit string
 	// MaxBatch is the most Claim messages per transaction (default 8; 1
 	// disables batching).

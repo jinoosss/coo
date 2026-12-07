@@ -42,7 +42,10 @@ type campaignJSON struct {
 	Mode           string `json:"mode"`
 	Gatekeeper     string `json:"gatekeeper"`
 	AmountPerClaim string `json:"amountPerClaim"`
-	CardLen        string `json:"cardLen"`
+	ClaimFee       string `json:"claimFee"`
+	FeeReserve     string `json:"feeReserve"`
+	WindowStart    string `json:"windowStart"`
+	WindowClaims   string `json:"windowClaims"`
 	MaxClaims      string `json:"maxClaims"`
 	Claimed        string `json:"claimed"`
 	ClaimEnd       string `json:"claimEnd"`
@@ -60,6 +63,13 @@ type linkJSON struct {
 	Keeper    string `json:"keeper"`
 }
 
+// configJSON mirrors coo.ConfigJSON (integers are JSON strings).
+type configJSON struct {
+	ChainID             string `json:"chainId"`
+	ClaimFee            string `json:"claimFee"`
+	SharedClaimsPerHour string `json:"sharedClaimsPerHour"`
+}
+
 // Campaign implements port.ChainReader.
 func (r *Reader) Campaign(ctx context.Context, id uint64) (*domain.Campaign, error) {
 	s, err := r.str(ctx, fmt.Sprintf("CampaignJSON(%d)", id))
@@ -67,8 +77,13 @@ func (r *Reader) Campaign(ctx context.Context, id uint64) (*domain.Campaign, err
 		return nil, err
 	}
 
+	return parseCampaign(id, s)
+}
+
+// parseCampaign decodes a non-empty coo.CampaignJSON result.
+func parseCampaign(id uint64, s string) (*domain.Campaign, error) {
 	var j campaignJSON
-	if err = json.Unmarshal([]byte(s), &j); err != nil {
+	if err := json.Unmarshal([]byte(s), &j); err != nil {
 		return nil, fmt.Errorf("CampaignJSON: %w", err)
 	}
 
@@ -76,22 +91,73 @@ func (r *Reader) Campaign(ctx context.Context, id uint64) (*domain.Campaign, err
 		ID: id, Title: j.Title, Creator: j.Creator, Asset: j.Asset, Mode: j.Mode, Gatekeeper: j.Gatekeeper,
 		Status: j.Status,
 	}
-	for _, f := range []struct {
-		dst *int64
-		src string
-	}{
-		{&c.AmountPerClaim, j.AmountPerClaim},
-		{&c.CardLen, j.CardLen},
-		{&c.MaxClaims, j.MaxClaims},
-		{&c.Claimed, j.Claimed},
-		{&c.ClaimEnd, j.ClaimEnd},
-	} {
-		if *f.dst, err = strconv.ParseInt(f.src, 10, 64); err != nil {
-			return nil, fmt.Errorf("CampaignJSON: %w", err)
-		}
+
+	err := parseInts("CampaignJSON", []intField{
+		{&c.AmountPerClaim, "amountPerClaim", j.AmountPerClaim},
+		{&c.ClaimFee, "claimFee", j.ClaimFee},
+		{&c.FeeReserve, "feeReserve", j.FeeReserve},
+		{&c.WindowStart, "windowStart", j.WindowStart},
+		{&c.WindowClaims, "windowClaims", j.WindowClaims},
+		{&c.MaxClaims, "maxClaims", j.MaxClaims},
+		{&c.Claimed, "claimed", j.Claimed},
+		{&c.ClaimEnd, "claimEnd", j.ClaimEnd},
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	return c, nil
+}
+
+// Config implements port.ChainReader.
+func (r *Reader) Config(ctx context.Context) (*domain.RealmConfig, error) {
+	s, err := r.str(ctx, "ConfigJSON()")
+	if err != nil {
+		return nil, err
+	}
+
+	return parseConfig(s)
+}
+
+// parseConfig decodes a coo.ConfigJSON result.
+func parseConfig(s string) (*domain.RealmConfig, error) {
+	var j configJSON
+	if err := json.Unmarshal([]byte(s), &j); err != nil {
+		return nil, fmt.Errorf("ConfigJSON: %w", err)
+	}
+
+	c := &domain.RealmConfig{ChainID: j.ChainID}
+
+	err := parseInts("ConfigJSON", []intField{
+		{&c.ClaimFee, "claimFee", j.ClaimFee},
+		{&c.SharedClaimsPerHour, "sharedClaimsPerHour", j.SharedClaimsPerHour},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return c, nil
+}
+
+// intField is one integer of a realm JSON view, encoded as a string.
+type intField struct {
+	dst  *int64
+	name string
+	src  string
+}
+
+// parseInts decodes the integer fields of the view named view.
+func parseInts(view string, fields []intField) error {
+	for _, f := range fields {
+		n, err := strconv.ParseInt(f.src, 10, 64)
+		if err != nil {
+			return fmt.Errorf("%s: %s: %w", view, f.name, err)
+		}
+
+		*f.dst = n
+	}
+
+	return nil
 }
 
 // Link implements port.ChainReader.
@@ -132,8 +198,21 @@ func (r *Reader) Balance(ctx context.Context, addr string) (int64, error) {
 	return r.rpc.Balance(ctx, addr)
 }
 
+// IsKeeper reports whether addr holds the keeper role (coo.IsKeeper): only
+// then does a claim it submits pay it the campaign's claim fee, and only
+// then may it gatekeep shared campaigns.
+func (r *Reader) IsKeeper(ctx context.Context, addr string) (bool, error) {
+	raw, err := r.rpc.QEval(ctx, r.realm, fmt.Sprintf("IsKeeper(%q)", addr))
+	if err != nil {
+		return false, err
+	}
+
+	return ParseBool(raw)
+}
+
 // ChainID reads coo.ConfigJSON().chainId, used at startup to catch a
-// keeper configured for the wrong chain.
+// keeper configured for the wrong chain. It reads that field only, so it
+// also answers a realm whose other fields this keeper does not know.
 func (r *Reader) ChainID(ctx context.Context) (string, error) {
 	s, err := r.str(ctx, "ConfigJSON()")
 	if err != nil {

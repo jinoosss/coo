@@ -90,6 +90,8 @@ func FromRealmPanic(msg string) (*Error, bool) {
 		return Errorf(CodeHalted, "%s", detail), true
 	case "unauthorized":
 		return Errorf(CodeUnauthorized, "%s", detail), true
+	case "rate_limited":
+		return Errorf(CodeRateLimited, "%s", detail), true
 	}
 
 	return Errorf(CodeChain, "%s", rest), true

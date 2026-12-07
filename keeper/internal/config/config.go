@@ -52,7 +52,7 @@ type Config struct {
 	// MaxGasPrice caps the chain's gas price when GasFee is "auto", in
 	// ugnot per 1000 gas ("2.5", "3"); nil means no cap.
 	MaxGasPrice *big.Rat
-	MinCardLen  int64 // campaigns with shorter message cards are refused
+	MinClaimFee int64 // ugnot; claims of campaigns paying a lower claim fee are refused
 	// AssetAllowlist lists the GRC20 tokens whose claims this keeper relays;
 	// empty means every asset. Native ugnot is always relayed.
 	AssetAllowlist []string
@@ -155,7 +155,7 @@ type Config struct {
 
 // removedKeys were read by older keepers. An old env file may still set
 // them: they are ignored with a notice instead of stopping the keeper.
-var removedKeys = []string{"COO_CLOSE_INTERVAL", "COO_CLOSE_GRACE", "COO_GAS_WANTED_CLOSE"}
+var removedKeys = []string{"COO_CLOSE_INTERVAL", "COO_CLOSE_GRACE", "COO_GAS_WANTED_CLOSE", "COO_MIN_CARD_LEN"}
 
 // MinChallengeSecret is the shortest COO_CHALLENGE_SECRET accepted: a
 // shorter one could be guessed offline from one issued challenge.
@@ -239,16 +239,17 @@ func loadGas(c *Config) error {
 	if c.GasWantedGRC, err = posIntEnv("COO_GAS_WANTED_GRC20", 50_000_000); err != nil {
 		return err
 	}
-	// Keepers are paid by storage refunds: a claim deletes the link's
-	// message card, refunding ~100 ugnot per char (default card 852 chars,
-	// ~0.08 GNOT) against ~0.02–0.03 GNOT of gas. Below 400 chars a claim
-	// would barely cover its gas.
-	if c.MinCardLen, err = nonNegIntEnv("COO_MIN_CARD_LEN", 400); err != nil {
+	// Keepers are paid by the campaign's claim fee: the realm pays it to a
+	// submitter holding the keeper role (realm default 50000 ugnot, 0.05
+	// GNOT) against ~0.02–0.03 GNOT of gas. Campaigns paying less than
+	// COO_MIN_CLAIM_FEE are refused (0: any).
+	if c.MinClaimFee, err = nonNegIntEnv("COO_MIN_CLAIM_FEE", 0); err != nil {
 		return err
 	}
 	// A GRC20 gift to an address new to the token locks a ~2KB balance
 	// entry (~0.2 GNOT) paid by the keeper; the recipient gets it back by
-	// emptying the balance (see COO_ASSET_ALLOWLIST).
+	// emptying the balance (see COO_ASSET_ALLOWLIST). A shared claim adds
+	// the recipient to the campaign's claimants (~4,000 ugnot).
 	c.MaxDeposit = env("COO_MAX_DEPOSIT", "1000000ugnot")
 	// Tokens to relay; any other token's recipients claim with their own
 	// wallet. Unset: every asset.
@@ -279,13 +280,6 @@ func loadGas(c *Config) error {
 // GasFeeAuto prices each transaction from the chain's gas price.
 const GasFeeAuto = "auto"
 
-// refundPerChar is the storage refund of one message card char, in ugnot
-// (the default storage price, 100 ugnot per byte).
-const refundPerChar = 100
-
-// defaultCardLen is the realm's default message card size (chars).
-const defaultCardLen = 852
-
 // checkGasFee requires COO_GAS_FEE to be "auto" or an amount of ugnot, and
 // notes a fixed fee that loses money on every lone claim.
 func checkGasFee(c *Config) error {
@@ -301,16 +295,10 @@ func checkGasFee(c *Config) error {
 	}
 
 	// A fixed fee is paid per transaction, whatever its gas: a claim sent
-	// alone is repaid only by its card's refund.
-	card := c.MinCardLen
-	if card <= 0 {
-		card = defaultCardLen
-	}
-
-	if refund := card * refundPerChar; fee > refund {
-		c.Notices = append(c.Notices, fmt.Sprintf("COO_GAS_FEE=%s is above the card refund of a claim sent alone "+
-			"(about %dugnot for a %d-char card): each such claim loses money; prefer COO_GAS_FEE=auto",
-			c.GasFee, refund, card))
+	// alone is repaid only by its campaign's claim fee.
+	if c.MinClaimFee > 0 && fee > c.MinClaimFee {
+		c.Notices = append(c.Notices, fmt.Sprintf("COO_GAS_FEE=%s is above COO_MIN_CLAIM_FEE=%d: a claim sent alone "+
+			"for a campaign paying that claim fee loses money; prefer COO_GAS_FEE=auto", c.GasFee, c.MinClaimFee))
 	}
 
 	if c.MaxGasPrice != nil {

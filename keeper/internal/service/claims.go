@@ -21,10 +21,10 @@ type Options struct {
 	// gift to itself, so such a claim would only fail (and, batched, make
 	// the other claims of its transaction wait for a retry).
 	RealmAddress string
-	// MinCardLen rejects campaigns whose message cards are shorter: the
-	// card's storage refund is what pays this keeper back for the claim's
-	// gas (~100 ugnot per char at the default storage price).
-	MinCardLen int64
+	// MinClaimFee rejects campaigns whose claim fee (ugnot, paid by the
+	// realm to the keeper that submits a claim) is lower: that fee is what
+	// pays this keeper back for the claim's gas. 0 accepts any.
+	MinClaimFee int64
 	// Assets lists the GRC20 tokens whose claims this keeper relays; empty
 	// means every asset. Native gifts are always relayed. A gift to an
 	// address new to a token makes the keeper pay that address's balance
@@ -39,14 +39,17 @@ type Options struct {
 	// whose claims keep failing on chain; nil: no limit. It is fed by the
 	// submitter (SubmitterOptions.Outcomes), not by this service.
 	Failures *FailureBudget
+	// Now is the clock of the hourly limit of shared claims (nil:
+	// time.Now).
+	Now func() time.Time
 }
 
 // Info is the public keeper configuration (GET /v1/config).
 type Info struct {
-	ChainID    string
-	Realm      string
-	Keeper     string
-	MinCardLen int64
+	ChainID     string
+	Realm       string
+	Keeper      string
+	MinClaimFee int64
 	// Assets is nil when every asset is relayed.
 	Assets []string
 	Shared SharedInfo
@@ -78,6 +81,10 @@ func NewClaims(
 ) *Claims {
 	var assets map[string]bool
 
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+
 	if len(opts.Assets) > 0 {
 		assets = map[string]bool{domain.AssetNative: true}
 		for _, a := range opts.Assets {
@@ -100,7 +107,7 @@ func (s *Claims) Serves(asset string) bool {
 // keeper = Info().Keeper.
 func (s *Claims) Info() Info {
 	i := Info{
-		ChainID: s.opts.ChainID, Realm: s.opts.Realm, Keeper: s.submit.Address(), MinCardLen: s.opts.MinCardLen,
+		ChainID: s.opts.ChainID, Realm: s.opts.Realm, Keeper: s.submit.Address(), MinClaimFee: s.opts.MinClaimFee,
 	}
 	if s.assets != nil {
 		i.Assets = append([]string{domain.AssetNative}, s.opts.Assets...)
@@ -279,10 +286,10 @@ func (s *Claims) campaign(ctx context.Context, id uint64) (*domain.Campaign, err
 			"this keeper does not relay %s gifts; claim with your own wallet instead", c.Asset)
 	}
 
-	if c.CardLen < s.opts.MinCardLen {
+	if c.ClaimFee < s.opts.MinClaimFee {
 		return nil, domain.Errorf(domain.CodeFeeTooLow,
-			"this campaign's message cards (%d chars) are too small to repay this keeper's gas (minimum %d); "+
-				"claim with your own wallet instead", c.CardLen, s.opts.MinCardLen)
+			"this campaign pays %d ugnot per claim, below the %d ugnot this keeper needs to repay its gas; "+
+				"claim with your own wallet instead", c.ClaimFee, s.opts.MinClaimFee)
 	}
 
 	return c, nil
@@ -312,9 +319,10 @@ func (s *Claims) link(ctx context.Context, campaignID uint64, pubKey string) (*d
 	return l, nil
 }
 
-// gateShared runs the checks of a shared claim that need no chain query:
-// this keeper gates the campaign, gifts are left, and the challenge (already
-// prechecked) and the human verification pass.
+// gateShared runs the checks of a shared claim that need no link query:
+// this keeper gates the campaign, gifts are left, the hourly limit of the
+// campaign is not reached, and the challenge (already prechecked) and the
+// human verification pass.
 func (s *Claims) gateShared(ctx context.Context, c *domain.Campaign, proof domain.ClaimProof) error {
 	if s.guard == nil || c.Gatekeeper != s.submit.Address() {
 		return domain.Errorf(domain.CodeUnauthorized, "this keeper is not the gatekeeper of campaign %d", c.ID)
@@ -328,7 +336,52 @@ func (s *Claims) gateShared(ctx context.Context, c *domain.Campaign, proof domai
 		return domain.Errorf(domain.CodeChallenge, "a shared link claim needs a challenge (GET /v1/challenge)")
 	}
 
+	// Before the human verification and the per-IP slot: a claim the realm
+	// would refuse spends neither.
+	if err := s.checkWindow(ctx, c); err != nil {
+		return err
+	}
+
 	return s.guard.Human(ctx, proof)
+}
+
+// checkWindow refuses a shared claim with rate_limited when the campaign
+// already took the realm's hourly limit of claims (sharedClaimsPerHour) in
+// its current window. The campaign read may be a few seconds old: a window
+// seen full stays full until it ends, and one seen open is still checked
+// by the simulation.
+func (s *Claims) checkWindow(ctx context.Context, c *domain.Campaign) error {
+	now := s.opts.Now().Unix()
+	if c.WindowClaimsAt(now) == 0 {
+		return nil
+	}
+
+	cfg, err := s.config(ctx)
+	if err != nil {
+		return err
+	}
+
+	return c.CheckClaimWindow(now, cfg.SharedClaimsPerHour)
+}
+
+// config reads the realm configuration (cached like campaign reads).
+func (s *Claims) config(ctx context.Context) (*domain.RealmConfig, error) {
+	if cfg := s.cache.config(); cfg != nil {
+		return cfg, nil
+	}
+
+	cfg, err := s.chain.Config(ctx)
+	if err == nil && cfg == nil {
+		err = errors.New("empty ConfigJSON")
+	}
+
+	if err != nil {
+		return nil, unavailable(err)
+	}
+
+	s.cache.putConfig(cfg)
+
+	return cfg, nil
 }
 
 // takeShared checks that the recipient has not claimed yet and takes the

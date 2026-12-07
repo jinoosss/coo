@@ -13,11 +13,6 @@ func TestRegisterKeeper(cur realm, t *testing.T) {
 	uassert.False(t, IsKeeper(keeper))
 	uassert.Equal(t, "", KeeperURL(keeper))
 
-	attachUgnot(1)
-	uassert.AbortsContains(t, cur, "coo: payment: this call takes no coins", func() {
-		RegisterKeeper(cross(cur), keeper, "")
-	})
-	detachCoins()
 	uassert.AbortsContains(t, cur, "coo: invalid_argument: invalid keeper address", func() {
 		RegisterKeeper(cross(cur), "g1bad", "")
 	})
@@ -71,12 +66,6 @@ func TestUnregisterKeeper(cur realm, t *testing.T) {
 	grantKeeper(cur, keeper)
 	testing.SetRealm(user(platform))
 	RegisterKeeper(cross(cur), keeper, "http://localhost:8080")
-
-	attachUgnot(1)
-	uassert.AbortsContains(t, cur, "coo: payment: this call takes no coins", func() {
-		UnregisterKeeper(cross(cur), keeper)
-	})
-	detachCoins()
 
 	testing.SetRealm(user(keeper))
 	uassert.AbortsContains(t, cur, "coo: unauthorized: admin or governance only", func() {

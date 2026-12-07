@@ -62,7 +62,7 @@ func cards(entries string) string {
 
 // platform is the access admin: the access realm's own address, since
 // the test runner loads it without a creator.
-var platform = access.Admin()
+var platform = access.Address()
 
 func main(cur realm) {
 	end := time.Now().Unix() + 3600

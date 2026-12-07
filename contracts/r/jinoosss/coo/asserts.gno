@@ -1,7 +1,6 @@
 package coo
 
 import (
-	"chain/runtime/unsafe"
 	"strconv"
 	"strings"
 
@@ -21,14 +20,6 @@ func mustAsset(key string) giftAsset {
 	}
 
 	return gift
-}
-
-// assertNoCoins rejects coins attached to a call that takes no deposit;
-// the realm would otherwise absorb them without accounting.
-func assertNoCoins(cur realm) {
-	if cur.Previous().IsUserCall() && !unsafe.OriginSend().IsZero() {
-		fault.Fail(fault.CodePayment, "this call takes no coins")
-	}
 }
 
 // must panics with err in the realm format ("coo: <code>: <detail>").

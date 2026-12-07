@@ -1,8 +1,11 @@
 package coo
 
 import (
+	"chain/banker"
+
 	"gno.land/p/jinoosss/coo/campaign/v0"
 	"gno.land/p/jinoosss/coo/fault/v0"
+	"gno.land/r/nt/grc20reg/v0"
 )
 
 // CreateCampaign opens a gift campaign, takes its deposit and returns its id.
@@ -65,9 +68,17 @@ func CreateCampaign(
 	fee, err := config.fees.CreationFee(maxClaims)
 	must(err)
 
-	collectDeposit(cur, gift, caller, fee, pot)
+	if pulled := checkDeposit(cur.Previous().IsUserCall(), gift, fee, pot); pulled > 0 {
+		grc20reg.TransferFrom(0, cur, tokenKeyOf(gift), caller, Address(), pulled)
+	}
 	store.Open(created)
-	payGift(cur, nativeAsset{}, config.feeCollector, fee)
+	if pay, ok := payoutOf(nativeAsset{}, config.feeCollector, fee); ok {
+		if pay.token == "" {
+			banker.NewBanker(banker.BankerTypeRealmSend, cur).SendCoins(Address(), pay.to, pay.coins())
+		} else {
+			grc20reg.Transfer(0, cur, pay.token, pay.to, pay.amount)
+		}
+	}
 	emitCampaignCreated(created, fee)
 
 	return created.ID
@@ -89,9 +100,17 @@ func TopUp(cur realm, campaignID uint64, addedClaims, addedPot int64) int64 {
 	fee, err := config.fees.TopUpFee(addedClaims)
 	must(err)
 
-	collectDeposit(cur, gift, caller, fee, addedPot)
+	if pulled := checkDeposit(cur.Previous().IsUserCall(), gift, fee, addedPot); pulled > 0 {
+		grc20reg.TransferFrom(0, cur, tokenKeyOf(gift), caller, Address(), pulled)
+	}
 	store.TopUp(toppedUp, addedClaims, addedPot, now)
-	payGift(cur, nativeAsset{}, config.feeCollector, fee)
+	if pay, ok := payoutOf(nativeAsset{}, config.feeCollector, fee); ok {
+		if pay.token == "" {
+			banker.NewBanker(banker.BankerTypeRealmSend, cur).SendCoins(Address(), pay.to, pay.coins())
+		} else {
+			grc20reg.Transfer(0, cur, pay.token, pay.to, pay.amount)
+		}
+	}
 	emitToppedUp(toppedUp, addedClaims, addedPot, fee)
 
 	return toppedUp.MaxClaims
@@ -102,8 +121,6 @@ func TopUp(cur realm, campaignID uint64, addedClaims, addedPot int64) int64 {
 // so a creator can keep a campaign from expiring while claims are stopped.
 // Creator only.
 func Extend(cur realm, campaignID uint64, newClaimEnd int64) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	extended := mustOwnedCampaign(caller, campaignID, "extend")
 	must(store.Extend(extended, newClaimEnd, blockTime()))
@@ -116,7 +133,6 @@ func Extend(cur realm, campaignID uint64, newClaimEnd int64) {
 // followed by ":<card>" when the campaign has message cards.
 // A shared campaign has exactly one active key. Creator only, while open.
 func AddLinks(cur realm, campaignID uint64, entries string) int64 {
-	assertNoCoins(cur)
 	assertNotHalted()
 
 	caller := cur.Previous().Address()
@@ -139,8 +155,6 @@ func AddLinks(cur realm, campaignID uint64, entries string) int64 {
 // Its gift stays in the reserve: another link may take its place, or it is refunded on Close.
 // Creator only.
 func RevokeLink(cur realm, campaignID uint64, publicKey string) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	target := mustOwnedCampaign(caller, campaignID, "revoke links")
 	must(target.CheckNotClosed()) // a closed campaign's links are only purged
@@ -152,8 +166,6 @@ func RevokeLink(cur realm, campaignID uint64, publicKey string) {
 
 // SetPaused pauses or resumes claims of a campaign. Creator only.
 func SetPaused(cur realm, campaignID uint64, paused bool) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	target := mustOwnedCampaign(caller, campaignID, "pause")
 
@@ -172,8 +184,6 @@ func SetPaused(cur realm, campaignID uint64, paused bool) {
 // so a creator can move away from a compromised gatekeeper before claims resume.
 // Creator only, until the campaign is closed.
 func SetGatekeeper(cur realm, campaignID uint64, gatekeeper address) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	target := mustOwnedCampaign(caller, campaignID, "change the gatekeeper")
 	must(target.CheckNotClosed())
@@ -198,8 +208,6 @@ func SetGatekeeper(cur realm, campaignID uint64, gatekeeper address) {
 // Its cost does not grow with the campaign, so the refund always fits in one transaction.
 // The link storage is deleted afterwards by Purge. It works while halted.
 func Close(cur realm, campaignID uint64) int64 {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	closed := mustCampaign(campaignID)
 	now := blockTime()
@@ -211,7 +219,13 @@ func Close(cur realm, campaignID uint64) int64 {
 	store.Close(closed, caller, now, refund)
 
 	if gift != nil {
-		payGift(cur, gift, closed.Creator, refund)
+		if pay, ok := payoutOf(gift, closed.Creator, refund); ok {
+			if pay.token == "" {
+				banker.NewBanker(banker.BankerTypeRealmSend, cur).SendCoins(Address(), pay.to, pay.coins())
+			} else {
+				grc20reg.Transfer(0, cur, pay.token, pay.to, pay.amount)
+			}
+		}
 	}
 
 	emitClosed(closed, caller)
@@ -230,8 +244,6 @@ const MaxPurgePerCall = 100
 // (unclaimed cards and link keys, shared-mode claimant entries) is refunded to the creator.
 // It works while halted.
 func Purge(cur realm, campaignID uint64, maxEntries int) bool {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	target := mustCampaign(campaignID)
 	must(target.CheckPurge(caller))

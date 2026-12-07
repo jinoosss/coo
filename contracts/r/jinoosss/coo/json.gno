@@ -8,7 +8,6 @@ import (
 	"gno.land/p/jinoosss/coo/campaign/v0"
 	"gno.land/p/jinoosss/coo/fault/v0"
 	"gno.land/p/jinoosss/coo/linkkey/v0"
-	"gno.land/r/jinoosss/coo/access"
 	"gno.land/r/nt/grc20reg/v0"
 )
 
@@ -149,7 +148,6 @@ func ConfigJSON() string {
 		jsonString("address", Address().String()),
 		jsonString("chainId", runtime.ChainID()),
 		jsonString("denom", Denom),
-		jsonString("admin", access.Admin().String()),
 		jsonBool("halted", config.halted),
 		jsonBool("openCreation", config.openCreation),
 		jsonInt("campaignFee", config.fees.PerCampaign),

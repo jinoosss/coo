@@ -1,10 +1,12 @@
 package coo
 
 import (
+	"chain/banker"
 	"strconv"
 
 	"gno.land/p/jinoosss/coo/campaign/v0"
 	"gno.land/p/jinoosss/coo/fault/v0"
+	"gno.land/r/nt/grc20reg/v0"
 )
 
 // Platform admin and governance are both read from the access realm,
@@ -22,8 +24,6 @@ import (
 
 // AddCreator allows account to create campaigns. Admin or governance.
 func AddCreator(cur realm, account address) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	assertAuthority(caller)
 	must(campaign.ValidateAddress(account, "creator"))
@@ -35,8 +35,6 @@ func AddCreator(cur realm, account address) {
 // RemoveCreator revokes account's permission to create campaigns.
 // Existing campaigns are unaffected. Admin or governance.
 func RemoveCreator(cur realm, account address) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	assertAuthority(caller)
 	must(campaign.ValidateAddress(account, "creator"))
@@ -51,8 +49,6 @@ func RemoveCreator(cur realm, account address) {
 // SetOpenCreation lets anyone create campaigns (true, the default)
 // or only allowlisted creators (false). Admin or governance.
 func SetOpenCreation(cur realm, open bool) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	assertAuthority(caller)
 
@@ -65,8 +61,6 @@ func SetOpenCreation(cur realm, open bool) {
 // and perLink per gift (MaxClaims, also on TopUp).
 // Both default to 0 and go to the fee collector. Admin or governance.
 func SetFees(cur realm, perCampaign, perLink int64) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	assertAuthority(caller)
 
@@ -81,8 +75,6 @@ func SetFees(cur realm, perCampaign, perLink int64) {
 // SetFeeCollector sets where service fees go (default: the Coo treasury realm).
 // Admin only (not governance): it moves future fees.
 func SetFeeCollector(cur realm, collector address) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	assertAdmin(caller)
 	must(campaign.ValidateAddress(collector, "fee collector"))
@@ -103,8 +95,6 @@ func SetFeeCollector(cur realm, collector address) {
 // (about 100 ugnot per char at the default storage price).
 // Admin or governance.
 func SetCardLength(cur realm, length int) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	assertAuthority(caller)
 	must(campaign.ValidateCardLength(length))
@@ -120,8 +110,6 @@ func SetCardLength(cur realm, length int) {
 // so creators can always recover their funds and keep their campaigns from expiring.
 // Admin or governance.
 func SetHalted(cur realm, halted bool) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	assertAuthority(caller)
 
@@ -136,8 +124,6 @@ func SetHalted(cur realm, halted bool) {
 // Campaign gifts are out of reach: the reserve of asset stays covered.
 // It works while halted. Admin only (not governance). Returns the amount swept.
 func Sweep(cur realm, asset string, to address, amount int64) int64 {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	assertAdmin(caller)
 	must(campaign.ValidateAddress(to, "recipient"))
@@ -161,7 +147,13 @@ func Sweep(cur realm, asset string, to address, amount int64) int64 {
 		fault.Fail(fault.CodeInvalidArgument, "amount exceeds the sweepable "+strconv.FormatInt(surplus, 10))
 	}
 
-	payGift(cur, gift, to, amount)
+	if pay, ok := payoutOf(gift, to, amount); ok {
+		if pay.token == "" {
+			banker.NewBanker(banker.BankerTypeRealmSend, cur).SendCoins(Address(), pay.to, pay.coins())
+		} else {
+			grc20reg.Transfer(0, cur, pay.token, pay.to, pay.amount)
+		}
+	}
 	emitSwept(asset, to, amount, caller)
 
 	return amount

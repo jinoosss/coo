@@ -1,9 +1,12 @@
 package coo
 
 import (
+	"chain/banker"
+
 	"gno.land/p/jinoosss/coo/campaign/v0"
 	"gno.land/p/jinoosss/coo/fault/v0"
 	"gno.land/p/jinoosss/coo/linkkey/v0"
+	"gno.land/r/nt/grc20reg/v0"
 )
 
 // Claim pays one gift of a campaign to recipient and returns the amount paid.
@@ -36,7 +39,6 @@ func Claim(
 	amount int64,
 	salt string,
 ) int64 {
-	assertNoCoins(cur)
 	assertNotHalted()
 
 	caller := cur.Previous().Address()
@@ -79,7 +81,13 @@ func Claim(
 	// Effects before interactions.
 	card, err := store.Claim(target, link, recipient, keeper, now, paid)
 	must(err)
-	payGift(cur, gift, recipient, paid)
+	if pay, ok := payoutOf(gift, recipient, paid); ok {
+		if pay.token == "" {
+			banker.NewBanker(banker.BankerTypeRealmSend, cur).SendCoins(Address(), pay.to, pay.coins())
+		} else {
+			grc20reg.Transfer(0, cur, pay.token, pay.to, pay.amount)
+		}
+	}
 	emitClaimed(target, link, paid, shortfall, card)
 
 	return paid

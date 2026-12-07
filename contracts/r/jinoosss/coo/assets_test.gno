@@ -24,54 +24,70 @@ func TestNativeAsset(cur realm, t *testing.T) {
 
 	uassert.True(t, native.IsNative())
 	uassert.Equal(t, ugnotBalance(carol), native.BalanceOf(carol))
+	uassert.Equal(t, "", tokenKeyOf(native))
 
-	// Native gifts arrive attached to the call: pullGift has nothing to do,
-	// and payGift ignores non-positive amounts before validating the payee.
-	pullGift(cur, native, carol, 5)
-	payGift(cur, native, "", 0)
-	payGift(cur, native, "", -1)
+	// Non-positive amounts are nothing to pay, checked before the payee.
+	_, ok := payoutOf(native, "", 0)
+	uassert.False(t, ok)
+	_, ok = payoutOf(native, "", -1)
+	uassert.False(t, ok)
 	uassert.PanicsWithMessage(t, cur, "coo: invalid_argument: invalid payee address", func() {
-		payGift(cur, native, "g1bad", 1)
+		payoutOf(native, "g1bad", 1)
 	})
+
+	pay, ok := payoutOf(native, carol, 5)
+	uassert.True(t, ok)
+	uassert.Equal(t, carol, pay.to)
+	uassert.Equal(t, int64(5), pay.amount)
+	uassert.Equal(t, "", pay.token)
+	uassert.Equal(t, "5ugnot", pay.coins().String())
 }
 
 func TestTokenAsset(cur realm, t *testing.T) {
 	testing.SetRealm(user(carol))
 	foo20.Faucet(cross(cur))
-	foo20.Approve(cross(cur), Address(), 1234)
 
 	token := mustAsset(fooKey)
 	uassert.False(t, token.IsNative())
 	uassert.Equal(t, foo20.BalanceOf(carol), token.BalanceOf(carol))
+	uassert.Equal(t, fooKey, tokenKeyOf(token))
 
-	// Non-positive amounts move nothing.
-	pullGift(cur, token, carol, 0)
-	payGift(cur, token, "", 0)
-	uassert.Equal(t, int64(1234), foo20.Allowance(carol, Address()))
+	_, ok := payoutOf(token, "", 0)
+	uassert.False(t, ok)
 	uassert.PanicsWithMessage(t, cur, "coo: invalid_argument: invalid payee address", func() {
-		payGift(cur, token, "g1bad", 1)
+		payoutOf(token, "g1bad", 1)
 	})
+
+	pay, ok := payoutOf(token, carol, 7)
+	uassert.True(t, ok)
+	uassert.Equal(t, fooKey, pay.token)
+	uassert.Equal(t, int64(7), pay.amount)
 }
 
 func TestGiftMoves_OnlyOwnAssetTypes(cur realm, t *testing.T) {
-	// cur never reaches an asset implementation chosen at run time:
-	// any type other than nativeAsset and tokenAsset is refused before it is used.
+	// Funds only move for this realm's own asset types:
+	// any other giftAsset implementation is refused before a payment is built.
 	uassert.PanicsWithMessage(t, cur, "coo: invariant: unknown gift asset type", func() {
-		payGift(cur, fakeAsset{balance: 10}, carol, 1)
+		tokenKeyOf(fakeAsset{balance: 10})
 	})
 	uassert.PanicsWithMessage(t, cur, "coo: invariant: unknown gift asset type", func() {
-		pullGift(cur, fakeAsset{balance: 10}, carol, 1)
+		payoutOf(fakeAsset{balance: 10}, carol, 1)
 	})
 }
 
-func TestCollectDeposit_Bounds(cur realm, t *testing.T) {
+func TestCheckDeposit_Bounds(cur realm, t *testing.T) {
 	native, token := mustAsset(Denom), mustAsset(fooKey)
 
 	uassert.PanicsWithMessage(t, cur, "coo: invariant: negative deposit", func() {
-		collectDeposit(cur, native, carol, -1, 0)
+		checkDeposit(true, native, -1, 0)
 	})
 	uassert.PanicsWithMessage(t, cur, "coo: invariant: negative deposit", func() {
-		collectDeposit(cur, token, carol, 0, -1)
+		checkDeposit(true, token, 0, -1)
+	})
+
+	// Only a direct MsgCall's attachment reaches this realm.
+	uassert.PanicsWithMessage(t, cur, "coo: payment: deposits must be made by a direct MsgCall", func() {
+		checkDeposit(false, token, 0, 1)
 	})
 
 	// A native deposit is fee + pot attached: the sum must fit an int64.
@@ -84,7 +100,7 @@ func TestCollectDeposit_Bounds(cur realm, t *testing.T) {
 	})
 }
 
-func TestCollectDeposit_ExactNativeAttachment(cur realm, t *testing.T) {
+func TestCheckDeposit_ExactNativeAttachment(cur realm, t *testing.T) {
 	resetRealm()
 	testing.SetRealm(user(platform))
 
@@ -113,7 +129,7 @@ func TestCollectDeposit_ExactNativeAttachment(cur realm, t *testing.T) {
 	uassert.Equal(t, int64(100), store.Reserves().Of(Denom))
 }
 
-func TestCollectDeposit_TokensArePulled(cur realm, t *testing.T) {
+func TestCheckDeposit_TokensArePulled(cur realm, t *testing.T) {
 	resetRealm()
 	testing.SetRealm(user(platform))
 	foo20.Faucet(cross(cur))
@@ -150,7 +166,7 @@ func TestCollectDeposit_TokensArePulled(cur realm, t *testing.T) {
 	uassert.Equal(t, int64(200), store.Reserves().Of(fooKey))
 }
 
-func TestCollectDeposit_OnlyDirectCalls(cur realm, t *testing.T) {
+func TestCheckDeposit_OnlyDirectCalls(cur realm, t *testing.T) {
 	resetRealm()
 
 	config.openCreation = true

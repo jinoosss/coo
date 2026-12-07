@@ -5,7 +5,6 @@ import (
 
 	"gno.land/p/jinoosss/coo/campaign/v0"
 	"gno.land/p/jinoosss/coo/linkkey/v0"
-	"gno.land/r/jinoosss/coo/access"
 )
 
 // ClaimMessage is the exact byte string a link key signs to claim a gift:
@@ -16,11 +15,6 @@ func ClaimMessage(campaignID uint64, recipient, keeper address) string {
 }
 
 // Read-only views. Scalars are plain return values; records are JSON (see json.gno).
-
-// Admin returns the platform admin (from the access realm).
-func Admin() address {
-	return access.Admin()
-}
 
 // CanCreate reports whether account may create campaigns.
 func CanCreate(account address) bool {

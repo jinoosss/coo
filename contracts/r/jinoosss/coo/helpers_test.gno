@@ -21,7 +21,7 @@ import (
 
 // platform is the access admin in tests: the access realm's own address,
 // since the test runner loads it without a creator.
-var platform = access.Admin()
+var platform = access.Address()
 
 // Gift modes and bounds as the tests pass them.
 const (

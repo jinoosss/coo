@@ -13,7 +13,7 @@ func TestInit_Defaults(cur realm, t *testing.T) {
 	// The access realm's init ran with the test deployer.
 	resetAccess(cur)
 	resetRealm()
-	uassert.Equal(t, platform, Admin())
+	uassert.True(t, access.IsAdmin(platform))
 	uassert.False(t, access.IsAuthority(carol))
 	uassert.Equal(t, treasury.Address(), config.feeCollector)
 	uassert.Equal(t, uint64(0), store.Campaigns().Count())

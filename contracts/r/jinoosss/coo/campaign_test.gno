@@ -199,11 +199,6 @@ func TestExtend(cur realm, t *testing.T) {
 	created := createFixed(cur, platform, 5, 2)
 	end := store.Campaigns().Get(created).ClaimEnd
 
-	attachUgnot(1)
-	uassert.AbortsContains(t, cur, "coo: payment: this call takes no coins", func() {
-		Extend(cross(cur), created, end+600)
-	})
-	detachCoins()
 	uassert.AbortsContains(t, cur, "coo: invalid_argument: newClaimEnd must be later than the current one", func() {
 		Extend(cross(cur), created, end)
 	})
@@ -266,12 +261,6 @@ func TestAddLinks(cur realm, t *testing.T) {
 
 	created := createFixed(cur, platform, 1, 4)
 	card := "QUJDREVG"
-
-	attachUgnot(1)
-	uassert.AbortsContains(t, cur, "coo: payment: this call takes no coins", func() {
-		AddLinks(cross(cur), created, withCard(link1, card))
-	})
-	detachCoins()
 
 	malformed := "coo: invalid_argument: links of this campaign are <pubkey>:<card> (seal: 48 hex chars, card: 8 chars)"
 	uassert.AbortsContains(t, cur, malformed, func() { AddLinks(cross(cur), created, link1) })
@@ -376,11 +365,6 @@ func TestRevokeLink(cur realm, t *testing.T) {
 	created := createFixed(cur, platform, 7, 2)
 	AddLinks(cross(cur), created, withCard(link1+","+link2, "card"))
 
-	attachUgnot(1)
-	uassert.AbortsContains(t, cur, "coo: payment: this call takes no coins", func() {
-		RevokeLink(cross(cur), created, link1)
-	})
-	detachCoins()
 	uassert.AbortsContains(t, cur, "coo: invalid_argument: public key must be 64 hex chars", func() {
 		RevokeLink(cross(cur), created, "ab")
 	})
@@ -424,12 +408,6 @@ func TestSetPaused(cur realm, t *testing.T) {
 
 	created := createFixed(cur, platform, 1, 1)
 
-	attachUgnot(1)
-	uassert.AbortsContains(t, cur, "coo: payment: this call takes no coins", func() {
-		SetPaused(cross(cur), created, true)
-	})
-	detachCoins()
-
 	testing.SetRealm(user(bob))
 	uassert.AbortsContains(t, cur, "coo: unauthorized: only the campaign creator can pause", func() {
 		SetPaused(cross(cur), created, true)
@@ -456,11 +434,6 @@ func TestSetGatekeeper(cur realm, t *testing.T) {
 	fixed := createFixed(cur, platform, 1, 1)
 
 	testing.SetRealm(user(platform))
-	attachUgnot(1)
-	uassert.AbortsContains(t, cur, "coo: payment: this call takes no coins", func() {
-		SetGatekeeper(cross(cur), created, carol)
-	})
-	detachCoins()
 
 	testing.SetRealm(user(bob))
 	uassert.AbortsContains(t, cur, "coo: unauthorized: only the campaign creator can change the gatekeeper", func() {
@@ -512,10 +485,6 @@ func TestClose_ByCreatorAnytime(cur realm, t *testing.T) {
 	testing.SetRealm(user(alice))
 	AddLinks(cross(cur), created, link1)
 
-	attachUgnot(1)
-	uassert.AbortsContains(t, cur, "coo: payment: this call takes no coins", func() { Close(cross(cur), created) })
-	detachCoins()
-
 	testing.SetRealm(user(bob))
 	uassert.AbortsContains(t, cur, "coo: unauthorized: only the campaign creator can close", func() {
 		Close(cross(cur), created)
@@ -558,10 +527,6 @@ func TestPurge(cur realm, t *testing.T) {
 	uassert.AbortsContains(t, cur, "coo: not_found: campaign 9", func() { Purge(cross(cur), 9, 0) })
 
 	Close(cross(cur), created)
-
-	attachUgnot(1)
-	uassert.AbortsContains(t, cur, "coo: payment: this call takes no coins", func() { Purge(cross(cur), created, 1) })
-	detachCoins()
 
 	// Only the creator may purge, one page at a time; it works while halted.
 	// A keeper is refused like anyone else: the storage deposit a purge frees goes to its signer.

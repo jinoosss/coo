@@ -8,6 +8,7 @@ import type { Campaign } from './coo';
 import { ChainError } from './errors';
 import { type Simulator, withMargin } from './simulate';
 import type { ContractCall } from './signer';
+import { isOutOfGas, SimulatedOutOfGas } from './txGas';
 
 /** What a claim may use in simulation. */
 const SIM_LIMIT = 200_000_000;
@@ -28,11 +29,13 @@ export function selfClaimFallbackGas(c: Pick<Campaign, 'asset' | 'mode'>): numbe
 /**
  * gasWanted for a self-claim: the simulated usage with a margin, or the
  * fallback. Throws when the simulation shows the realm would refuse the
- * claim (no fee is spent on a claim bound to fail).
+ * claim or the claim running out of gas (no fee is spent on a claim bound
+ * to fail).
  */
 export async function selfClaimGas(sim: Simulator, call: ContractCall, c: Pick<Campaign, 'asset' | 'mode'>): Promise<{ gasWanted: number; simulated: boolean }> {
   const r = await sim([call], SIM_LIMIT);
   if (r?.ok) return { gasWanted: withMargin(r.gasUsed), simulated: true };
+  if (isOutOfGas(r)) throw new SimulatedOutOfGas(SIM_LIMIT);
   if (r && r.failedMsg !== null) throw new ChainError(r.error, { log: r.log });
   return { gasWanted: selfClaimFallbackGas(c), simulated: false };
 }

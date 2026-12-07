@@ -14,13 +14,14 @@ import { fromHex, toHex, utf8Encode } from './bytes';
 import { packageAddress } from './keys';
 import type { RpcClient } from './rpc';
 import type { ContractCall } from './signer';
+import { withMargin } from './simulate';
 import { cleanLine } from './text';
 import { t } from '../i18n/core';
 
 export const CLAIM_MESSAGE_VERSION = 'coo:claim:v1';
 /** Realm limit per AddLinks call. */
 export const MAX_LINKS_PER_CALL = 200;
-/** Links per AddLinks transaction sent by this app: each carries a message card (400 chars by default). */
+/** Links per AddLinks transaction sent by this app at most: each carries a message card (400 chars by default). See linksPerTx. */
 export const LINKS_PER_TX = 100;
 export const MAX_LINKS_PER_CAMPAIGN = 10_000;
 /** Realm limit on a campaign title, in UTF-8 bytes (most non-Latin letters take 3). */
@@ -387,6 +388,29 @@ export function createDeposit(p: Pick<CreateParams, 'asset' | 'pot' | 'serviceFe
   return p.asset === DENOM ? { ugnot: p.pot + fees, token: 0n } : { ugnot: fees, token: p.pot };
 }
 
+/** What creating a campaign costs, as the create form shows it. */
+export interface CreateCost {
+  /** The gifts (asset units: ugnot for GNOT, token units for a GRC20). */
+  gifts: bigint;
+  /** Every fee, in ugnot: the claim fee of each gift plus the service fee (campaign fee and link fee per gift). */
+  fees: bigint;
+  /** ugnot per gift: its claim fee plus its link fee. */
+  feePerLink: bigint;
+  /** What CreateCampaign takes: ugnot attached (GNOT gifts included) and token units pulled. */
+  total: Deposit;
+}
+
+/** The cost of creating a campaign of maxClaims gifts and pot (CreateCampaign's deposit, split for display). */
+export function createCost(cfg: Pick<RealmConfig, 'campaignFee' | 'linkFee' | 'claimFee'>, p: Pick<CreateParams, 'asset' | 'pot' | 'maxClaims'>): CreateCost {
+  const service = serviceFee(cfg, p.maxClaims);
+  return {
+    gifts: p.pot,
+    fees: service + claimFees(cfg.claimFee, p.maxClaims),
+    feePerLink: cfg.claimFee + cfg.linkFee,
+    total: createDeposit({ asset: p.asset, pot: p.pot, serviceFee: service, maxClaims: p.maxClaims, claimFee: cfg.claimFee }),
+  };
+}
+
 /** TopUp's deposit: addPot, fees (serviceFee(cfg, addClaims, false)) and the campaign's claim fee of every added gift. */
 export function topUpDeposit(c: Pick<Campaign, 'asset' | 'claimFee'>, addClaims: number, addPot: bigint, fees: bigint): Deposit {
   const ugnot = fees + claimFees(c.claimFee, addClaims);
@@ -517,6 +541,19 @@ export const cooCalls = {
  */
 export function addLinksGas(count: number, cardLen: number): number {
   return 40_000_000 + (2_500_000 + 3_000 * cardLen) * count;
+}
+
+/**
+ * Links per AddLinks transaction for a campaign with cardLen-character
+ * cards under a per-transaction gas cap: the largest count (at most
+ * LINKS_PER_TX, at least 1) whose estimate (addLinksGas) still fits the cap
+ * with the simulation margin. Long cards cost gas per character, so a
+ * campaign with large cards registers fewer links per transaction.
+ */
+export function linksPerTx(cardLen: number, cap: number): number {
+  let n = LINKS_PER_TX;
+  while (n > 1 && withMargin(addLinksGas(n, cardLen)) > cap) n--;
+  return n;
 }
 
 /** A small creator call (RevokeLink, SetPaused, Extend, SetGatekeeper: 10-19M measured). */

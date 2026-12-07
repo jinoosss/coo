@@ -1,17 +1,18 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 
 import { AmountInput } from '../components/AmountInput';
 import { FlowSteps } from '../components/FlowSteps';
 import { Pigeon } from '../components/Pigeon';
+import { RelayNotice } from '../components/RelayNotice';
 import { TierEditor } from '../components/TierEditor';
 import { Amount, Gnot, Notice, Spinner, Steps } from '../components/ui';
 import { config } from '../config';
-import { useAsync } from '../hooks';
+import { useAsync, useRelayStatus } from '../hooks';
 import { keeperMatches, keeperServes, keeperServesAsset, minClaimFee } from '../lib/keeper';
 import { useI18n } from '../i18n/react';
 import { GNOT, parseUnits, type AssetInfo } from '../lib/amount';
-import { maxMessageBytes, messageBytes } from '../lib/card';
-import { claimFees, cooCalls, createDeposit, createGas, formatGnot, LINKS_PER_TX, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, parseTxNumber, realmSpender, serviceFee, storagePerLink, titleBytes, type Campaign, type CampaignMode } from '../lib/coo';
+import { MAX_CARD_LEN, maxMessageBytes, messageBytes, MIN_CARD_LEN, validCardLen } from '../lib/card';
+import { claimFees, cooCalls, createCost, createGas, formatGnot, linksPerTx, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, parseTxNumber, realmSpender, serviceFee, titleBytes, type Campaign, type CampaignMode } from '../lib/coo';
 import { startSession } from '../lib/creatorSession';
 import { describeError, isCardLenChanged, isClaimFeeChanged } from '../lib/errors';
 import { tierTotals, toStoredTiers, TIERS_OPTION, type TierRow } from '../lib/tiers';
@@ -20,6 +21,7 @@ import { LinkStore } from '../lib/linkStore';
 import { linkOrigin } from '../lib/siteOrigin';
 import { navigate } from '../router';
 import { planFlow, setStep, walletApprovals, withLive, type FlowStep } from '../lib/flowSteps';
+import { DEFAULT_TX_GAS_CAP, txGasCap } from '../lib/simulate';
 import { sendSized, type TxPhase } from '../lib/txGas';
 import type { TxResult } from '../lib/signer';
 import { coo, keeper, rpc } from '../services';
@@ -101,6 +103,8 @@ export function CreatePage() {
     return { allowed, cfg };
   }, [wallet.address]);
   const keeperQ = useAsync(() => keeper.info().catch(() => null), []);
+  // The per-transaction gas cap: the steps plan as many registrations as the links need at it.
+  const gasCap = useAsync(() => txGasCap(rpc), []);
   const asset = assetKind === 'gnot' ? GNOT.asset : tokenKey.trim();
   const token = useAsync(
     async () => (assetKind === 'token' && asset && wallet.address ? coo.tokenInfo(asset, wallet.address) : null),
@@ -119,16 +123,13 @@ export function CreatePage() {
   const d = Number(days);
   const cfg = ctx.data?.cfg;
   const cardLen = cfg?.cardLen ?? 0;
-  const fee = cfg && n > 0 ? serviceFee(cfg, n) : 0n;
   // The claim fee of every gift, paid to the keeper that delivers it; Close refunds the unused ones.
   const claimFee = cfg?.claimFee ?? 0n;
-  const claimTotal = claimFees(claimFee, n);
-  const deposit = pot !== null && n > 0 ? createDeposit({ asset, pot, serviceFee: fee, maxClaims: n, claimFee }) : null;
+  // What creating costs: the gifts, every fee, the fee per link, and the total CreateCampaign takes.
+  const cost = cfg && pot !== null && n > 0 ? createCost(cfg, { asset, pot, maxClaims: n }) : null;
   const links = mode === 'shared' ? 1 : n;
-  // Storage deposit for the links (a shared campaign has one: its QR), back to the creator when the storage is deleted.
-  const storage = useMemo(() => (links > 0 ? storagePerLink(cardLen) * BigInt(links) : 0n), [cardLen, links]);
   const site = linkOrigin(config.siteOrigin, location.origin);
-  const steps = withLive(planFlow({ created: false, gifts: n, signed: false, links, linksPerTx: LINKS_PER_TX, shared: mode === 'shared' }), live);
+  const steps = withLive(planFlow({ created: false, gifts: n, signed: false, links, linksPerTx: linksPerTx(cardLen, gasCap.data ?? DEFAULT_TX_GAS_CAP), shared: mode === 'shared' }), live);
   const approvals = walletApprovals(steps);
   // The site's keeper, if it serves this site's chain and realm (else it can neither deliver nor gate claims).
   const kp = keeperQ.data && keeperMatches(keeperQ.data, config) ? keeperQ.data : null;
@@ -138,6 +139,11 @@ export function CreatePage() {
   // fee is what it asks at least: other claims are made with the recipient's own wallet.
   const assetRelayed = !kp || keeperServesAsset(kp, asset);
   const served = !kp || !cfg || keeperServes(kp, { claimFee, asset });
+  // A shared QR's gatekeeper must be relaying: checked while the form is on a shared QR (lib/relay.ts).
+  // Only a keeper without the keeper role blocks creating (the realm refuses it as gatekeeper);
+  // a keeper paused for gas, funds or by its operator gets a warning.
+  const relay = useRelayStatus(mode === 'shared' && kp ? kp.keeper : null, kp?.relay, mode === 'shared');
+  const noKeeperRole = relay.view?.ready === false && relay.view.reason === 'no_keeper_role';
 
   const problems: string[] = [];
   if (!title.trim()) problems.push(t('create.p.title'));
@@ -156,12 +162,15 @@ export function CreatePage() {
   } else if (amountU === null || amountU <= 0n) problems.push(mode === 'lucky' ? t('create.p.pot') : t('create.p.gift'));
   if (n < 1 || n > MAX_LINKS_PER_CAMPAIGN) problems.push(t('create.p.count', { max: MAX_LINKS_PER_CAMPAIGN }));
   if (mode === 'lucky' && pot !== null && pot < BigInt(n)) problems.push(t('create.p.potMin'));
+  // A card size the realm no longer accepts (too short to hold a message): its links could not be registered.
+  if (cfg && !validCardLen(cardLen)) problems.push(t('create.p.cardLen', { len: cardLen, min: MIN_CARD_LEN, max: MAX_CARD_LEN }));
   if (cardLen > 0 && messageBytes(message) > maxMessageBytes(cardLen)) problems.push(t('msg.tooLong', { max: maxMessageBytes(cardLen) }));
   if (!(d >= 1 && d <= 366)) problems.push(t('create.p.days'));
   if (mode === 'shared' && keeperOther) problems.push(t('create.p.keeperOther'));
   else if (mode === 'shared' && !sharedOk) problems.push(t('create.p.shared'));
   else if (mode === 'shared' && !assetRelayed) problems.push(t('create.p.sharedAsset'));
   else if (mode === 'shared' && !served) problems.push(t('create.p.sharedFee', { fee: `${formatGnot(claimFee)} GNOT`, min: `${formatGnot(minClaimFee(kp!))} GNOT` }));
+  else if (mode === 'shared' && noKeeperRole) problems.push(t('create.p.sharedNoRole'));
   if (!site.canonical) problems.push(t('site.wrongOrigin', { site: site.origin }));
   if (info && !info.native && tokenData && pot !== null && tokenData.balance < pot) problems.push(t('create.p.balance', { symbol: info.symbol }));
 
@@ -172,26 +181,19 @@ export function CreatePage() {
   };
   const phases = (id: string) => (phase: TxPhase, sent?: TxResult) => report(id, phase, sent ? { txHash: sent.hash } : {});
 
-  /** What a step costs, as the form quotes it. */
-  const stepCost = (step: FlowStep): ReactNode => {
-    if (!cfg || !info || amountU === null) return null;
-    const amountOf = (d: { ugnot: bigint; token: bigint }) => (
+  /** The total cost: GNOT gifts and fees in one figure; a token's gifts apart from the GNOT fees (never mixed units). */
+  const totalOf = (d: { ugnot: bigint; token: bigint }): ReactNode =>
+    info && d.token > 0n ? (
       <>
-        {d.token > 0n && (
-          <>
-            <Amount value={d.token} info={info} /> +{' '}
-          </>
-        )}
-        <Gnot ugnot={d.ugnot} />
+        <Amount value={d.token} info={info} /> + <Gnot ugnot={d.ugnot} />
       </>
+    ) : (
+      <Gnot ugnot={d.ugnot} />
     );
-    if (step.kind === 'create' && deposit) return <p className="small">{tx('flow.cost', { amount: amountOf(deposit) })}</p>;
-    if (step.kind === 'register' && step.links && cardLen > 0) {
-      const count = step.links.to - step.links.from + 1;
-      return <p className="muted small">{tx('flow.deposit', { amount: <Gnot ugnot={storagePerLink(cardLen) * BigInt(count)} /> })}</p>;
-    }
-    return null;
-  };
+
+  /** What a step costs, as the form quotes it: only the step that takes the gifts and fees. */
+  const stepCost = (step: FlowStep): ReactNode =>
+    step.kind === 'create' && cost && info ? <p className="small">{tx('flow.cost', { amount: totalOf(cost.total) })}</p> : null;
 
   /**
    * Runs the step this page owns: create the campaign. The step says what
@@ -395,43 +397,47 @@ export function CreatePage() {
         {mode !== 'shared' && (keeperOther || !assetRelayed || !served) && (
           <Notice kind="warn">{keeperOther ? t('create.keeperOtherSelfClaim') : !assetRelayed ? t('create.assetSelfClaim') : t('create.feeSelfClaim')}</Notice>
         )}
+        {mode === 'shared' && sharedOk && assetRelayed && served && <RelayNotice view={relay.view} context="create" />}
         {mode === 'shared' && sharedOk && assetRelayed && served && (
           <Notice kind="info">
             {tx('create.sharedInfo', { keeper: <code>{kp!.keeper.slice(0, 10)}…</code> })}
             {cfg && cfg.sharedClaimsPerHour > 0 && <> {t('create.sharedHourly', { n: cfg.sharedClaimsPerHour })}</>}
           </Notice>
         )}
-        <div className="summary">
-          <span>{t('create.youDeposit')}</span>
-          <strong>
-            {deposit && info ? (
+        <div className="summary cost-summary">
+          <dl className="cost-list">
+            <div className="cost-total">
+              <dt>{t('create.cost.total')}</dt>
+              <dd>{cost && info ? totalOf(cost.total) : '—'}</dd>
+            </div>
+            {cost && info && (
               <>
-                {deposit.token > 0n && (
-                  <>
-                    <Amount value={deposit.token} info={info} /> +{' '}
-                  </>
-                )}
-                <Gnot ugnot={deposit.ugnot} />
+                <div>
+                  <dt>{t('create.cost.gifts')}</dt>
+                  <dd>
+                    {mode === 'tiers'
+                      ? tx('create.sum.tiers', { n, amount: <Amount value={cost.gifts} info={info} /> })
+                      : mode === 'lucky'
+                        ? <Amount value={cost.gifts} info={info} />
+                        : tx('create.cost.giftsEach', { n, amount: <Amount value={amountU!} info={info} />, total: <Amount value={cost.gifts} info={info} /> })}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t('create.cost.fees')}</dt>
+                  <dd>
+                    <Gnot ugnot={cost.fees} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>{mode === 'shared' ? t('create.cost.feePerClaim') : t('create.cost.feePerLink')}</dt>
+                  <dd>
+                    <Gnot ugnot={cost.feePerLink} />
+                  </dd>
+                </div>
               </>
-            ) : (
-              '—'
             )}
-          </strong>
-          {deposit && info && pot !== null && (
-            <small className="muted">
-              {mode === 'tiers'
-                ? tx('create.sum.tiers', { n, amount: <Amount value={pot} info={info} /> })
-                : mode === 'lucky'
-                ? tx('create.sum.pot', { amount: <Amount value={pot} info={info} /> })
-                : tx('create.sum.each', { n, amount: <Amount value={amountU!} info={info} /> })}
-              {fee > 0n && tx('create.sum.serviceFee', { fee: <Gnot ugnot={fee} /> })}
-              {claimTotal > 0n && tx('create.sum.claimFee', { n, fee: <Gnot ugnot={claimFee} />, total: <Gnot ugnot={claimTotal} /> })}.
-              {claimTotal > 0n && t('create.sum.claimFeeWhy')}
-              {!info.native && t('create.sum.approve')}
-              {cardLen > 0 && tx('create.sum.storage', { storage: <Gnot ugnot={storage} /> })}
-              {t('create.sum.later')}
-            </small>
-          )}
+          </dl>
+          {cost && claimFees(claimFee, n) > 0n && <small className="muted">{t('create.cost.note')}</small>}
         </div>
         {n > 0 && <FlowSteps steps={steps} site={site.origin} cost={stepCost} />}
         {problems.length > 0 && <p className="muted small">{problems[0]}</p>}

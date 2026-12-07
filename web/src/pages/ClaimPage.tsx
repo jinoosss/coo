@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import { useAssetInfo } from '../assets';
 import { Letter } from '../components/Letter';
+import { RelayNotice } from '../components/RelayNotice';
 import { Pigeon, type PigeonMood } from '../components/Pigeon';
 import { Amount, fmtTime, Gnot, Notice, short, Spinner, TokenSource, TxProgress, type TxProgressState } from '../components/ui';
 import { config } from '../config';
-import { useAsync } from '../hooks';
+import { useAsync, useRelayStatus } from '../hooks';
 import { t as tr } from '../i18n/core';
 import { useI18n } from '../i18n/react';
 import { claimMessage, cooCalls, decodeSeed, hasOption, linkUrl, parseLinkFragment, parseTxNumber, seedToPubKey, signClaim, cardRefund, type LinkState } from '../lib/coo';
@@ -14,7 +15,7 @@ import { isValidAddress, normalizeAddress } from '../lib/keys';
 import { PIN_DIGITS, signingSeed } from '../lib/linkKeys';
 import { challengeCData, MAX_POW_BITS, solvePow } from '../lib/pow';
 import { openSeal } from '../lib/seal';
-import { keeperMatches, keeperServes, keeperServesAsset, type Challenge, type KeeperInfo } from '../lib/keeper';
+import { KeeperError, keeperMatches, keeperServes, keeperServesAsset, type Challenge, type KeeperInfo } from '../lib/keeper';
 import { openCard } from '../lib/card';
 import { coo, keeper, rpc } from '../services';
 import { chainFee } from '../lib/fee';
@@ -220,6 +221,14 @@ function ClaimView({ id, answer }: { id: string; answer: MobileAnswer | null }) 
     return { call, gasWanted, fee: (await chainFee(rpc, BigInt(gasWanted))).amount };
   }, [mobileAddr, key?.pubKey, link.data, base.data?.campaign]);
 
+  // Whether the site's keeper relays claims now: checked again every few
+  // seconds while the gift waits, so the page says when it can deliver again.
+  const relayInfo = (() => {
+    const r = base.data?.keeperRes;
+    return r && !('error' in r) && keeperMatches(r as KeeperInfo, config) ? (r as KeeperInfo) : null;
+  })();
+  const relay = useRelayStatus(relayInfo?.keeper ?? null, relayInfo?.relay, !done && base.data?.campaign?.status === 'active');
+
   /** Where the app sends its answer: this claim page, without the link secret (kept with the request). */
   const requestFrom = () => ({ callback: location.origin + location.pathname, campaignId: id, link: secret ? `#k=${secret}` : '' });
 
@@ -398,12 +407,14 @@ function ClaimView({ id, answer }: { id: string; answer: MobileAnswer | null }) 
   const gatekeeperOk = !shared || (!!keeperInfo && keeperInfo.keeper === campaign.gatekeeper && !!keeperInfo.shared?.enabled);
   const keeperHere = !!keeperInfo && keeperMatches(keeperInfo, config);
   const canUseKeeper = !!keeperInfo && feeOk && gatekeeperOk && keeperHere;
+  // The keeper serves this gift but is not relaying right now (lib/relay.ts): nothing is sent through it.
+  const relayDown = relay.view?.ready === false;
   const siteKey = shared ? keeperInfo?.shared?.captchaSiteKey : undefined;
   const to = normalizeAddress(recipient);
   const validRecipient = to !== null;
 
   const claimFree = async () => {
-    if (!keeperInfo) return;
+    if (!keeperInfo || relayDown) return;
     setErr('');
     setBusy(t('claim.sending'));
     try {
@@ -444,6 +455,8 @@ function ClaimView({ id, answer }: { id: string; answer: MobileAnswer | null }) 
       setDone({ amount: shared ? campaign.amountPerClaim : paid, recipient: to, txHash: res.txHash, height: res.height, selfClaim: false });
     } catch (e) {
       setErr(describeError(e));
+      // The keeper stopped relaying: show why, and when it is back.
+      if (e instanceof KeeperError && e.code === 'relay_paused') relay.refresh();
       base.reload();
     } finally {
       setBusy('');
@@ -511,6 +524,7 @@ function ClaimView({ id, answer }: { id: string; answer: MobileAnswer | null }) 
 
       {canUseKeeper ? (
         <div className="claim-form">
+          <RelayNotice view={relay.view} context={shared ? 'claimShared' : 'claim'} />
           <label htmlFor="recipient">{t('claim.address')}</label>
           <input
             id="recipient"
@@ -534,7 +548,7 @@ function ClaimView({ id, answer }: { id: string; answer: MobileAnswer | null }) 
             ))}
           {siteKey && challenge && <Turnstile key={challenge.challenge} siteKey={siteKey} cData={challengeCData(challenge.challenge)} onToken={onCaptcha} />}
           {siteKey && challengeErr && <p className="field-error">{challengeErr}</p>}
-          <button className="btn btn-primary btn-lg" disabled={!validRecipient || !!busy} onClick={() => void claimFree()}>
+          <button className="btn btn-primary btn-lg" disabled={!validRecipient || !!busy || relayDown} onClick={() => void claimFree()}>
             {busy || t('claim.submit')}
           </button>
           {flight && <TxProgress p={flight} />}
@@ -580,7 +594,7 @@ function ClaimView({ id, answer }: { id: string; answer: MobileAnswer | null }) 
       )}
 
       {!shared && (
-        <details className="advanced" open={!canUseKeeper}>
+        <details className="advanced" open={!canUseKeeper || relayDown}>
           <summary>{t('claim.self.summary')}</summary>
           <p className="muted small">
             {tx('claim.self.body', { deposit: <Gnot ugnot={cardRefund(campaign.cardLen)} /> })}

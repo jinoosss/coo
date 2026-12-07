@@ -178,11 +178,12 @@ sequenceDiagram
 | `src/wallet` | 지갑 연결(Adena, dev 체인에서만 dev 지갑), Adena 설치 안내, 지갑 메뉴, 생성자 세션 hook. |
 | `src/i18n` | 영어, 한국어, 일본어, 중국어, 스페인어. |
 
-- 웹은 RPC로 체인과 직접 통신하고(`vm/qeval` 조회, gas는 `.app/simulate`), 트랜잭션 서명은 지갑에 맡긴다. 키퍼와는 claim, 키퍼 설정, PoW 챌린지, 이벤트만 주고받는다.
+- 웹은 RPC로 체인과 직접 통신하고(`vm/qeval` 조회, gas는 `.app/simulate`), 트랜잭션 서명은 지갑에 맡긴다. 키퍼와는 claim, 키퍼 설정과 전달 상태, PoW 챌린지, 이벤트만 주고받는다.
 - 링크 비밀값은 브라우저 밖으로 나가지 않는다. 생성자의 지갑 서명에서 유도하고, 생성자의 `localStorage`에 캐시하며, 수령인에게는 URL fragment로만 전달된다.
-- 모든 지갑 트랜잭션(GRC20 `Approve`를 포함한 생성, 선물 추가, 링크 등록, 취소, 일시정지, 연장, 게이트키퍼 변경, QR 교체, 종료와 purge, 직접 받기)의 gas는 실제와 같은 메시지와 첨부 코인으로 simulate한 값에 여유분(+25% + 2M)을 더하며, 블록 gas 한도의 절반을 넘지 않는다. realm이 거부하는 simulate 결과가 나오면 지갑에 묻기 전에 멈춘다. 로컬 gnodev 측정값([interfaces.ko.md](interfaces.ko.md)의 "저장 구조와 비용")으로 정한, 크기에 맞춘 고정 대체값은 simulate할 수 없을 때(체인이 아직 공개키를 모르는 계정)만 쓴다. `VITE_MAX_GAS_PRICE`를 정하면 체인 gas 가격이 그보다 높은 동안에는 아무것도 보내지 않는다.
+- 모든 지갑 트랜잭션(GRC20 `Approve`를 포함한 생성, 선물 추가, 링크 등록, 취소, 일시정지, 연장, 게이트키퍼 변경, QR 교체, 종료와 purge, 직접 받기)의 gas는 실제와 같은 메시지와 첨부 코인으로 simulate한 값에 여유분(+25% + 2M)을 더하며, 블록 gas 한도의 절반을 넘지 않는다. realm이 거부하거나 한도 안에서 gas가 모자라는 simulate 결과가 나오면 지갑에 묻기 전에 멈춘다. `AddLinks` 묶음은 캠페인 카드 길이와 한도로 크기를 정하고, 그래도 simulate에서 gas가 모자라면 절반으로 나눈다. 로컬 gnodev 측정값([interfaces.ko.md](interfaces.ko.md)의 "저장 구조와 비용")으로 정한, 크기에 맞춘 고정 대체값은 simulate할 수 없을 때(체인이 아직 공개키를 모르는 계정)만 쓴다. `VITE_MAX_GAS_PRICE`를 정하면 체인 gas 가격이 그보다 높은 동안에는 아무것도 보내지 않는다.
 - 캠페인 준비는 지갑에 무엇이든 요청하기 전에 보여 주는 단계 목록이다(`src/lib/flowSteps.ts`, `components/FlowSteps.tsx`). 캠페인 만들기, 링크 키 서명, 링크 등록. 생성 때 선물마다 저장하는 것이 없으므로, shared QR을 포함해 어떤 크기의 캠페인도 `CreateCampaign` 트랜잭션 하나로 만든다. 생성 화면은 돈을 넣는 트랜잭션을, 관리 화면은 나머지를 진행하고, 멈춘 준비는 관리 화면이 체인에서 목록을 다시 만들어 이어 간다.
 - 지갑 트랜잭션을 보낸 뒤에는 지갑이 다른 노드로 보냈을 수 있으므로, 앱의 RPC 노드가 그 블록을 가질 때까지 기다린 다음 다시 읽거나 다음 단계를 계획한다.
+- 키퍼로 claim을 보내기 전(그리고 shared QR 생성 양식)에 앱은 키퍼의 전달 상태를 읽고, 직접 확인한 결과를 더한다. realm에서 키퍼의 역할(`IsKeeper`)과, 체인의 gas 가격을 키퍼의 한도와 비교한 결과다. 더 엄격한 쪽을 따르며, 키퍼가 전달하지 않는 동안 claim 화면은 이유를 알리고 직접 받기를 안내한다([interfaces.ko.md](interfaces.ko.md)의 "키퍼 전달 상태").
 - `CreateCampaign`은 생성자에게 안내한 카드 길이(`ConfigJSON`의 `cardLen`, storage deposit과 메시지 한도를 정한다)와 claim 수수료(`claimFee`, 선물마다 예치한다)를 함께 보낸다. 그 사이 realm의 값 중 하나라도 바뀌었으면 realm이 캠페인을 거부하고, 생성 화면은 realm 설정을 다시 읽는다.
 
 ## 배포 구성

@@ -7,6 +7,7 @@ import {
   claimFees,
   claimMessage,
   cooCalls,
+  createCost,
   createDeposit,
   addLinksGas,
   CALL_GAS,
@@ -14,6 +15,8 @@ import {
   formatGnot,
   generateLinkKey,
   linkUrl,
+  linksPerTx,
+  LINKS_PER_TX,
   parseGnot,
   parseLinkFragment,
   serviceFee,
@@ -91,6 +94,31 @@ describe('amounts', () => {
     expect(storagePerLink(400)).toBe(83_000n);
   });
 
+  it('splits the cost of creating into gifts, total fees and fee per link', () => {
+    // 10 × 1 GNOT with the default 0.05 GNOT claim fee and no service fee.
+    const plain = { campaignFee: 0n, linkFee: 0n, claimFee: 50_000n };
+    expect(createCost(plain, { asset: 'ugnot', pot: 10_000_000n, maxClaims: 10 })).toEqual({
+      gifts: 10_000_000n,
+      fees: 500_000n,
+      feePerLink: 50_000n,
+      total: { ugnot: 10_500_000n, token: 0n },
+    });
+    // Service fees count as fees: campaign fee once, link fee per gift.
+    const fees = { campaignFee: 1_000_000n, linkFee: 10_000n, claimFee: 50_000n };
+    const c = createCost(fees, { asset: 'ugnot', pot: 3_000_000n, maxClaims: 3 });
+    expect(c).toMatchObject({ fees: 1_000_000n + 3n * 10_000n + 3n * 50_000n, feePerLink: 60_000n });
+    expect(c.total.ugnot).toBe(c.gifts + c.fees);
+    // The total is exactly what CreateCampaign attaches.
+    expect(c.total).toEqual(createDeposit({ asset: 'ugnot', pot: 3_000_000n, serviceFee: serviceFee(fees, 3), maxClaims: 3, claimFee: 50_000n }));
+    // A token's gifts stay apart from the GNOT fees.
+    const t = createCost(fees, { asset: FOO, pot: 1_000n, maxClaims: 3 });
+    expect(t.total).toEqual({ ugnot: t.fees, token: 1_000n });
+    expect(t.gifts).toBe(1_000n);
+    // Exact for large numbers.
+    const big = createCost({ campaignFee: 0n, linkFee: 1n, claimFee: 1_000_000n }, { asset: 'ugnot', pot: 10n ** 20n + 1n, maxClaims: 10_000 });
+    expect(big.total.ugnot).toBe(10n ** 20n + 1n + 10_000n * 1_000_001n);
+  });
+
   it('deposits the claim fee of every gift in ugnot', () => {
     expect(claimFees(50_000n, 3)).toBe(150_000n);
     expect(claimFees(50_000n, 0)).toBe(0n);
@@ -142,6 +170,20 @@ describe('amounts', () => {
     above(addLinksGas(100, 852), 377_097_936); // with the card check, deepest shards
     above(CALL_GAS, 19_017_469);
   });
+
+  it('registers as many links per transaction as fit the gas cap with a margin', () => {
+    const fits = (n: number, cardLen: number, cap: number) => Math.ceil(addLinksGas(n, cardLen) * 1.25) + 2_000_000 <= cap;
+    expect(linksPerTx(400, 1_500_000_000)).toBe(LINKS_PER_TX);
+    expect(linksPerTx(0, 1_500_000_000)).toBe(LINKS_PER_TX);
+    // The longest cards fit fewer links per transaction.
+    const big = linksPerTx(4096, 1_500_000_000);
+    expect(big).toBeLessThan(LINKS_PER_TX);
+    expect(fits(big, 4096, 1_500_000_000)).toBe(true);
+    expect(fits(big + 1, 4096, 1_500_000_000)).toBe(false);
+    // A small cap: fewer links, never none.
+    expect(linksPerTx(400, 200_000_000)).toBeLessThan(LINKS_PER_TX);
+    expect(linksPerTx(4096, 10_000_000)).toBe(1);
+  });
 });
 
 describe('misc', () => {
@@ -190,5 +232,9 @@ describe('misc', () => {
     expect(isClaimFeeChanged(fee)).toBe(true);
     expect(isClaimFeeChanged(card)).toBe(false);
     expect(isCardLenChanged(fee)).toBe(false);
+    // A card size outside what the realm accepts.
+    const range = new ChainError('Transaction failed', { log: 'VM panic: coo: invalid_argument: card length must be 0 or 40..4096\nstack' });
+    expect(describeError(range)).toBe('The realm accepts message cards that are off (0) or 40–4096 characters long only, so it refused this one. Nothing was changed.');
+    expect(isCardLenChanged(range)).toBe(false);
   });
 });

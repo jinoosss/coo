@@ -46,8 +46,8 @@ export function feeFor(gasWanted: bigint, gp: GasPrice): Fee {
   return { amount: fee > 0n ? fee : 1n, denom: gp.denom };
 }
 
-/** The chain's price in ugnot per 1000 gas, scaled by 10^6 (rounded up). */
-function per1000(gp: GasPrice): bigint {
+/** The chain's price in ugnot per 1000 gas, scaled by 10^6 (rounded up): the unit of the site's and the keeper's limits. */
+export function per1000(gp: GasPrice): bigint {
   const scaled = gp.amount * 1000n * 10n ** BigInt(PRICE_DECIMALS);
   return (scaled + gp.gas - 1n) / gp.gas;
 }
@@ -65,14 +65,19 @@ export function priceWithin(gp: GasPrice, max: bigint | null): boolean {
   return max === null || gp.denom !== 'ugnot' || per1000(gp) <= max;
 }
 
+/** The chain's current gas price (`auth/gasprice`); null when the answer is unusable. Throws when the node cannot be asked. */
+export async function readGasPrice(rpc: Pick<RpcClient, 'abciQuery'>): Promise<GasPrice | null> {
+  const q = await rpc.abciQuery('auth/gasprice');
+  return !q.error && q.data ? parseGasPrice(utf8Decode(q.data)) : null;
+}
+
 /**
  * The fee for gasWanted at the chain's current gas price; throws when the
  * price cannot be read, or GasPriceTooHigh when it is above max (the
  * site's VITE_MAX_GAS_PRICE by default).
  */
 export async function chainFee(rpc: RpcClient, gasWanted: bigint, max: bigint | null = config.maxGasPrice): Promise<Fee> {
-  const q = await rpc.abciQuery('auth/gasprice');
-  const gp = !q.error && q.data ? parseGasPrice(utf8Decode(q.data)) : null;
+  const gp = await readGasPrice(rpc);
   if (!gp) throw new Error('the chain did not return a usable gas price (auth/gasprice)');
   if (!priceWithin(gp, max)) throw new GasPriceTooHigh(gp, max!);
   return feeFor(gasWanted, gp);

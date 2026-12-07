@@ -310,6 +310,43 @@ label.inline {
 .summary small {
   flex-basis: 100%;
 }
+.cost-summary {
+  display: block;
+}
+.cost-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.cost-list > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.cost-list dt {
+  color: var(--muted);
+}
+.cost-list dd {
+  margin: 0;
+  text-align: right;
+}
+.cost-list .cost-total {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.cost-list .cost-total dt {
+  color: var(--ink);
+  font-weight: 600;
+}
+.cost-list .cost-total dd {
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+.cost-summary small {
+  display: block;
+  margin-top: 8px;
+}
 .field-error,
 .warn-text {
   color: var(--coral-dark);

@@ -24,6 +24,20 @@ describe('i18n', () => {
     }
   });
 
+  it('labels the cost summary of the create form plainly, without storage wording', () => {
+    expect([en['create.cost.total'], en['create.cost.fees'], en['create.cost.feePerLink']]).toEqual(['Total cost', 'Total fees', 'Fee per link']);
+    expect([ko['create.cost.total'], ko['create.cost.fees'], ko['create.cost.feePerLink']]).toEqual(['총 비용', '총 수수료', '링크당 수수료']);
+    expect(en['create.cost.note']).toBe('Unused fees come back when you close the campaign.');
+    expect(ko['create.cost.note']).toBe('쓰이지 않은 수수료는 캠페인을 종료하면 돌려받습니다.');
+    const createTexts = (d: Record<string, string>) =>
+      Object.entries(d)
+        .filter(([k]) => k.startsWith('create.cost.') || k.startsWith('flow.why.') || k === 'flow.intro' || k === 'flow.cost')
+        .map(([, v]) => v);
+    for (const d of [en, ko, ja, zh, es]) {
+      for (const text of createTexts(d)) expect(text).not.toMatch(/storage|deposit|purge|스토리지|예치|정리|ストレージ|保証金|存储|押金|almacenamiento|depósito/i);
+    }
+  });
+
   it('switches language and leaves unknown placeholders alone', () => {
     setLang('ko');
     expect(t('nav.new')).toBe('새 캠페인');

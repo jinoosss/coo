@@ -19,6 +19,7 @@ import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { base64urlnopad } from '@scure/base';
 
+import { t } from '../i18n/core';
 import { concatBytes, utf8Decode, utf8Encode } from './bytes';
 import { decodeSeed } from './coo';
 import { cleanMessage } from './text';
@@ -60,9 +61,25 @@ function tagOf(macKey: Uint8Array, nonce: Uint8Array, ct: Uint8Array): Uint8Arra
   return hmac(sha256, macKey, concatBytes(nonce, ct)).slice(0, TAG);
 }
 
-/** The card registered with AddLinks for the link with this secret. */
+/** Longest card the realm accepts (campaign.MaxCardLength). */
+export const MAX_CARD_LEN = 4096;
+
+/**
+ * Shortest card the realm accepts: 40 chars (30 bytes) hold the nonce, the
+ * tag and the message length, so an empty message; anything shorter holds
+ * no card at all.
+ */
+export const MIN_CARD_LEN = 40;
+
+/** Whether the realm accepts cardLen as a card size: 0 (no cards) or MIN_CARD_LEN..MAX_CARD_LEN. */
+export function validCardLen(cardLen: number): boolean {
+  return cardLen === 0 || (Number.isInteger(cardLen) && cardLen >= MIN_CARD_LEN && cardLen <= MAX_CARD_LEN);
+}
+
+/** The card registered with AddLinks for the link with this secret. Throws for a card size the realm does not accept. */
 export function sealCard(campaignId: string, secret: string, message: string, cardLen: number, nonce = crypto.getRandomValues(new Uint8Array(NONCE))): string {
-  if (cardLen <= 0) return '';
+  if (cardLen === 0) return '';
+  if (!validCardLen(cardLen)) throw new Error(t('error.cardLenRange', { len: cardLen, min: MIN_CARD_LEN, max: MAX_CARD_LEN }));
   const text = utf8Encode(message);
   const max = maxMessageBytes(cardLen);
   if (text.length > max) throw new Error(`message is ${text.length} bytes, the card holds ${max}`);
@@ -73,9 +90,6 @@ export function sealCard(campaignId: string, secret: string, message: string, ca
   const ct = xorStream(k.enc, nonce, body);
   return base64urlnopad.encode(concatBytes(nonce, ct, tagOf(k.mac, nonce, ct))).padEnd(cardLen, FILL);
 }
-
-/** Longest card the realm accepts (campaign.MaxCardLength). */
-export const MAX_CARD_LEN = 4096;
 
 /** A well-formed card: base64url then "." padding, within the realm's size.
  * The realm stores any string; anything else is not a card this app sealed. */

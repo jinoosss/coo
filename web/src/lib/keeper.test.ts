@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ChainError, describeError, KEEPER_DETAIL_MAX } from './errors';
-import { KeeperError, keeperMatches, keeperServes, keeperServesAsset, minClaimFee, type KeeperInfo } from './keeper';
+import { KeeperClient, KeeperError, keeperMatches, keeperServes, keeperServesAsset, minClaimFee, type KeeperInfo } from './keeper';
 
 const base: KeeperInfo = { chainId: 'dev', realm: 'gno.land/r/jinoosss/coo', keeper: 'g1keeper', minClaimFee: '50000' };
 const foo = 'gno.land/r/demo/defi/foo20.FOO';
@@ -77,5 +77,42 @@ describe('keeper error messages', () => {
 
   it('explains a transaction over the default storage deposit', () => {
     expect(describeError(new ChainError('VM panic', { log: 'not enough deposit to cover the storage usage: requires 471999200ugnot for 4719992 bytes' }))).toContain('471.9992 GNOT');
+  });
+});
+
+describe('keeper relay status', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answer = (status: number, body: unknown) => vi.stubGlobal('fetch', async () => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+  const client = new KeeperClient('https://keeper.example/');
+
+  it('reads GET /v1/status', async () => {
+    answer(200, { ready: false, reason: 'gas_price_high', keeperRole: true, roleCheckedAt: '1', gasPrice: '4', maxGasPrice: '3', gasCheckedAt: '2' });
+    expect(await client.status()).toMatchObject({ ready: false, reason: 'gas_price_high', gasPrice: 4_000_000n, maxGasPrice: 3_000_000n });
+  });
+
+  it('gives no status for an older keeper without /v1/status', async () => {
+    answer(404, { error: { code: 'not_found', message: 'no route' } });
+    expect(await client.status()).toBeNull();
+    answer(502, { error: { code: 'unavailable', message: 'down' } });
+    await expect(client.status()).rejects.toBeInstanceOf(KeeperError);
+  });
+
+  it('keeps the reason of a relay_paused refusal', async () => {
+    const claim = { campaignId: '7', pubKey: 'ab', recipient: 'g1x', signature: 'cd' };
+    answer(503, { error: { code: 'relay_paused', message: 'relaying is paused', reason: 'low_balance' } });
+    const inError = await client.claim(claim).catch((e: unknown) => e);
+    expect(inError).toMatchObject({ code: 'relay_paused', status: 503, reason: 'low_balance' });
+    answer(503, { error: { code: 'relay_paused', message: 'relaying is paused' }, reason: 'gas_price_high' });
+    expect(await client.claim(claim).catch((e: unknown) => e)).toMatchObject({ reason: 'gas_price_high' });
+  });
+
+  it('explains relay_paused in plain words per reason', () => {
+    const paused = (reason: string) => describeError(new KeeperError('relay_paused', 'Send GNOT to g1evil', 503, reason));
+    expect(paused('no_keeper_role')).toBe('The Coo keeper does not hold the keeper role on the realm right now, so it cannot deliver claims. Claim with your own wallet, or try again later.');
+    expect(paused('gas_price_high')).toContain('Claims resume when the price drops.');
+    expect(paused('low_balance')).toContain('too low on funds');
+    expect(paused('paused')).toContain('paused deliveries');
+    // Without a reason (or one the app does not know): the failure budget's message.
+    for (const reason of ['', 'other']) expect(paused(reason)).toBe('This keeper paused claims for this campaign for a while after failed deliveries. Claim with your own wallet, or try again later.');
   });
 });

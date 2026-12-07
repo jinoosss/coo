@@ -275,7 +275,10 @@ func loadGas(c *Config) error {
 		return feeErr
 	}
 
-	batch, err := intEnv("COO_BATCH_MAX", 8)
+	// Claim messages per transaction. A failed transaction of several
+	// claims falls back to one per claim, so small batches keep what one
+	// failure costs low while still sharing the per-transaction overhead.
+	batch, err := intEnv("COO_BATCH_MAX", 2)
 	if err != nil {
 		return err
 	}

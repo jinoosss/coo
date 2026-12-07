@@ -121,6 +121,27 @@ func TestLoad_MaxDeposit(t *testing.T) {
 	}
 }
 
+// At most two claims per transaction by default; 1..50 when set.
+func TestLoad_BatchMax(t *testing.T) {
+	if c, err := Load(); err != nil || c.BatchMax != 2 {
+		t.Fatalf("default: %d %v", c.BatchMax, err)
+	}
+
+	t.Setenv("COO_BATCH_MAX", "1")
+
+	if c, err := Load(); err != nil || c.BatchMax != 1 {
+		t.Fatalf("1: %d %v", c.BatchMax, err)
+	}
+
+	for _, bad := range []string{"0", "51", "two"} {
+		t.Setenv("COO_BATCH_MAX", bad)
+
+		if _, err := Load(); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+}
+
 // The refused keys follow config/dev-accounts.json.
 // A fixed fee is checked at load: a malformed one would fail every claim,
 // and one above COO_MIN_CLAIM_FEE loses money on each claim sent alone for

@@ -33,26 +33,24 @@ import (
 // batches ("group commit"): one worker sends transactions one at a time (the
 // account sequence must stay consistent), and the claims that queue up while
 // a transaction is in flight go out together in the next one, up to MaxBatch
-// messages per transaction. An idle keeper sends each claim at once; under
-// load a batch amortizes the per-transaction overhead (measured on gnodev:
-// 16.4M gas for one claim, 54.7M for eight, 6.8M each).
+// messages per transaction (2 by default). An idle keeper sends each claim
+// at once; under load a batch amortizes the per-transaction overhead
+// (measured on gnodev: 16.4M gas for one claim, 21.8M for two).
 //
-// A batch that fails (in simulation, or on chain) is not split into one
-// transaction per claim: each claim is simulated alone, the failing ones
-// are answered, and the rest go out together again. Simulation only sees
-// committed state, so a claim can pass it and still fail on chain (its link
-// claimed by another transaction of the same block, the campaign paused);
-// the fee of a failed transaction is paid in full. After such a failure the
-// claim's link (for a shared campaign, its recipient) is held back for a
-// minute and its campaign's claims go one per transaction for ten minutes,
-// so one link cannot keep reverting whole batches. Its error wraps
-// port.ErrFailedOnChain.
+// A transaction of several claims that fails (in simulation, or on chain)
+// says nothing of which claim failed it, so its claims fall back to one
+// transaction each. Simulation only sees committed state, so a claim can
+// pass it and still fail on chain (its link claimed by another transaction
+// of the same block, the campaign paused); the fee of a failed transaction
+// is paid in full. After such a failure the claim's link (for a shared
+// campaign, its recipient) is held back for a minute and its campaign's
+// claims go one per transaction for ten minutes, so one link cannot keep
+// reverting whole batches. Its error wraps port.ErrFailedOnChain.
 //
-// A batch that fails on chain puts every campaign in it on one claim per
-// transaction for ten minutes. When no claim of it fails alone afterwards
-// (the state that failed it changed back), nobody can be blamed, so its
-// claims are not batched again: they go out one by one, where a failure is
-// the claim's own.
+// A batch that fails on chain counts once against the failure breaker and
+// puts every campaign in it on one claim per transaction for ten minutes.
+// Each of its claims then goes alone: one that fails in simulation is
+// blamed for the batch, one that fails on chain pays its own transaction.
 //
 // Outcomes (landed, failed on chain, blamed for a failed batch, a failed
 // batch) are reported to SubmitterOptions.Outcomes by the worker itself,
@@ -100,6 +98,10 @@ type hold struct {
 
 var _ port.Submitter = (*Submitter)(nil)
 
+// DefaultMaxBatch is the most Claim messages per transaction when
+// SubmitterOptions.MaxBatch is unset.
+const DefaultMaxBatch = 2
+
 // SubmitterOptions configure NewSubmitter.
 type SubmitterOptions struct {
 	RPCURL, ChainID, Mnemonic, Realm string
@@ -119,8 +121,8 @@ type SubmitterOptions struct {
 	// locks ~0.2 GNOT for the new balance entry. Empty sends the messages
 	// without a cap, so the chain's default deposit limit applies.
 	MaxDeposit string
-	// MaxBatch is the most Claim messages per transaction (default 8; 1
-	// disables batching).
+	// MaxBatch is the most Claim messages per transaction (default
+	// DefaultMaxBatch; 1 disables batching).
 	MaxBatch int
 	// Outcomes hears what happened on chain to each claim (the failure
 	// budget); nil: nothing is reported.
@@ -186,7 +188,7 @@ func newSubmitter(io chainIO, addr string, o SubmitterOptions) (*Submitter, erro
 	}
 
 	if o.MaxBatch <= 0 {
-		o.MaxBatch = 8
+		o.MaxBatch = DefaultMaxBatch
 	}
 
 	if o.Log == nil {
@@ -312,6 +314,13 @@ func (s *Submitter) failedOnChain(err error, jobs ...*job) error {
 // batch's fee was reported by reverted). It returns err marked as failed on
 // chain.
 func (s *Submitter) blamed(err error, jobs ...*job) error {
+	s.blame(jobs...)
+
+	return fmt.Errorf("%w: %w", port.ErrFailedOnChain, err)
+}
+
+// blame holds back jobs and reports them as to blame for a failed batch.
+func (s *Submitter) blame(jobs ...*job) {
 	s.hold(jobs...)
 
 	if s.outcomes != nil {
@@ -319,8 +328,6 @@ func (s *Submitter) blamed(err error, jobs ...*job) error {
 			s.outcomes.Blamed(j.budget.Campaign)
 		}
 	}
-
-	return fmt.Errorf("%w: %w", port.ErrFailedOnChain, err)
 }
 
 // hold holds back the links (shared: recipients) of jobs and sends their
@@ -501,34 +508,26 @@ func gone(j *job) bool {
 	return true
 }
 
-// process sends a batch as one transaction. When the batch fails, each
-// claim is simulated alone: the failing ones are answered and the rest are
-// batched again (twice at most, then sent one by one), so one bad claim
-// costs the others neither their batch nor a transaction each. After a
-// batch failed on chain with no claim to blame, the rest go one by one.
+// process sends a batch as one transaction. When a transaction of several
+// claims fails, in simulation or on chain, its claims fall back to one
+// transaction each: the transaction does not say which claim failed it, and
+// alone each claim meets its own outcome. After a failure on chain
+// (suspect) a claim that fails alone is blamed for it.
 func (s *Submitter) process(batch []*job) {
 	suspect := false // a batch failed on chain: what fails now is to blame
 
-	for round := 0; len(batch) > 1 && round < 2; round++ {
+	if len(batch) > 1 {
 		switch s.send(batch, false, false) {
 		case sent:
 			return
 		case reverted:
 			suspect = true
 
-			s.log.Warn("batch failed on chain, re-checking its claims one by one", "claims", len(batch))
+			s.log.Warn("claims transaction failed on chain; sending its claims one per transaction",
+				"claims", len(batch))
 			s.reverted(batch)
 		case rejected:
-			s.log.Info("batch rejected, re-checking its claims one by one", "claims", len(batch))
-		}
-
-		var blamed int
-
-		batch, blamed = s.screen(batch, suspect)
-		if suspect && blamed == 0 {
-			// The state that failed the batch changed back: the next batch
-			// could fail the same way, and nobody would pay for it.
-			break
+			s.log.Info("claims transaction rejected; sending its claims one per transaction", "claims", len(batch))
 		}
 	}
 
@@ -540,62 +539,32 @@ func (s *Submitter) process(batch []*job) {
 }
 
 // dropGone answers a job whose requester gave up before it was broadcast.
-// After a failed batch (suspect) its link is held back first: leaving does
-// not make a claim from a failed batch free to try again at once.
+// After a failed batch (suspect) the claim is still simulated alone, so a
+// failure it caused is counted (blamed), and its link is held back either
+// way: leaving does not make a claim from a failed batch free to try again
+// at once.
 func (s *Submitter) dropGone(j *job, suspect bool) bool {
 	if !gone(j) {
 		return false
 	}
 
-	if suspect {
-		s.hold(j)
+	if !suspect {
+		return true
 	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
+	defer cancel()
+
+	msgs, limit := s.msgs([]*job{j})
+	if _, logs, err := s.io.Simulate(ctx, msgs, limit); err == nil && logs != "" {
+		s.blame(j)
+
+		return true
+	}
+
+	s.hold(j)
 
 	return true
-}
-
-// screen simulates each job alone, answers the failing ones (blamed and
-// held back when suspect) and those whose requester gave up, and returns
-// the rest and how many it blamed. When suspect, a job whose requester gave
-// up is simulated too, so its failure is still counted, and held back
-// before it is dropped.
-func (s *Submitter) screen(jobs []*job, suspect bool) ([]*job, int) {
-	pass := make([]*job, 0, len(jobs))
-	blamed := 0
-
-	for _, j := range jobs {
-		left := j.ctx.Err() != nil
-		if left && !suspect {
-			gone(j)
-
-			continue
-		}
-
-		ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
-		msgs, limit := s.msgs([]*job{j})
-		_, logs, err := s.io.Simulate(ctx, msgs, limit)
-
-		cancel()
-
-		switch {
-		case err != nil:
-			j.done <- result{err: transportError(err)}
-		case logs != "":
-			simErr := simulationError(logs, limit)
-			if suspect {
-				simErr = s.blamed(simErr, j)
-				blamed++
-			}
-
-			j.done <- result{err: simErr}
-		case left:
-			s.dropGone(j, suspect)
-		default:
-			pass = append(pass, j)
-		}
-	}
-
-	return pass, blamed
 }
 
 // outcome of send.
@@ -655,6 +624,11 @@ func (s *Submitter) send(jobs []*job, final, suspect bool) outcome {
 
 	used, logs, err := s.io.Simulate(ctx, msgs, limit)
 	if err != nil {
+		if suspect {
+			// Not re-checked: it must not retry at once either.
+			s.hold(jobs...)
+		}
+
 		return fail(transportError(err))
 	}
 

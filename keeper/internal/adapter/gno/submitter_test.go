@@ -241,9 +241,9 @@ func TestSubmitter_MaxDepositIsOptional(t *testing.T) {
 	}
 }
 
-// One bad claim does not sink the batch: it is answered alone and the rest
-// go out together again.
-func TestSubmitter_BadClaimIsDroppedFromTheBatch(t *testing.T) {
+// A transaction of several claims rejected in simulation falls back to one
+// transaction per claim: the bad claim is answered alone, the others land.
+func TestSubmitter_RejectedBatchFallsBackToSingles(t *testing.T) {
 	io := &fakeIO{release: make(chan struct{}), started: make(chan struct{}, 10)}
 	s := newTestSubmitter(t, io, 8)
 	results := map[string]error{}
@@ -287,7 +287,8 @@ func TestSubmitter_BadClaimIsDroppedFromTheBatch(t *testing.T) {
 		t.Fatalf("bad: %v", results["bad"])
 	}
 
-	if len(io.batches) != 2 || len(io.batches[1]) != 2 { // first, then ok1+ok2 (bad never broadcast)
+	// first, then ok1 and ok2 alone (bad never broadcast).
+	if len(io.batches) != 3 || len(io.batches[1]) != 1 || len(io.batches[2]) != 1 {
 		t.Fatalf("broadcasts %v", io.batches)
 	}
 
@@ -393,9 +394,9 @@ func waitQueued(t *testing.T, s *Submitter, n int) {
 	t.Fatalf("queue never reached %d", n)
 }
 
-// A batch that reverts on chain is re-checked claim by claim: the claim
-// that now fails is answered and held back, the rest are batched again.
-func TestSubmitter_RevertedBatchIsRebatchedWithoutTheCulprit(t *testing.T) {
+// A batch that reverts on chain falls back to one transaction per claim:
+// the claim that now fails is answered and held back, the rest land alone.
+func TestSubmitter_RevertedBatchFallsBackToSingles(t *testing.T) {
 	io := &fakeIO{release: make(chan struct{}), started: make(chan struct{}, 10)}
 	s := newTestSubmitter(t, io, 8)
 	results := map[string]error{}
@@ -439,7 +440,8 @@ func TestSubmitter_RevertedBatchIsRebatchedWithoutTheCulprit(t *testing.T) {
 		t.Fatalf("late: want already_claimed, failed on chain, got %v", results["late"])
 	}
 
-	if io.failed != 1 || len(io.batches) != 2 || len(io.batches[1]) != 2 { // first, then ok1+ok2
+	// first, then ok1 and ok2 alone; late failed in simulation alone.
+	if io.failed != 1 || len(io.batches) != 3 || len(io.batches[1]) != 1 || len(io.batches[2]) != 1 {
 		t.Fatalf("failed broadcasts %d, batches %v", io.failed, io.batches)
 	}
 

@@ -92,7 +92,8 @@ An expired campaign is not closed automatically: its remaining gifts stay reserv
 
 ### Operations
 
-- **Gas sponsorship**: the keeper batches concurrent claims (up to 8 per transaction by default) to cut gas per claim by up to about 55–59%.
+- **Gas sponsorship**: the keeper batches concurrent claims (up to 2 per transaction by default, about 35% less gas per claim than one per transaction).
+- **Relay status**: the keeper pauses relaying while its account lacks the keeper role or the chain gas price is above its cap, and reports the state on `GET /v1/status`.
 - **Balance monitor**: when the keeper balance is low it refuses claims (503) and sends a webhook alert; recipients can still self-claim.
 - **Failure budget**: campaigns or creators whose claims keep failing on chain are paused for a while, and a breaker pauses all relaying when many claims fail at once.
 - **Event indexer and SSE**: the keeper indexes realm events (from RPC blocks or a tx-indexer) and streams them to the dashboard.

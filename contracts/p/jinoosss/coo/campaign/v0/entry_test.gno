@@ -141,12 +141,12 @@ func TestParseEntriesSeals(t *testing.T) {
 	sealed := newEntryCampaign(t, ModeSealed, 4)
 	key := publicKey("a", "1")
 
-	parsed, err := sealed.ParseEntries(strings.ToUpper(key) + ":" + strings.Repeat("A", linkkey.SealLength) + ":AbC:")
+	parsed, err := sealed.ParseEntries(strings.ToUpper(key) + ":" + strings.Repeat("A", linkkey.SealLength) + ":Ab_.")
 	expectNoError(t, err)
 	expectString(t, key, parsed[0].PublicKey)
 	expectString(t, strings.Repeat("a", linkkey.SealLength), parsed[0].Seal)
 	// Cards are kept as given.
-	expectString(t, "AbC:", parsed[0].Card)
+	expectString(t, "Ab_.", parsed[0].Card)
 
 	for _, seal := range []string{
 		strings.Repeat("g", linkkey.SealLength),
@@ -164,21 +164,37 @@ func TestParseEntriesSeals(t *testing.T) {
 	expectString(t, "", parsed[0].Card)
 }
 
-func TestParseEntriesOpaqueCards(t *testing.T) {
+func TestParseEntriesCards(t *testing.T) {
 	carded := newEntryCampaign(t, ModeFixed, 4)
 	first := publicKey("a", "1")
 	second := publicKey("b", "2")
 
-	parsed, err := carded.ParseEntries(first + ":,:,:," + second + ":" + first[:4])
+	// Entries are cut at fixed offsets, so a card is exactly CardLength chars.
+	parsed, err := carded.ParseEntries(first + ":Q-_9," + second + ":a...")
 	expectNoError(t, err)
 	expectInt(t, 2, int64(len(parsed)))
-	expectString(t, ",:,:", parsed[0].Card)
+	expectString(t, "Q-_9", parsed[0].Card)
 	expectString(t, second, parsed[1].PublicKey)
-	expectString(t, first[:4], parsed[1].Card)
+	expectString(t, "a...", parsed[1].Card)
 
-	parsed, err = carded.ParseEntries(first + ":,,,,")
+	parsed, err = carded.ParseEntries(first + ":....")
 	expectNoError(t, err)
-	expectString(t, ",,,,", parsed[0].Card)
+	expectString(t, "....", parsed[0].Card)
+
+	for _, card := range []string{",:,:", "ab+/", "ab=_", "a.b.", ".abc", "ab c", "ab\n.", "\xff..."} {
+		_, err = carded.ParseEntries(first + ":" + card)
+		expectError(t, err, fault.CodeInvalidArgument, "a card must be base64url chars")
+	}
+}
+
+func TestIsCard(t *testing.T) {
+	for _, card := range []string{"", ".", "....", "AZaz09-_", "Q...", strings.Repeat("Q", 852)} {
+		expectTrue(t, IsCard(card), "card "+card)
+	}
+
+	for _, card := range []string{"=", "+", "/", " ", "a.b", ".a", "a\x00", "é", "<script>"} {
+		expectTrue(t, !IsCard(card), "not a card "+card)
+	}
 }
 
 func TestParseEntriesCount(t *testing.T) {

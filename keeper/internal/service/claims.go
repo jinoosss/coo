@@ -191,7 +191,7 @@ func (s *Claims) Submit(
 	// The shared link's secret is public: anyone can sign a claim with it,
 	// so the bot checks come before any further chain query.
 	if c.Shared() {
-		if gateErr := s.gateShared(ctx, c, proof); gateErr != nil {
+		if gateErr := s.gateShared(ctx, c, req.Recipient, proof); gateErr != nil {
 			return domain.ClaimResult{}, gateErr
 		}
 	}
@@ -333,8 +333,9 @@ func (s *Claims) link(ctx context.Context, campaignID uint64, pubKey string) (*d
 // gateShared runs the checks of a shared claim that need no link query:
 // this keeper gates the campaign, gifts are left, the hourly limit of the
 // campaign is not reached, and the challenge (already prechecked) and the
-// human verification pass.
-func (s *Claims) gateShared(ctx context.Context, c *domain.Campaign, proof domain.ClaimProof) error {
+// human verification pass. The challenge is used up before the human
+// verification, so it buys one Turnstile check at most.
+func (s *Claims) gateShared(ctx context.Context, c *domain.Campaign, recipient string, proof domain.ClaimProof) error {
 	if s.guard == nil || c.Gatekeeper != s.submit.Address() {
 		return domain.Errorf(domain.CodeUnauthorized, "this keeper is not the gatekeeper of campaign %d", c.ID)
 	}
@@ -347,9 +348,13 @@ func (s *Claims) gateShared(ctx context.Context, c *domain.Campaign, proof domai
 		return domain.Errorf(domain.CodeChallenge, "a shared link claim needs a challenge (GET /v1/challenge)")
 	}
 
-	// Before the human verification and the per-IP slot: a claim the realm
-	// would refuse spends neither.
+	// Before the challenge, the human verification and the per-IP slot: a
+	// claim the realm would refuse spends none of them.
 	if err := s.checkWindow(ctx, c); err != nil {
+		return err
+	}
+
+	if err := s.guard.Use(c.ID, recipient, proof); err != nil {
 		return err
 	}
 
@@ -395,9 +400,9 @@ func (s *Claims) config(ctx context.Context) (*domain.RealmConfig, error) {
 	return cfg, nil
 }
 
-// takeShared checks that the recipient has not claimed yet and takes the
-// challenge and a per-IP slot. On success it returns a func that gives the
-// slot back if the claim fails.
+// takeShared checks that the recipient has not claimed yet and takes a
+// per-IP slot (gateShared used the challenge up). On success it returns a
+// func that gives the slot back if the claim fails.
 func (s *Claims) takeShared(
 	ctx context.Context, c *domain.Campaign, req domain.ClaimRequest, proof domain.ClaimProof,
 ) (func(), error) {
@@ -410,7 +415,7 @@ func (s *Claims) takeShared(
 		return nil, domain.Errorf(domain.CodeAlreadyClaimed, "this address already claimed")
 	}
 
-	return s.guard.Take(c.ID, req.Recipient, proof)
+	return s.guard.Take(c.ID, proof)
 }
 
 func (s *Claims) acquire(key string) bool {

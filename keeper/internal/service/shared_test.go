@@ -91,7 +91,7 @@ func TestShared_HappyPathAndPerIPLimit(t *testing.T) {
 func TestShared_IPv6WideTier(t *testing.T) {
 	g := newGuard(t, GuardOptions{PerIPLimit: 1, WideFactor: 2})
 	take := func(recipient, ip string) (func(), error) {
-		return g.Take(1, recipient, solved(g, 1, recipient, ip))
+		return g.Check(context.Background(), 1, recipient, solved(g, 1, recipient, ip))
 	}
 
 	if _, err := take(bob, "2001:db8:1:1::/64"); err != nil {
@@ -246,6 +246,94 @@ func TestShared_Captcha(t *testing.T) {
 
 	if g.Info().CaptchaSiteKey != "site" {
 		t.Fatal("site key not published")
+	}
+}
+
+// One solved challenge buys one Turnstile check at most: it is used up
+// before the check, so resending it after a failed (or unreachable) check
+// is refused without another call.
+func TestShared_ChallengeUsedBeforeTurnstile(t *testing.T) {
+	captcha := &fakeCaptcha{}
+	g := newGuard(t, GuardOptions{Captcha: captcha, CaptchaSiteKey: "site", PerIPLimit: 1})
+	sub := &fakeSubmitter{}
+	svc := NewClaims(Options{ChainID: chainID, Realm: realm}, sharedChain(), sub, g, nil)
+
+	p := solved(g, 1, bob, "1.2.3.4")
+	p.Captcha = captchaToken
+
+	if _, err := svc.Submit(context.Background(), req(), p); domain.CodeOf(err) != domain.CodeChallenge ||
+		!strings.Contains(err.Error(), "human verification failed") {
+		t.Fatalf("failed check: %v", err)
+	}
+
+	for range 3 {
+		_, err := svc.Submit(context.Background(), req(), p)
+		if domain.CodeOf(err) != domain.CodeChallenge || !strings.Contains(err.Error(), "already used") {
+			t.Fatalf("resent: %v", err)
+		}
+	}
+
+	if captcha.calls != 1 || sub.calls != 0 {
+		t.Fatalf("turnstile calls %d, claims sent %d", captcha.calls, sub.calls)
+	}
+
+	// The failed check took no per-IP slot: a new challenge from the same
+	// network still claims.
+	captcha.ok = true
+	p = solved(g, 1, bob, "1.2.3.4")
+	p.Captcha = captchaToken
+
+	if _, err := svc.Submit(context.Background(), req(), p); err != nil || captcha.calls != 2 || sub.calls != 1 {
+		t.Fatalf("new challenge: %v, turnstile calls %d, claims sent %d", err, captcha.calls, sub.calls)
+	}
+}
+
+// A claim refused after its challenge was used up (here: the address
+// already claimed) leaves the challenge used and takes no per-IP slot; a
+// claim that definitely did not land gives its slot back.
+func TestShared_SlotOnlyForClaimsThatMayLand(t *testing.T) {
+	g := newGuard(t, GuardOptions{PerIPLimit: 1})
+	chain := sharedChain()
+	chain.hasClaimed = true
+	sub := &fakeSubmitter{}
+	svc := NewClaims(Options{ChainID: chainID, Realm: realm}, chain, sub, g, nil)
+
+	p := solved(g, 1, bob, "1.2.3.4")
+	if _, err := svc.Submit(context.Background(), req(), p); domain.CodeOf(err) != domain.CodeAlreadyClaimed {
+		t.Fatalf("claimed: %v", err)
+	}
+
+	chain.hasClaimed = false
+
+	if _, err := svc.Submit(context.Background(), req(), p); domain.CodeOf(err) != domain.CodeChallenge {
+		t.Fatalf("challenge reused: %v", err)
+	}
+
+	sub.err = domain.Errorf(domain.CodeChain, "rejected")
+
+	if _, err := svc.Submit(context.Background(), req(), solved(g, 1, bob, "1.2.3.4")); domain.CodeOf(err) !=
+		domain.CodeChain {
+		t.Fatalf("rejected: %v", err)
+	}
+
+	sub.err = nil
+
+	if _, err := svc.Submit(context.Background(), req(), solved(g, 1, bob, "1.2.3.4")); err != nil {
+		t.Fatalf("the network's slot was not free: %v", err)
+	}
+
+	if _, err := svc.Submit(context.Background(), req(), solved(g, 1, bob, "1.2.3.4")); domain.CodeOf(err) !=
+		domain.CodeRateLimited {
+		t.Fatalf("per-IP limit: %v", err)
+	}
+}
+
+// Take only follows Use: a challenge that was never used up takes no slot.
+func TestShared_TakeNeedsAUsedChallenge(t *testing.T) {
+	g := newGuard(t, GuardOptions{PerIPLimit: 1})
+
+	if _, err := g.Take(1, solved(g, 1, bob, "1.2.3.4")); domain.CodeOf(err) != domain.CodeChallenge {
+		t.Fatalf("unused challenge: %v", err)
 	}
 }
 

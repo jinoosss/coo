@@ -51,7 +51,7 @@ Coo realm (`gno.land/r/<ns>/coo`):
 | `AddCreator(addr)` / `RemoveCreator(addr)` | admin or governance | empty | Removing a creator leaves its campaigns as they are. |
 | `SetFees(campaignFee, linkFee)` | admin or governance | `0`, `0`; not negative, and `campaignFee + 10,000 × linkFee` must not overflow | Service fee = `campaignFee + maxClaims × linkFee` ugnot (TopUp: `addClaims × linkFee`). |
 | `SetFeeCollector(addr)` | **admin only** | the treasury realm | Redirects future service fees. Cannot be the Coo realm. |
-| `SetCardLength(n)` | admin or governance | `400`; `0`–`4096` (`0`: no cards) | Sets the creator's storage deposit per link (about 100 ugnot per character at 100 ugnot per byte). Does not change keeper pay. New campaigns only. |
+| `SetCardLength(n)` | admin or governance | `400`; `0`–`4096` (`0`: no cards) | Sets the creator's storage deposit per link (about 100 ugnot per character at 100 ugnot per byte), which a single-use claim refunds to its signer for the card. New campaigns only. |
 | `SetClaimFee(ugnot)` | admin or governance | `50,000`; `0`–`1,000,000` | Paid per claim to a submitter holding the keeper role. Each campaign keeps the fee it was created with. |
 | `SetSharedClaimsPerHour(n)` | admin or governance | `300`; `1`–`10,000` | Claims one shared campaign takes per one-hour window, for every shared campaign at once. Bounds what a compromised gatekeeper can pay out before the creator pauses or moves the campaign. |
 | `SetHalted(halted)` | admin or governance | `false` | Emergency stop of claims, `AddLinks`, `TopUp` and `CreateCampaign`. `Close`, `Purge`, `RevokeLink`, `Extend`, `SetPaused`, `SetGatekeeper` and `Sweep` keep working. |
@@ -132,12 +132,12 @@ The proxy must pass the client address in `X-Forwarded-For` (or the header named
 | Variable | Default | Meaning | Production |
 | -------- | ------- | ------- | ---------- |
 | `COO_GAS_FEE` | `auto` | `auto` prices each transaction at the chain gas price × 1.2 and honours `COO_MAX_GAS_PRICE`. A fixed amount (`50000ugnot`) is paid per transaction whatever its gas, ignores `COO_MAX_GAS_PRICE` and must still meet the chain's minimum for a full batch. | `auto`. |
-| `COO_MAX_GAS_PRICE` | (none: no cap) | Highest chain gas price, in ugnot per 1000 gas (`3`, `2.5`), at which the keeper sends. Above it claims get `unavailable` and recipients claim with their own wallet. | Set it so a lone claim (gas price × about 27M gas) stays below the claim fee of the campaigns it relays. |
+| `COO_MAX_GAS_PRICE` | (none: no cap) | Highest chain gas price, in ugnot per 1000 gas (`3`, `2.5`), at which the keeper sends. Above it claims get `unavailable` and recipients claim with their own wallet. | Set it so a lone claim (gasWanted × gas price × 1.2; a single-use ugnot claim uses about 27M gas) stays below what it earns: the claim fee of the campaigns it relays, plus the card refund of a single-use link. |
 | `COO_MIN_CLAIM_FEE` | `0` (any fee) | Refuse campaigns whose `claimFee` (ugnot) is lower, with `fee_too_low`; recipients claim with their own wallet. | The lowest claim fee that still repays a lone claim at your `COO_MAX_GAS_PRICE`. |
 | `COO_ASSET_ALLOWLIST` | (none: every asset) | GRC20 token keys this keeper relays (comma-separated); ugnot always. Others get `asset_not_served`. | List only tokens that are scarce to their holders, never one with a faucet or cheap supply (see "Economics"). |
 | `COO_BATCH_MAX` | `8` | Claims per transaction (1–50; `1`: no batching). | Default. |
 | `COO_MAX_DEPOSIT` | `1000000ugnot` | Storage deposit cap per claim message. | Default. |
-| `COO_GAS_WANTED` / `COO_GAS_WANTED_GRC20` | `40000000` / `50000000` | Gas cap per ugnot / GRC20 claim. The keeper asks for the simulated gas + 20% + 0.5M within this cap. | Default. |
+| `COO_GAS_WANTED` / `COO_GAS_WANTED_GRC20` | `40000000` / `50000000` | Gas cap per ugnot / GRC20 claim, not what a claim costs. The keeper asks for the simulated gas + 20% + 0.5M within this cap, and the chain charges the fee for all of it, used or not. | Default. |
 
 ### On-chain failure budget
 
@@ -192,11 +192,13 @@ The keeper's account must hold the keeper role (`GrantRole(1, <keeper address>)`
 
 ### Economics
 
-- The keeper pays the gas of every claim it submits. The realm repays it with the campaign's claim fee, which the creator deposits for every gift, only while the keeper's account holds the keeper role.
-- A recipient who claims with their own wallet pays the gas and no fee is paid; the creator gets the fee back on close.
-- Measured on a local gnodev ([interfaces.md](interfaces.md), "Storage layout and costs"): a fixed ugnot claim uses about 26–27M gas (about 0.027 GNOT at 1 ugnot per 1,000 gas) and locks about 2,400 ugnot of storage deposit, so with the default 0.05 GNOT claim fee the keeper nets about +0.02 GNOT. Batched claims cost less gas per claim.
+- The keeper pays the gas of every claim it submits. The realm repays it with the campaign's claim fee, which the creator deposits for every gift, only while the keeper's account holds the keeper role. The claim of a single-use link (fixed or sealed) also deletes the link's message card, and the VM refunds that storage deposit to the signer.
+- What a claim costs: the keeper asks for gasWanted = the simulated usage + 20% + 0.5M, and the chain charges the fee for all of gasWanted, used or not; with `COO_GAS_FEE=auto` the fee is gasWanted × gas price × 1.2. A single-use ugnot claim uses about 27M gas on a local gnodev ([interfaces.md](interfaces.md), "Storage layout and costs"), so it costs about 40,000 ugnot at 1 ugnot per 1,000 gas.
+- What it earns: the claim fee (50,000 ugnot by default) plus the card refund (about 100 ugnot per card character; 37,500 ugnot measured for the default 400-character card). A shared claim earns no card refund and pays the storage deposit of the claimant address (about 4,000 ugnot), so it nets close to nothing at the default fee. Batched claims cost less gas per claim.
+- A recipient who claims with their own wallet pays the gas and gets the card refund, and no fee is paid; the creator gets the fee back on close.
+- On a chain that withholds storage refunds (ugnot as a restricted denom), the keeper earns only the claim fee.
 - A GRC20 gift to an address that never held the token costs the keeper about 0.17 GNOT of storage deposit in the token realm, which the recipient can recover by emptying the balance. Keep `COO_ASSET_ALLOWLIST` to scarce tokens.
-- The keeper never closes or purges campaigns; claim fees are its only income. Watch its balance (`COO_MIN_BALANCE`, `COO_ALERT_WEBHOOK_URL`) and top it up.
+- The keeper never closes or purges campaigns; claim fees and card refunds are its only income. Watch its balance (`COO_MIN_BALANCE`, `COO_ALERT_WEBHOOK_URL`) and top it up.
 
 ## 3. Web build variables
 

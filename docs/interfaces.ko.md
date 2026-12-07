@@ -67,8 +67,8 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 
 - 링크 키로 이 UTF-8 바이트열에 ed25519 서명을 하고, 결과를 hex 128자로 보낸다.
 - 체인, realm, 캠페인, 수령인, 수수료 수령자(keeper)가 모두 서명에 묶인다. 그래서 중간에 가로챈 사람이 돈의 목적지를 바꿀 수 없다.
-- realm은 **서명된 `keeper`가 claim을 제출한 쪽일 때만** claim을 받는다. 제출한 쪽은 realm을 부른 직전 realm의 주소다(사용자가 직접 부르면, 즉 MsgCall·MsgRun이면 tx 서명자). claim 수수료는 제출한 쪽에(키퍼 role을 가졌을 때) 가므로, mempool에서 키퍼 tx를 복사해 먼저 제출해 수수료를 가로채는 front-run이 막힌다. 수수료는 언제나 링크 소유자가 고른 키퍼에게 간다.
-- 직접 제출(self-claim)할 때는 `keeper = recipient`로 서명한다. 수령인이 gas를 내고, 키퍼 role이 없으므로 claim 수수료는 받지 않는다. 그 수수료는 캠페인에 남는다.
+- realm은 **서명된 `keeper`가 claim을 제출한 쪽일 때만** claim을 받는다. 제출한 쪽은 realm을 부른 직전 realm의 주소다(사용자가 직접 부르면, 즉 MsgCall·MsgRun이면 tx 서명자). claim 수수료(제출한 쪽이 키퍼 role을 가졌을 때)와 1회용 claim의 카드 storage 환불은 제출한 쪽에 가므로, mempool에서 키퍼 tx를 복사해 먼저 제출해 이를 가로채는 front-run이 막힌다. 둘 다 언제나 링크 소유자가 고른 키퍼에게 간다.
+- 직접 제출(self-claim)할 때는 `keeper = recipient`로 서명한다. 수령인이 gas를 내고, 키퍼 role이 없으므로 claim 수수료는 받지 않는다. 그 수수료는 캠페인에 남는다. 메시지 카드의 storage 환불은 수령인이 받는다.
 - 테스트 벡터는 `contracts/scripts/vectors`에 있다.
 
 ## 3. Realm `gno.land/r/jinoosss/coo` (기본 경로)
@@ -101,8 +101,9 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 - 서비스 수수료는 항상 ugnot이고 fee collector(기본값 treasury 주소)로 바로 보낸다.
 - **메시지 카드**: 캠페인 공통 메시지를 링크마다 봉인한 카드(`cardLen`자, 생성 시 `SetCardLength` 값으로 고정, 기본 400, 0–4096)다. 기본 카드는 base64url로 쓴 암호화 카드 300바이트다(nonce 12 + tag 16 + 길이 2 + 메시지 270바이트).
   - 생성자가 `AddLinks`할 때 카드 저장 공간의 storage deposit을 낸다(약 100ugnot/자).
-  - claim은 카드를 지우지 않는다. 수령인이 다시 읽을 수 있고(`LinkCard`), `Claimed` 이벤트에도 카드가 실린다. `RevokeLink`가 카드를 지우고, 종료 뒤 `Purge`가 나머지를 지운다. 둘 다 생성자만 부르므로 deposit은 생성자에게 돌아간다.
-  - shared 모드는 활성 링크 하나의 카드 하나를 모든 수령인이 읽는다.
+  - 1회용 링크(fixed, sealed)의 claim은 카드를 지우고, VM은 그 deposit을 **claim tx의 서명자**에게 환불한다. 키퍼라면 claim 수수료에 더해 받고, self-claim이면 수령인이 받는다(400자 카드에서 37,500ugnot 측정). `Claimed` 이벤트에는 카드가 그대로 실린다.
+  - shared 모드는 활성 링크 하나의 카드 하나를 모든 수령인이 읽으므로 claim이 카드를 지우지 않는다. 카드는 `Purge`까지 남는다.
+  - `RevokeLink`가 카드를 지우고, 종료 뒤 `Purge`가 나머지를 지운다. 둘 다 생성자만 부르므로 그 deposit은 생성자에게 돌아간다.
 - **claim 수수료**: claim을 제출한 키퍼에게 주는 선물당 ugnot(`claimFee`, 생성 시 `SetClaimFee` 값으로 고정, 기본 50,000 = 0.05 GNOT, 0–1,000,000)이다.
   - 생성자가 `CreateCampaign`에서 `maxClaims × claimFee`를, `TopUp`에서 `addClaims × claimFee`를 예치한다(아래 "예치").
   - `Claim`은 제출한 쪽(직전 realm, 사용자 호출이면 tx 서명자)이 access realm의 키퍼 role을 가질 때만 수수료를 준다. 다른 계정이 보낸 claim(수령인이 자기 지갑으로 받는 경우)은 수수료를 주지 않고, 그 수수료는 캠페인의 `feeReserve`에 남는다.
@@ -120,13 +121,13 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 | `Extend(id, newClaimEnd)` | 생성자 | 마감을 늦춘다. 아직 종료하지 않은 만료 캠페인도 되살릴 수 있다. halt 중에도 된다(정지 동안 캠페인이 만료되지 않게). |
 | `SetPaused(id, paused)` | 생성자 | 일시정지하거나 재개한다. halt 중에도 된다. |
 | `SetGatekeeper(id, addr)` | 생성자 | shared 캠페인의 gatekeeper를 바꾼다(키 유출, 키퍼 이탈 대응). `addr`는 키퍼 role을 가져야 한다. halt 중에도 되고, 종료된 캠페인은 안 된다. |
-| `Claim(id, pubKey, recipient, keeper, signature, amount, salt) int64` | 서명. shared 모드는 키퍼 role을 가진 gatekeeper만 | 수령인에게 선물을 보낸다. 링크 카드는 남는다(`RevokeLink`나 `Purge`까지). 제출한 쪽이 키퍼 role을 가지고 캠페인의 `claimFee`가 0보다 크면 claim 수수료도 준다. shared 모드는 캠페인당 한 시간 구간에 `sharedClaimsPerHour`개까지만 받고(`SetSharedClaimsPerHour` 참고), 넘으면 `rate_limited`다. 실제로 보낸 선물 금액을 반환한다. `amount`·`salt`는 sealed 모드에서 봉인을 여는 값이고, 다른 모드는 `0`, `""`를 넣는다. `keeper`는 서명에 묶인 제출자 주소이고, 직전 realm의 주소(사용자 호출이면 tx 서명자)와 같아야 한다(`unauthorized`). `recipient`는 coo realm 주소일 수 없다. |
+| `Claim(id, pubKey, recipient, keeper, signature, amount, salt) int64` | 서명. shared 모드는 키퍼 role을 가진 gatekeeper만 | 수령인에게 선물을 보낸다. 1회용 링크는 카드를 지우고 그 storage deposit을 tx 서명자에게 환불한다. shared 링크는 카드를 남긴다(`Purge`까지). 제출한 쪽이 키퍼 role을 가지고 캠페인의 `claimFee`가 0보다 크면 claim 수수료도 준다. shared 모드는 캠페인당 한 시간 구간에 `sharedClaimsPerHour`개까지만 받고(`SetSharedClaimsPerHour` 참고), 넘으면 `rate_limited`다. 실제로 보낸 선물 금액을 반환한다. `amount`·`salt`는 sealed 모드에서 봉인을 여는 값이고, 다른 모드는 `0`, `""`를 넣는다. `keeper`는 서명에 묶인 제출자 주소이고, 직전 realm의 주소(사용자 호출이면 tx 서명자)와 같아야 한다(`unauthorized`). `recipient`는 coo realm 주소일 수 없다. |
 | `Close(id) int64` | **생성자만**(언제든, 만료 전후 모두) | 남은 선물과 지급되지 않은 claim 수수료를 **생성자에게** 환불하고 캠페인을 닫는다. 캠페인 크기와 상관없이 gas가 일정하다(약 14M). 링크·카드·수령인 데이터는 지우지 않는다(`Purge`). halt 중에도 된다. 선물 환불액을 반환한다(수수료 환불액은 `CampaignClosed` 이벤트의 `refundedFee`). 다른 계정(키퍼 포함)은 `unauthorized`다. **만료된 캠페인은 생성자가 닫을 때까지 그대로 남는다.** 남은 선물은 생성자 몫으로 realm에 예치된 채 있어서 잃는 것이 없고, 생성자는 언제든 닫아 돌려받거나 `Extend`로 되살릴 수 있다. |
 | `Purge(id, maxEntries) bool` | **생성자만**, 닫힌 캠페인만 | 링크 키·수령인·카드를 호출당 최대 `maxEntries`개 지운다. `maxEntries`가 1–100이면 그 값을 쓰고, 그 밖의 값(`0`, 음수, 100보다 큰 값)은 오류 없이 100으로 바꾼다. 다 지우면 `true`를 반환하고 `purged`가 된다. 풀려난 storage deposit은 tx 서명자, 곧 **생성자**가 받는다(웹은 종료 직후 바로 Purge한다). 여기에는 shared 모드에서 claim마다 수령인 집합에 더한 주소(약 40B, gatekeeper가 deposit을 냄)의 deposit도 들어간다. 다른 계정(키퍼 포함)은 `unauthorized`다. 닫히지 않은 캠페인은 `invalid_argument`, 이미 지운 캠페인은 `inactive`. halt 중에도 된다. |
 | `AddCreator / RemoveCreator / SetOpenCreation` | admin 또는 governance | 생성 allowlist. |
 | `SetFees(campaignFee, linkFee)` | admin 또는 governance | 서비스 수수료(ugnot). `maxClaims = 10000`에서도 overflow가 나지 않아야 한다. |
 | `SetFeeCollector(addr)` | **admin만** | 수수료 수령 주소. realm 자신은 안 된다. 앞으로 들어올 수수료의 행선지를 바꾸므로 governance는 호출할 수 없다. |
-| `SetCardLength(n)` | admin 또는 governance | 새 캠페인의 카드 길이(0–4096, 기본 400). 생성자의 링크당 storage deposit을 정한다. 키퍼 보수는 바꾸지 않는다. |
+| `SetCardLength(n)` | admin 또는 governance | 새 캠페인의 카드 길이(0–4096, 기본 400). 생성자의 링크당 storage deposit과, 1회용 claim이 서명자에게 돌려주는 카드 환불을 정한다. |
 | `SetClaimFee(fee)` | admin 또는 governance | 새 캠페인의 claim 수수료(ugnot, 0–1,000,000, 기본 50,000). 기존 캠페인은 만들 때의 수수료를 그대로 쓴다. |
 | `SetSharedClaimsPerHour(n)` | admin 또는 governance | shared 캠페인 하나가 한 시간 구간에 받는 claim 수(1–10,000, 기본 300). 모든 shared 캠페인에 바로 적용된다. 탈취됐거나 부정직한 gatekeeper가 생성자가 캠페인을 멈추거나(`SetPaused`) 옮기기(`SetGatekeeper`) 전까지 내줄 수 있는 양을 제한한다. |
 | `SetHalted(bool)` | admin 또는 governance | 비상 정지. claim, 링크 등록(`AddLinks`), `TopUp`, 캠페인 생성이 멈춘다. Close, Purge, RevokeLink, Extend, SetPaused, SetGatekeeper, Sweep은 계속 된다. |
@@ -185,7 +186,7 @@ keeper와 웹이 `vm/qeval`로 읽는 레코드만 JSON으로 돌려주고, 단�
   - sealed 모드에서 `amount`는 claim 전에는 `"0"`이고 claim 후에 실제 지급액이 된다. `sealed`는 sealed 모드 링크의 seal(hex 48자), 다른 모드는 `""`다.
   - 공개키 순으로 정렬되고, `after`로 다음 페이지를 받는다.
 - `HasClaimed(id, addr)`: shared 모드에서 그 주소가 이미 받았는지 알려준다.
-- `LinkCard(id, pubKey)`: 링크의 봉인된 카드. claim 뒤에도 남는다. 링크가 철회되거나 캠페인이 Purge되면 `""`.
+- `LinkCard(id, pubKey)`: 링크의 봉인된 카드. 1회용 링크가 claim되거나, 링크가 철회되거나, 캠페인이 Purge되면 `""`(shared 링크는 `Purge`까지 카드를 유지한다).
 - `IsKeeper(addr)`, `KeeperURL(addr)`: 키퍼 role 여부와 API 주소.
 - `KeepersJSON(after, limit≤100)`: 등록된 키퍼 목록(주소 순). 필드: address, url, registeredAt, active(아직 키퍼 role이 있는지). 마지막 address를 `after`로 넘겨 다음 페이지를 받는다.
 - `CanCreate(addr)`
@@ -236,7 +237,7 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
 - `Claimed`: campaignId, pubKey, asset, recipient, keeper, amount, claimed, maxClaims, shortfall, claimFee, card
   - `shortfall`: 봉인된 금액이 남은 pot보다 커서 덜 지급한 양이다. 보통 `0`이다.
   - `claimFee`: 제출한 쪽이 받은 수수료다(키퍼 role이 없으면 `0`).
-  - `card`: 링크의 메시지 카드다. claim 뒤에도 저장된 채 남는다.
+  - `card`: 링크의 메시지 카드다. 1회용 claim은 카드를 저장소에서 지우므로, 이벤트가 카드를 그대로 싣는다.
 - `CampaignToppedUp`: campaignId, addClaims, addPot, maxClaims, pot, serviceFee
 - `CampaignExtended`: campaignId, claimEnd
 - `CampaignPaused`: campaignId, paused
@@ -258,20 +259,20 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
     - sealed 모드: seal(48 hex)과 지급액(16 hex, claim 전에는 0)
     - claim 기록 칸 90자(수령인 40 + 키퍼 40 + 시각 10)
   - **claim 기록 칸은 링크를 등록할 때 공백으로 미리 만든다.** 그래서 저장 비용을 생성자가 내고, claim은 그 칸을 덮어쓰기만 한다.
-    - 키퍼가 내는 deposit이 거의 0이다(고정 링크 claim이면 약 24바이트, 약 2,400 ugnot).
+    - 키퍼가 내는 deposit이 거의 0이다(고정 링크 claim이면 약 24바이트). 같은 claim이 지우는 카드보다 훨씬 작다.
     - 생성자가 데이터를 지울 때 돌려받는 deposit은 생성자가 직접 낸 것뿐이다. 그래서 키퍼가 낸 deposit을 생성자가 가져가는 일이 생기지 않는다.
-  - claim은 bucket 전체를 다시 쓰므로 gas가 bucket 크기에 따라 늘어난다. 로컬 gnodev에서 키 하나당 약 7.6k gas였다(링크 1개 캠페인 22.6M, 링크 500개가 bucket 하나에 모두 있을 때 26.4M. claim 수수료와 claim 뒤 카드 유지 전에 측정). 그래서 캠페인이 커질수록 링크를 더 많은 bucket에 나눠, 무작위 키라면 bucket 하나가 약 128개 이하로 유지된다.
+  - claim은 bucket 전체를 다시 쓰므로 gas가 bucket 크기에 따라 늘어난다. 로컬 gnodev에서 키 하나당 약 7.6k gas였다(링크 1개 캠페인 22.6M, 링크 500개가 bucket 하나에 모두 있을 때 26.4M. claim 수수료 전에 측정). 그래서 캠페인이 커질수록 링크를 더 많은 bucket에 나눠, 무작위 키라면 bucket 하나가 약 128개 이하로 유지된다.
     - `maxClaims ≤ 128`: bucket 하나.
     - `129–2,048`: 공개키의 첫 hex 문자로 16개 bucket.
     - `> 2,048`: 첫 hex 두 문자로 256개 bucket.
     - 이 판단은 캠페인의 `ShardDepth`(bucket을 정하는 앞쪽 hex 문자 수: 0, 1, 2)로 고정한다. 이 값은 늘어나기만 한다.
     - TopUp으로 128이나 2,048을 넘기면 기존 링크를 새 bucket으로 옮긴다(128을 넘길 때는 shared 모드의 수령인도 옮긴다).
-    - 이제 claim은 캠페인 크기와 상관없이 약 26–27M gas다. 링크 1개 캠페인 26.0M, 500개 26.6M, 2,101개 27.0M(로컬 gnodev에서 `-simulate only`, 카드 400자, ugnot 고정 링크, role을 가진 키퍼가 제출해 claim 수수료가 지급되는 경우).
+    - 이제 claim은 캠페인 크기와 상관없이 약 26–27M gas다. 링크 1개 캠페인 26.0M, 500개 26.6M, 2,101개 27.0M(로컬 gnodev에서 `-simulate only`, 카드 400자, ugnot 고정 링크, role을 가진 키퍼가 제출해 claim 수수료가 지급되는 경우. claim이 카드를 남기던 때 측정). 카드를 지우는 1회용 claim은 약 27M이다.
   - bucket 하나에는 취소한 키를 포함해 최대 256개만 넣는다. 생성자가 키를 골라 한 bucket에 몰아넣는 것을 막기 위해서다.
 - **shared 모드의 수령인 집합**
   - 정렬된 주소 문자열이다. 선물이 128개를 넘는 캠페인은 주소 끝 문자 기준으로 32개로 나눈다(bech32 문자마다 하나).
   - 노드(개당 약 2KB)는 캠페인을 만들 때 생성자의 tx에서 미리 만든다. claim은 주소 40바이트만 추가한다(storage deposit 약 4,000 ugnot, gatekeeper가 낸다).
-- **메시지 카드**: 노드 하나에 16개씩 묶어 저장한다. claim은 카드를 그대로 두고, `RevokeLink`와 `Purge`가 지운다. shared 캠페인은 크기와 상관없이 선물마다 저장하는 데이터가 없다(claim 슬롯 없음).
+- **메시지 카드**: 노드 하나에 16개씩 묶어 저장한다. 1회용 claim은 카드를 지우고, shared 링크의 카드는 `Purge`까지 남는다. 나머지는 `RevokeLink`와 `Purge`가 지운다. shared 캠페인은 크기와 상관없이 선물마다 저장하는 데이터가 없다(claim 슬롯 없음).
 - deposit이 없는 호출(Claim, AddLinks, Close 등)에 붙인 coin은 체인이 거절한다. 첨부한 coin을 읽지 않은 호출은 실패한다("coins were sent but the called function never read them").
 - deposit은 직접 MsgCall에서만 받는다. 트랜잭션에 붙인 coin은 처음 호출된 realm으로 가므로, 다른 realm이나 `MsgRun`을 거친 deposit은 `payment`로 거절한다.
 - 서비스 수수료는 생성(과 TopUp) 때 fee collector로 바로 보내므로 Close에서 돌려주지 않는다.
@@ -282,7 +283,7 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
 | 작업                                                    | storage deposit                         | gas                 |
 | ------------------------------------------------------- | --------------------------------------- | ------------------- |
 | 링크 200개 등록 (fixed)                                 | 31–34KB / 약 3.1–3.4 GNOT               | 430–457M            |
-| 1 / 500 / 2,101개 캠페인에 claim 1회 (ugnot, 고정)      | 약 24B(약 2,400 ugnot)                  | 약 26.0M / 26.6M / 27.0M |
+| 1 / 500 / 2,101개 캠페인에 claim 1회 (ugnot, 고정)      | 카드가 지워지고, 그 환불(400자 카드면 약 37,500 ugnot)은 서명자에게 간다 | 카드를 남길 때 약 26.0M / 26.6M / 27.0M, 카드를 지우면 약 27M |
 | sealed(봉인) claim 1회 (ugnot)                          | 0–24B                                   | 약 16.3M            |
 | sealed(봉인) claim 8개를 tx 하나로 (키퍼 묶음 전송) | 0–24B씩                                 | 58.4M, claim당 7.3M |
 | shared claim 1회                                        | 수령인 주소 약 40B(약 4,000 ugnot)      | 약 27M (gno 4c8ca191a 기준) |
@@ -290,13 +291,13 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
 | 종료 (Close, 캠페인 크기와 무관)                        | 0. 단 GRC20 캠페인에서 생성자의 토큰 잔고 칸이 없으면(잔고가 0이 되어 지워진 경우 등) 환불 전송이 그 칸(약 2KB, 0.2 GNOT)을 다시 만들고, Close한 생성자가 낸다 | 약 14M              |
 | 데이터 삭제 (Purge 1회, 2000링크 캠페인)                | 생성자(Purge 서명자)에게 환불(25개면 최대 약 48 GNOT) | 10개 약 24M, 25개 약 37M, 50개 약 59M, 100개 약 101M |
 
-- 고정 claim 행은 claim 수수료와 카드 유지가 들어간 뒤 400자 카드로 측정했다. 나머지 행은 그 전에 측정해서(행에 따라 지금의 bucket 구조, 카드 검사, claim 수수료, 카드 유지 전) gas를 바로 비교할 수 없다. 링크 등록은 이제 카드 검사 비용도 낸다(아래 AddLinks 참고).
+- 고정 claim 행은 claim 수수료가 들어간 뒤 400자 카드로 측정했다(크기별 gas는 claim이 카드를 남기던 때 값). 나머지 행은 그 전에 측정해서(행에 따라 지금의 bucket 구조, 카드 검사, claim 수수료 전) gas를 바로 비교할 수 없다. 링크 등록은 이제 카드 검사 비용도 낸다(아래 AddLinks 참고).
 
-- VM은 저장 공간을 지운 tx의 호출자에게 deposit을 환불한다. claim은 아무것도 지우지 않고(카드가 남는다), `RevokeLink`와 `Purge`는 생성자만 할 수 있으므로 카드·링크 키·수령인의 deposit은 생성자가 돌려받는다. shared 모드에서 claim이 수령인 집합에 더한 주소(claim당 약 40B)는 gatekeeper가 deposit을 내지만, 그 환불도 Purge한 생성자가 받는다.
-- 단, ugnot이 restricted denom인(전송이 잠긴) 체인에서는 VM이 이 환불을 서명자에게 주지 않고 보류한다(`StorageUnlockEvent.refund_withheld`). 이런 체인에서는 생성자의 Purge가 deposit을 돌려받지 못한다. 키퍼 보수는 환불과 상관없다. claim 수수료이기 때문이다.
+- VM은 저장 공간을 지운 tx의 호출자에게 deposit을 환불한다. 그래서 1회용 링크의 claim은 카드 환불을 그 서명자에게 준다. 키퍼라면 claim 수수료에 더해 받고, self-claim이면 수령인이 받는다. `RevokeLink`와 `Purge`는 생성자만 할 수 있으므로 남은 카드·링크 키·수령인의 deposit은 생성자가 돌려받는다. shared 모드에서 claim이 수령인 집합에 더한 주소(claim당 약 40B)는 gatekeeper가 deposit을 내지만, 그 환불도 Purge한 생성자가 받는다.
+- 단, ugnot이 restricted denom인(전송이 잠긴) 체인에서는 VM이 이 환불을 서명자에게 주지 않고 보류한다(`StorageUnlockEvent.refund_withheld`). 이런 체인에서는 claim 서명자가 카드 환불을 받지 못하고, 생성자의 Purge도 deposit을 돌려받지 못한다. 그때 키퍼는 claim 수수료만 받는다.
 - 링크 등록 비용(gnodev 측정, 이전 852자 카드): 링크 3개 0.86 GNOT, 10개 1.69 GNOT.
-- claim 1회당 키퍼 손익: ugnot 고정 claim은 약 26–27M gas(1,000 gas당 1 ugnot이면 약 0.027 GNOT)를 쓰고 storage deposit 약 2,400 ugnot을 잠근다. 기본 claim 수수료 0.05 GNOT면 키퍼에게 약 +0.02 GNOT가 남는다. GRC20 토큰을 처음 받는 주소의 claim은 키퍼가 토큰 realm에 storage deposit 약 0.17 GNOT를 더 낸다.
-- 키퍼의 수입은 제출한 claim의 claim 수수료뿐이고, 계정이 키퍼 role을 가진 동안만 받는다. 키퍼는 캠페인을 닫거나 Purge하지 않는다.
+- claim 1회당 키퍼 손익: 키퍼는 gasWanted = 시뮬레이션 사용량 + 20% + 500k를 요청하고, 체인은 쓰든 안 쓰든 gasWanted 전체의 수수료를 받는다(`COO_GAS_FEE=auto`면 gasWanted × gas price × 1.2). 1회용 링크의 ugnot claim은 약 27M gas를 쓰므로 1,000 gas당 1 ugnot에서 약 40,000 ugnot이 들고, claim 수수료(기본 50,000 ugnot)와 카드 환불(400자 카드면 약 37,500 ugnot)을 받는다. shared claim은 카드 환불이 없고 claimant 항목의 deposit을 내므로, 기본 수수료면 남는 것이 거의 없다. GRC20 토큰을 처음 받는 주소의 claim은 키퍼가 토큰 realm에 storage deposit 약 0.17 GNOT를 더 낸다.
+- 키퍼의 수입은 제출한 claim의 claim 수수료(계정이 키퍼 role을 가진 동안만 받는다)와 1회용 claim의 카드 환불이다. 키퍼는 캠페인을 닫거나 Purge하지 않는다.
 - 키퍼는 claim마다 손익을 따지지 않는다. claim 수수료가 `COO_MIN_CLAIM_FEE`보다 적은 캠페인만 거절한다. GRC20 손해가 커지면 운영자는 `COO_ASSET_ALLOWLIST`로 전달할 토큰을 제한할 수 있다.
 - 생성자 트랜잭션 가스. 로컬 gnodev(gno 71169cb6e로 빌드, 카드 852자, claim 수수료 전)에서 `.app/simulate`로 측정했다. 가스는 realm 상태와 gno 버전에 따라서도 달라진다.
 
@@ -383,7 +384,7 @@ claim tx에는 메시지와 무관한 고정 비용(서명 검증, 계정 처리
 | 4             | 32.8M      | 8.2M        | −51%      |
 | 8             | 54.7–58.4M | 6.8–7.3M    | −55~59%   |
 
-(gnodev 측정. 지금의 bucket 구조, claim 수수료, 카드 유지 전에 측정해서 지금의 합계가 아니라 묶음 전송으로 줄어드는 비율을 보여 준다. 지금 고정 claim 하나는 약 26–27M이다("저장 구조와 비용" 참고). 8개 행의 큰 값은 sealed(봉인) claim으로, seal 검증 때문에 claim당 약 0.5M 더 든다.)
+(gnodev 측정. 지금의 bucket 구조와 claim 수수료 전에 측정해서 지금의 합계가 아니라 묶음 전송으로 줄어드는 비율을 보여 준다. 지금 고정 claim 하나는 약 27M이다("저장 구조와 비용" 참고). 8개 행의 큰 값은 sealed(봉인) claim으로, seal 검증 때문에 claim당 약 0.5M 더 든다.)
 
 ### 체인 실패 예산
 
@@ -494,6 +495,7 @@ claim 화면 동작:
 - Turnstile 스크립트는 이 화면에서만, 필요할 때 불러온다. claim 화면(`/c/*`)은 Turnstile을 허용하는 별도의 Content-Security-Policy로 서빙되고, 다른 화면은 제3자 스크립트를 전혀 허용하지 않는다. 앱은 claim 화면으로 들어가거나 나올 때 페이지 전체를 다시 불러오므로, 링크 secret을 읽는 화면에서 claim 화면이 불러온 스크립트가 돌 일이 없다.
 - 키퍼 오류는 아래 "오류"의 코드면 앱의 문구로, 그 밖의 코드면 일반 문구로 보여 준다. 키퍼가 보낸 문구는 `chain_error`와 `unavailable`일 때만, 한 줄로, 제어·양방향 문자를 지우고 160자까지만 보여 준다.
 - 직접 받기(self-claim)의 gasWanted는 시뮬레이션 사용량에 25%와 2M을 더한 값이다. 시뮬레이션을 못 하면(체인에 공개키가 없는 첫 tx 계정 등) ugnot 고정 40M, 행운 50M, GRC20 고정 60M, GRC20 행운 70M을 쓴다. 시뮬레이션에서 realm이 거절하면 tx를 보내지 않는다.
+- 직접 받기 안내는 수령인 지갑이 돌려받는 카드 storage 환불액(카드 글자당 약 100ugnot)을 알려 준다. claim이 1회용 링크의 카드를 지우므로, 화면은 claim 전에 메시지를 한 번 읽어 완료 화면까지 들고 있는다.
 - Adena 모바일: 요청을 보낼 때 무작위 요청 id, 용도, 링크 fragment를 localStorage에 30분 동안 둔다(앱이 콜백을 새 탭에서 열면 sessionStorage가 비어 있다). 콜백 URL에는 링크 secret을 싣지 않는다. 돌아온 `?response=`는 그 id와 같을 때만 받고, 받은 뒤 지운다. 앱이 알려 준 주소는 사용자가 확인한 뒤에만 저장한다. 실패 응답의 문구는 보여 주지 않고, 거절 여부와 단순한 오류 코드만 보여 준다. 남겨 둔 요청(링크 fragment를 담고 있다)은 그 링크의 선물을 받았을 때와, 만료 뒤 앱이 다시 시작될 때도 지운다.
 
 ### 웹 환경변수

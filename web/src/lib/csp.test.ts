@@ -1,10 +1,22 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import { applyCsp, applyHsts, buildCsp, buildPolicies, cspMode, cspModeProblem, hstsIncludeSubDomains, originOf, TOKEN_RESOURCE, TURNSTILE_ORIGIN } from './csp';
+import { applyCsp, applyHsts, buildCsp, buildHeaders, buildPolicies, cspMode, cspModeProblem, hstsIncludeSubDomains, originOf, TOKEN_RESOURCE, TURNSTILE_ORIGIN } from './csp';
 
 const HEADERS = readFileSync(new URL('../../public/_headers', import.meta.url), 'utf8');
 const POLICIES = { site: 'default-src site', claim: 'default-src claim' };
+
+/** The rules of a _headers file: path pattern → its indented header lines. */
+function parseRules(headers: string): Map<string, string[]> {
+  const rules = new Map<string, string[]>();
+  let current: string[] | null = null;
+  for (const line of headers.split('\n')) {
+    if (line.startsWith('#') || line.trim() === '') continue;
+    if (!/^\s/.test(line)) rules.set(line.trim(), (current = []));
+    else current?.push(line.trim());
+  }
+  return rules;
+}
 
 describe('csp', () => {
   it('allows only this site, the RPC, the keeper and the token logo list', () => {
@@ -47,6 +59,18 @@ describe('csp', () => {
     expect(cspModeProblem('off', true)).toMatch(/COO_CSP=off/);
     expect(cspModeProblem('report-only', true)).toBeNull();
     expect(cspModeProblem('off', false)).toBeNull();
+  });
+
+  it('isolates every page from cross-origin openers, claim pages included', () => {
+    const rules = parseRules(buildHeaders(HEADERS, { rpcUrl: 'https://rpc.example.com', keeperUrl: 'https://keeper.example.com', mode: 'enforce', includeSubDomains: false }));
+    expect(rules.get('/*')).toContain('Cross-Origin-Opener-Policy: same-origin');
+    // The claim pages' rule detaches only the site policy: the opener policy of /* still applies there.
+    expect(rules.get('/c/*')!.some((l) => /Cross-Origin-Opener-Policy/.test(l))).toBe(false);
+    expect(rules.get('/c/*')).toContain('! Content-Security-Policy');
+    expect(rules.get('/*')).toContain('X-Frame-Options: DENY');
+    expect(rules.get('/*')!.find((l) => l.startsWith('Content-Security-Policy: '))).toContain("frame-ancestors 'none'");
+    // A template without it is refused, so a build never ships without it.
+    expect(() => buildHeaders(HEADERS.replace(/^ *Cross-Origin-Opener-Policy: same-origin\n/m, ''), { rpcUrl: 'https://rpc.example.com', keeperUrl: 'https://keeper.example.com', mode: 'enforce', includeSubDomains: false })).toThrow(/Cross-Origin-Opener-Policy/);
   });
 
   it('adds includeSubDomains to HSTS only when asked', () => {

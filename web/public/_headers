@@ -1,6 +1,9 @@
 # Response headers in the _headers format of static hosts (copied to dist/ by vite).
 # X-Frame-Options: creators sign a link-derivation message here, so the app
-# must never render inside a frame. Referrer-Policy: claim URLs carry campaign
+# must never render inside a frame. Cross-Origin-Opener-Policy: a page opened
+# from elsewhere gets no handle on this one, nor this one on pages it opens
+# (Turnstile renders in an iframe and opens no popup it reads back, so claim
+# pages keep it too). Referrer-Policy: claim URLs carry campaign
 # ids in the path (link secrets stay in the #fragment, which is never sent).
 # Content-Security-Policy: __COO_CSP__ (the site) and __COO_CSP_CLAIM__ (claim
 # pages, which also allow Cloudflare Turnstile) are filled in by the build from
@@ -8,6 +11,7 @@
 # Strict-Transport-Security gets includeSubDomains with COO_HSTS_INCLUDE_SUBDOMAINS=true.
 /*
   X-Frame-Options: DENY
+  Cross-Origin-Opener-Policy: same-origin
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Content-Security-Policy: __COO_CSP__

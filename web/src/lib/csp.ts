@@ -103,6 +103,18 @@ export function applyHsts(headers: string, includeSubDomains: boolean): string {
   return includeSubDomains ? headers.replace(HSTS_LINE, (_, indent: string) => `${indent}Strict-Transport-Security: max-age=31536000; includeSubDomains\n`) : headers;
 }
 
+const COOP_LINE = /^[ \t]*Cross-Origin-Opener-Policy: same-origin[ \t]*\r?\n/m;
+
+/**
+ * dist/_headers from public/_headers: the policies filled in for mode, HSTS
+ * as the operator chose. Throws when the template lacks a line the site
+ * relies on (the placeholders, HSTS, Cross-Origin-Opener-Policy).
+ */
+export function buildHeaders(template: string, o: { rpcUrl: string; keeperUrl: string; mode: CspMode; includeSubDomains: boolean }): string {
+  if (!COOP_LINE.test(template)) throw new Error('_headers has no "Cross-Origin-Opener-Policy: same-origin" line');
+  return applyHsts(applyCsp(template, buildPolicies(o), o.mode), o.includeSubDomains);
+}
+
 export function hstsIncludeSubDomains(v: string | undefined): boolean {
   if (v === undefined || v === '' || v === 'false' || v === '0') return false;
   if (v === 'true' || v === '1') return true;

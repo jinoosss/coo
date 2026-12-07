@@ -234,6 +234,6 @@ Build-only settings (read by `web/vite.config.ts`, never bundled):
 ### Build output
 
 - `web/dist` holds the static files: `index.html`, content-hashed files under `/assets` and the public files. No source maps are produced.
-- `web/dist/_headers` holds the response headers to serve with them, from `web/public/_headers`: `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, HSTS, `Permissions-Policy`, a long cache for `/assets`, and the Content-Security-Policy the build fills in from `VITE_RPC_URL` and `VITE_KEEPER_URL` (one for the site, one for claim pages `/c/*`, which also allows Cloudflare Turnstile).
+- `web/dist/_headers` holds the response headers to serve with them, from `web/public/_headers`: `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `nosniff`, `no-referrer`, HSTS, `Permissions-Policy`, a long cache for `/assets`, and the Content-Security-Policy the build fills in from `VITE_RPC_URL` and `VITE_KEEPER_URL` (one for the site, one for claim pages `/c/*`, which also allows Cloudflare Turnstile).
 - Serve `index.html` for unknown paths (client routes such as `/c/<id>`) and send the headers of `_headers`. A static host that does not read the `_headers` format must set the same headers itself.
 - After a release, open a claim page and the create page and check that the browser console shows no Content-Security-Policy errors.

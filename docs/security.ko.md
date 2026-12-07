@@ -196,7 +196,7 @@ access realm(`r/<ns>/coo/access`)은 플랫폼 권한을 갖는다. admin이 최
 - **페이지 안의 Turnstile.** 키퍼가 Turnstile site key를 알려 주는 shared claim 화면에서는 Cloudflare 스크립트가 사이트 origin 안에서 돌고, 그 origin의 저장소(같은 브라우저를 쓰는 생성자의 링크 캐시 포함)를 읽을 수 있다. 이 스크립트는 그 화면에서만, 필요할 때만 불러온다. shared QR도 받는 생성자는 생성자용 브라우저 프로필을 따로 두면 된다.
 - **키퍼 문구.** 키퍼 오류는 알려진 코드면 앱의 문구로, 아니면 일반 문구로 보여 준다. 키퍼가 보낸 문구는 `chain_error`와 `unavailable`일 때만 한 줄로, 제어·양방향 문자를 지우고 160자까지만 보여 주므로, 키퍼가 앱의 목소리로 임의의 지시를 띄울 수 없다.
 - **gas 가격 한도.** `VITE_MAX_GAS_PRICE`(1000 gas당 ugnot)를 정하면, 체인 gas 가격이 그보다 높은 동안 앱은 지갑 트랜잭션을 보내지 않는다. 오동작하는 RPC 노드가 모르는 사이에 부풀린 수수료를 내게 할 수 없다. 이 값 없는 배포용 빌드는 경고한다.
-- **헤더**: `X-Frame-Options: DENY`(앱이 링크 키 서명을 요청하므로 절대 프레임에 넣으면 안 된다), `nosniff`, `no-referrer`, HSTS(운영자가 `COO_HSTS_INCLUDE_SUBDOMAINS=true`로 정했을 때만 `includeSubDomains`. 도메인의 모든 서브도메인에 걸리므로 도메인 주인만 정할 수 있다), 제한적인 `Permissions-Policy`.
+- **헤더**: `X-Frame-Options: DENY`(앱이 링크 키 서명을 요청하므로 절대 프레임에 넣으면 안 된다), claim 화면을 포함한 모든 페이지의 `Cross-Origin-Opener-Policy: same-origin`(다른 사이트에서 연 페이지는 앱을 다룰 수 없고, 앱도 자신이 연 페이지를 다룰 수 없다), `nosniff`, `no-referrer`, HSTS(운영자가 `COO_HSTS_INCLUDE_SUBDOMAINS=true`로 정했을 때만 `includeSubDomains`. 도메인의 모든 서브도메인에 걸리므로 도메인 주인만 정할 수 있다), 제한적인 `Permissions-Policy`.
 - 운영 빌드에는 source map이 없고, `COO_CSP=off`를 거부한다(배포용 빌드에는 항상 정책이 있다. 디버깅에는 `report-only`를 쓴다). dev 지갑은 `VITE_DEV_WALLET=true`가 아니면 빠지고, 빌드는 `dev`가 아닌 체인에서 이 값을 거부한다.
 - 빌드는 체인, RPC, 키퍼 설정을 명시하지 않으면 실행되지 않는다. 앱은 체인이 알려 주는 realm 주소가 `VITE_REALM`에서 유도한 주소(GRC20 `Approve`의 spender)와 다르면 생성이나 top-up을 거부한다.
 

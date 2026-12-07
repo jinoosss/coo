@@ -234,6 +234,6 @@ dev 체인은 이를 허용한다(일부는 경고를 남긴다). 어느 체인�
 ### 빌드 결과
 
 - `web/dist`에 정적 파일이 생긴다. `index.html`, `/assets` 아래의 내용 해시 파일, public 파일이다. source map은 만들지 않는다.
-- `web/dist/_headers`에는 함께 내줄 응답 헤더가 있다. `web/public/_headers`에서 온 `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, HSTS, `Permissions-Policy`, `/assets`의 긴 캐시, 그리고 빌드가 `VITE_RPC_URL`과 `VITE_KEEPER_URL`로 채우는 Content-Security-Policy(사이트용 하나, Cloudflare Turnstile도 허용하는 claim 화면 `/c/*`용 하나)다.
+- `web/dist/_headers`에는 함께 내줄 응답 헤더가 있다. `web/public/_headers`에서 온 `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `nosniff`, `no-referrer`, HSTS, `Permissions-Policy`, `/assets`의 긴 캐시, 그리고 빌드가 `VITE_RPC_URL`과 `VITE_KEEPER_URL`로 채우는 Content-Security-Policy(사이트용 하나, Cloudflare Turnstile도 허용하는 claim 화면 `/c/*`용 하나)다.
 - 모르는 경로(`/c/<id>` 같은 클라이언트 경로)에는 `index.html`을 내주고, `_headers`의 헤더를 함께 보낸다. `_headers` 형식을 읽지 않는 정적 호스트는 같은 헤더를 직접 설정해야 한다.
 - 릴리스 뒤 claim 화면과 생성 화면을 열어 브라우저 콘솔에 Content-Security-Policy 오류가 없는지 확인한다.

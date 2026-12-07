@@ -284,6 +284,10 @@ func newGuard(cfg config.Config, db *store.Pebble) (*service.SharedGuard, error)
 	return service.NewSharedGuard(opts)
 }
 
+// makePrivate makes the data directory private to this user
+// (store.MakePrivate; a variable for tests).
+var makePrivate = store.MakePrivate
+
 // openStore opens the store of COO_DATA_DIR and binds it to the chain and
 // realm; nil without a data dir.
 func openStore(cfg config.Config, log *slog.Logger) (*store.Pebble, error) {
@@ -291,6 +295,17 @@ func openStore(cfg config.Config, log *slog.Logger) (*store.Pebble, error) {
 		log.Info("no COO_DATA_DIR: indexed events and bot checks are kept in memory only")
 
 		return nil, nil //nolint:nilnil // no store is a valid setup
+	}
+
+	// The store holds the challenge secret: off the dev chain the keeper
+	// does not start on a directory others can read.
+	if err := makePrivate(cfg.DataDir); err != nil {
+		if cfg.ChainID != config.DevChainID {
+			return nil, fmt.Errorf("COO_DATA_DIR: %w", err)
+		}
+
+		log.Warn("COO_DATA_DIR could not be made private to this user; continuing on the dev chain",
+			"dir", cfg.DataDir, "err", err)
 	}
 
 	db, err := store.Open(cfg.DataDir, log)

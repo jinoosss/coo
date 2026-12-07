@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/pebble"
+	"github.com/cockroachdb/pebble/vfs"
 
 	"github.com/jinoosss/coo/keeper/internal/port"
 )
@@ -73,7 +74,9 @@ var (
 	_ port.GuardStore  = (*Pebble)(nil)
 )
 
-// Open opens (creating if needed) the store in dir.
+// Open opens (creating if needed) the store in dir. The files it creates
+// are private to the keeper's user; MakePrivate tightens a directory that
+// already exists.
 func Open(dir string, log *slog.Logger) (*Pebble, error) {
 	if dir == "" {
 		return nil, errors.New("store directory is empty")
@@ -88,6 +91,8 @@ func Open(dir string, log *slog.Logger) (*Pebble, error) {
 	}
 
 	db, err := pebble.Open(dir, &pebble.Options{
+		// The files hold the challenge secret: 0600 whatever the umask.
+		FS:     privateFS{vfs.Default},
 		Logger: pebbleLogger{log: log.With("component", "pebble")},
 		EventListener: &pebble.EventListener{
 			BackgroundError: func(err error) { log.Error("pebble background error", "err", err) },

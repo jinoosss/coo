@@ -111,6 +111,9 @@ func TestClaim_FeeGoesToKeepers(cur realm, t *testing.T) {
 	uassert.Equal(t, keeperBefore+10, ugnotBalance(keeper))
 
 	// A recipient claiming with its own wallet pays its gas and gets no fee: it stays with the campaign.
+	// Holding the keeper role does not change that: the fee pays for relaying someone else's claim.
+	grantKeeper(cur, bob)
+
 	bobBefore = ugnotBalance(bob)
 	testing.SetRealm(user(bob))
 	Claim(cross(cur), created, link2, bob, bob, sig2BobSelf, 0, "")

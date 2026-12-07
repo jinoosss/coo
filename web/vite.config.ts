@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
-import { allowDevDefaults, buildEnvProblems, buildEnvWarnings, isPreviewBuild, missingBuildVars, siteUrlBase } from './src/lib/buildEnv';
+import { allowDevDefaults, buildEnvProblems, buildEnvWarnings, siteUrlBase } from './src/lib/buildEnv';
 import { applyCsp, applyHsts, buildPolicies, cspMode, cspModeProblem, hstsIncludeSubDomains } from './src/lib/csp';
 
 const port = Number(process.env.COO_WEB_PORT ?? 5175);
@@ -51,16 +51,13 @@ export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
   if (command === 'build') {
     // Required VITE_* and dev-wallet checks (src/lib/buildEnv.ts).
-    const preview = isPreviewBuild(process.env);
     const devDefaults = allowDevDefaults(process.env.COO_ALLOW_DEV_DEFAULTS);
-    const problems = buildEnvProblems(env, preview || devDefaults);
-    const csp = cspModeProblem(cspMode(process.env.COO_CSP), !preview && !devDefaults);
+    const problems = buildEnvProblems(env, devDefaults);
+    const csp = cspModeProblem(cspMode(process.env.COO_CSP), !devDefaults);
     if (csp) problems.push(csp);
     hstsIncludeSubDomains(process.env.COO_HSTS_INCLUDE_SUBDOMAINS); // refuses a value other than true/false
     if (problems.length) throw new Error(`coo web build refused:\n- ${problems.join('\n- ')}`);
-    if (!preview && !devDefaults) for (const w of buildEnvWarnings(env)) console.warn(`coo web build: ${w}`);
-    const missing = missingBuildVars(env);
-    if (preview && missing.length) console.warn(`coo web preview build: ${missing.join(', ')} not set, using the local dev defaults.`);
+    if (!devDefaults) for (const w of buildEnvWarnings(env)) console.warn(`coo web build: ${w}`);
   }
   return {
     plugins: [react(), securityHeaders(env), siteUrl(env)],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { allowDevDefaults, buildEnvProblems, buildEnvWarnings, isPreviewBuild, missingBuildVars, siteUrlBase } from './buildEnv';
+import { allowDevDefaults, buildEnvProblems, buildEnvWarnings, missingBuildVars, siteUrlBase } from './buildEnv';
 
 const prod = {
   VITE_CHAIN_ID: 'test11',
@@ -61,14 +61,5 @@ describe('build env', () => {
   it('lists missing variables', () => {
     expect(missingBuildVars(prod)).toEqual([]);
     expect(missingBuildVars({ VITE_CHAIN_ID: 'x', VITE_RPC_URL: ' ' })).toEqual(['VITE_RPC_URL', 'VITE_KEEPER_URL']);
-  });
-
-  it('tells Workers Builds previews from production builds', () => {
-    expect(isPreviewBuild({ WORKERS_CI: '1', WORKERS_CI_BRANCH: 'fix/web' })).toBe(true);
-    expect(isPreviewBuild({ WORKERS_CI: '1', WORKERS_CI_BRANCH: 'chain/dev' })).toBe(false);
-    expect(isPreviewBuild({ WORKERS_CI: '1', WORKERS_CI_BRANCH: 'main' })).toBe(true); // main only builds previews
-    expect(isPreviewBuild({ WORKERS_CI: '1', WORKERS_CI_BRANCH: 'release', COO_PRODUCTION_BRANCH: 'release' })).toBe(false);
-    expect(isPreviewBuild({ WORKERS_CI: '1' })).toBe(false);
-    expect(isPreviewBuild({ WORKERS_CI_BRANCH: 'fix/web' })).toBe(false); // not on Workers Builds
   });
 });

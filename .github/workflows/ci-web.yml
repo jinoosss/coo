@@ -39,7 +39,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
-      # Cloudflare Workers Builds does the real deploy build; this only checks that the build passes.
+      # Deployments build with their own VITE_* values; this only checks that the build passes.
       # No VITE_* here: allow the local dev defaults (a deploy build without them fails).
       - run: pnpm exec vite build
         env:

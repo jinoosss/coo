@@ -65,19 +65,6 @@ export function allowDevDefaults(v: string | undefined): boolean {
 }
 
 /**
- * Whether this is a Cloudflare Workers Builds preview: a build of a branch
- * other than the deploying branch (WORKERS_CI_BRANCH; COO_PRODUCTION_BRANCH,
- * default "chain/dev"). Previews have their own build variables and never serve
- * the production site, so a missing variable there only warns; the dev wallet
- * rule still applies.
- */
-export function isPreviewBuild(e: Record<string, string | undefined>): boolean {
-  const branch = (e.WORKERS_CI_BRANCH ?? '').trim();
-  const production = (e.COO_PRODUCTION_BRANCH ?? '').trim() || 'chain/dev';
-  return e.WORKERS_CI === '1' && branch !== '' && branch !== production;
-}
-
-/**
  * The absolute base of link-preview URLs (og:image in index.html):
  * VITE_SITE_URL, else VITE_SITE_ORIGIN, without a trailing slash. Empty when
  * neither is set: the image URL then stays relative, which some crawlers

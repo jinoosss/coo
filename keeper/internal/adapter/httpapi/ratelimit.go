@@ -23,15 +23,21 @@ import (
 //
 // Memory is bounded: a full bucket is the same as none and is dropped, and
 // at most maxKeys buckets exist. A request that is refused never creates a
-// bucket, and a new client is refused while every bucket is in use.
+// bucket. While every bucket is in use, a new client shares an overflow
+// bucket with its network (an IPv4 /24, an IPv6 /32), overflowFactor times
+// the limit; at most maxOver such buckets exist, and past them every new
+// client shares one last bucket. Clients that already have a bucket keep
+// their own allowance.
 type RateLimiter struct {
 	mu      sync.Mutex
 	limit   int
 	wide    int // the /48 tier allows wide*limit (0: no /48 tier)
 	window  time.Duration
 	maxKeys int
+	maxOver int
 	now     func() time.Time
 	buckets map[string]*bucket
+	over    map[string]*bucket // overflow buckets, by network
 	lastGC  time.Time
 }
 
@@ -41,22 +47,35 @@ type bucket struct {
 	at     time.Time
 }
 
-// defaultMaxKeys bounds the buckets of one limiter (~100 bytes each).
-const defaultMaxKeys = 100_000
+// defaultMaxKeys bounds the buckets of one limiter (~100 bytes each), and
+// defaultMaxOver its overflow buckets.
+const (
+	defaultMaxKeys = 100_000
+	defaultMaxOver = 10_000
+)
+
+// overflowFactor sizes an overflow bucket: the clients of one network that
+// share it get this many times one client's limit, together.
+const overflowFactor = 4
+
+// overflowAll is the overflow bucket shared by every new client once
+// maxOver overflow buckets are in use.
+const overflowAll = "*"
 
 // NewRateLimiter allows limit requests per window per key, with a burst of
 // limit, and wide*limit per IPv6 /48 (wide <= 0: no /48 tier). limit <= 0
 // disables it.
 func NewRateLimiter(limit int, window time.Duration, wide int) *RateLimiter {
 	return &RateLimiter{
-		limit: limit, wide: wide, window: window, maxKeys: defaultMaxKeys, now: time.Now,
-		buckets: map[string]*bucket{},
+		limit: limit, wide: wide, window: window, maxKeys: defaultMaxKeys, maxOver: defaultMaxOver, now: time.Now,
+		buckets: map[string]*bucket{}, over: map[string]*bucket{},
 	}
 }
 
 // Allow takes a token from key's bucket (and its /48's) and reports
 // whether both had one. A refused request takes nothing and allocates
-// nothing.
+// nothing. With every bucket in use, a new client takes from its
+// network's overflow bucket instead.
 func (l *RateLimiter) Allow(key string) bool {
 	if l == nil || l.limit <= 0 {
 		return true
@@ -78,7 +97,7 @@ func (l *RateLimiter) Allow(key string) bool {
 	missing := 0
 
 	for k, capacity := range tiers {
-		if l.tokens(k, capacity, now) < 1 {
+		if l.tokens(l.buckets, k, capacity, now) < 1 {
 			return false
 		}
 
@@ -88,24 +107,73 @@ func (l *RateLimiter) Allow(key string) bool {
 	}
 
 	if len(l.buckets)+missing > l.maxKeys {
-		l.gc(now)
+		// A full table is swept at most once a second: a flood of new
+		// clients must not cost a sweep each.
+		if now.Sub(l.lastGC) >= time.Second {
+			l.gc(now)
+		}
 
 		if len(l.buckets)+missing > l.maxKeys {
-			return false
+			return l.allowOverflow(key, now)
 		}
 	}
 
 	for k, capacity := range tiers {
-		l.buckets[k] = &bucket{tokens: l.tokens(k, capacity, now) - 1, at: now}
+		l.buckets[k] = &bucket{tokens: l.tokens(l.buckets, k, capacity, now) - 1, at: now}
 	}
 
 	return true
 }
 
-// tokens is what k's bucket of capacity holds at now (l.mu held). A key
-// without a bucket has a full one.
-func (l *RateLimiter) tokens(k string, capacity float64, now time.Time) float64 {
-	b := l.buckets[k]
+// allowOverflow takes a token from the overflow bucket of key's network
+// (l.mu held): the client is new and every bucket is in use.
+func (l *RateLimiter) allowOverflow(key string, now time.Time) bool {
+	k := networkKey(key)
+	if l.over[k] == nil && len(l.over) >= l.maxOver {
+		k = overflowAll
+	}
+
+	capacity := float64(l.limit * overflowFactor)
+
+	t := l.tokens(l.over, k, capacity, now)
+	if t < 1 {
+		return false
+	}
+
+	l.over[k] = &bucket{tokens: t - 1, at: now}
+
+	return true
+}
+
+// networkKey is the network whose clients share an overflow bucket: the
+// /24 of an IPv4 key, the /32 of an IPv6 one, overflowAll for a key that
+// is not an address.
+func networkKey(key string) string {
+	var a netip.Addr
+
+	if p, err := netip.ParsePrefix(key); err == nil {
+		a = p.Addr()
+	} else if a, err = netip.ParseAddr(key); err != nil {
+		return overflowAll
+	}
+
+	bits := 24
+	if a.Unmap().Is6() {
+		bits = 32
+	}
+
+	p, err := a.Unmap().Prefix(bits)
+	if err != nil {
+		return overflowAll
+	}
+
+	return p.String()
+}
+
+// tokens is what k's bucket of capacity in m holds at now (l.mu held). A
+// key without a bucket has a full one.
+func (l *RateLimiter) tokens(m map[string]*bucket, k string, capacity float64, now time.Time) float64 {
+	b := m[k]
 	if b == nil {
 		return capacity
 	}
@@ -120,9 +188,11 @@ func (l *RateLimiter) tokens(k string, capacity float64, now time.Time) float64 
 func (l *RateLimiter) gc(now time.Time) {
 	l.lastGC = now
 
-	for k, b := range l.buckets {
-		if now.Sub(b.at) >= l.window {
-			delete(l.buckets, k)
+	for _, m := range []map[string]*bucket{l.buckets, l.over} {
+		for k, b := range m {
+			if now.Sub(b.at) >= l.window {
+				delete(m, k)
+			}
 		}
 	}
 }

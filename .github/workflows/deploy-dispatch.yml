@@ -5,7 +5,7 @@ name: deploy-dispatch
 # with their secrets) runs there; this repository holds no deploy secret.
 #
 #   chain/dev  -> dev.gnoswap
-#   chain/onyx -> onyx
+#   chain/onyx -> onyx (onyx-1)
 #
 # Promote a reviewed main commit with a fast-forward push, e.g.
 #   git push origin main:chain/dev
@@ -43,7 +43,7 @@ jobs:
           fi
           case "$REF" in
             chain/dev) chain=dev-gnoswap ;;
-            chain/onyx) chain=onyx ;;
+            chain/onyx) chain=onyx-1 ;;
             *) echo "::error::no chain for $REF"; exit 1 ;;
           esac
           body=$(jq -nc --arg chain "$chain" --arg sha "$SHA" --arg ref "$REF" \

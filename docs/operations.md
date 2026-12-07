@@ -216,7 +216,7 @@ The web app is a static single-page app. Its settings are read at build time and
 | `VITE_KEEPER_URL` | yes | `http://127.0.0.1:8095` | Keeper API. Also allowed by the Content-Security-Policy. | `https://keeper.example`; add the site origin to the keeper's `COO_CORS_ORIGINS`. |
 | `VITE_REALM` | no | `gno.land/r/jinoosss/coo` | Coo realm path; must equal the keeper's `COO_REALM`. The GRC20 `Approve` spender is derived from it, and the app refuses to create or top up if `ConfigJSON().address` differs. | Set it whenever the realm is deployed under another path. |
 | `VITE_SITE_ORIGIN` | no | (the origin serving the page) | The site's canonical origin (scheme and host only). Link URLs and the link-key message name it, and creating, registering and recovering links is blocked on any other origin. | Set it, e.g. `https://coo.example`. Without it, links made on another address (a staging site) cannot be recovered on the real domain. |
-| `VITE_SITE_URL` | no | `VITE_SITE_ORIGIN` | Absolute base of the share image (`og:image`) that link unfurls show. With neither set the URL stays relative and some crawlers show no image. | Leave unset when `VITE_SITE_ORIGIN` is set. |
+| `VITE_SITE_URL` | no | `VITE_SITE_ORIGIN` | Absolute base of the share image (`og:image`) that link unfurls show: an `https://` URL, optionally with a path, without credentials, query or fragment. With neither set the URL stays relative and some crawlers show no image. | Leave unset when `VITE_SITE_ORIGIN` is set. |
 | `VITE_MAX_GAS_PRICE` | no (a build without it warns) | (no cap) | Highest chain gas price, in ugnot per 1000 gas (`3`, `2.5`; at most 6 decimals), at which the app sends wallet transactions. | Set it. |
 | `VITE_DEV_WALLET` | no | `true` in `.env.development` | `true` bundles the dev wallets (public mnemonics); the build refuses it on any chain but `dev`. | `false`. |
 
@@ -228,12 +228,13 @@ Build-only settings (read by `web/vite.config.ts`, never bundled):
 | `COO_HSTS_INCLUDE_SUBDOMAINS` | `false` | `true` adds `includeSubDomains` to `Strict-Transport-Security`: browsers then refuse plain HTTP on every subdomain of the site's domain for a year. | Only if you control the whole domain and every subdomain serves HTTPS. |
 | `COO_ALLOW_DEV_DEFAULTS` | (off) | `1` or `true` lets a build fall back to the local defaults (CI, local checks). | Never for a build you serve. |
 | `COO_WEB_PORT` | `5175` | Port of the local Vite servers. | Local only. |
+| `COO_WEB_HOST` | `localhost` | Where the local Vite servers (`make web`, `pnpm dev`, `pnpm preview`) listen. Unset, only this machine can open the app; `all` listens on every network interface (to open it from a phone on the same network), and any other value is a host name or IP address to bind. | Leave unset; set `all` only on a network you trust, while you need it. |
 
-`pnpm build` (also run by `make build`) fails when `VITE_SITE_ORIGIN` or `VITE_MAX_GAS_PRICE` is malformed or `VITE_DEV_WALLET=true` on a chain other than `dev`, and, without `COO_ALLOW_DEV_DEFAULTS`, when `VITE_CHAIN_ID`, `VITE_RPC_URL` or `VITE_KEEPER_URL` is missing.
+`pnpm build` (also run by `make build`) fails when `VITE_SITE_ORIGIN`, `VITE_SITE_URL` or `VITE_MAX_GAS_PRICE` is malformed or `VITE_DEV_WALLET=true` on a chain other than `dev`, and, without `COO_ALLOW_DEV_DEFAULTS`, when `VITE_CHAIN_ID`, `VITE_RPC_URL` or `VITE_KEEPER_URL` is missing.
 
 ### Build output
 
 - `web/dist` holds the static files: `index.html`, content-hashed files under `/assets` and the public files. No source maps are produced.
-- `web/dist/_headers` holds the response headers to serve with them, from `web/public/_headers`: `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, HSTS, `Permissions-Policy`, a long cache for `/assets`, and the Content-Security-Policy the build fills in from `VITE_RPC_URL` and `VITE_KEEPER_URL` (one for the site, one for claim pages `/c/*`, which also allows Cloudflare Turnstile).
+- `web/dist/_headers` holds the response headers to serve with them, from `web/public/_headers`: `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `nosniff`, `no-referrer`, HSTS, `Permissions-Policy`, a long cache for `/assets`, and the Content-Security-Policy the build fills in from `VITE_RPC_URL` and `VITE_KEEPER_URL` (one for the site, one for claim pages `/c/*`, which also allows Cloudflare Turnstile).
 - Serve `index.html` for unknown paths (client routes such as `/c/<id>`) and send the headers of `_headers`. A static host that does not read the `_headers` format must set the same headers itself.
 - After a release, open a claim page and the create page and check that the browser console shows no Content-Security-Policy errors.

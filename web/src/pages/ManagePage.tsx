@@ -25,7 +25,7 @@ import { download, LinkStore, toCsv, type StoredLink } from '../lib/linkStore';
 import { getMaster, hasMaster } from '../lib/masterKey';
 import { planFlow, setStep, walletApprovals, withLive, currentStep, type FlowStep } from '../lib/flowSteps';
 import { keeperMatches, type CooEvent } from '../lib/keeper';
-import { MAX_RETIRE_TXS, planRetire } from '../lib/retire';
+import { planRetire, runRetire, type RetireMemory } from '../lib/retire';
 import { openSeal, sealAmount } from '../lib/seal';
 import { DEFAULT_TX_GAS_CAP, simulate, txGasCap } from '../lib/simulate';
 import { announce, sendChunk, sendSized, waitForHeight } from '../lib/txGas';
@@ -88,6 +88,8 @@ export function ManagePage({ id }: { id: string }) {
     return c ? { c, cfg, onChain: await coo.allLinks(id) } : null;
   }, [id]);
   const c = data.data?.c;
+  // Ending the campaign: whether a Close sent from this page has landed (the node may not show it yet).
+  const retired = useRef<RetireMemory>({ closed: false });
   // The per-transaction gas cap: the setup steps plan as many registrations as the links need at it.
   const gasCap = useAsync(() => txGasCap(rpc), []);
   // ?tab=… (home to-dos, the public page): scroll there once the page is drawn.
@@ -284,14 +286,17 @@ export function ManagePage({ id }: { id: string }) {
     const me = await signer.getAddress();
     if (me !== c!.creator) throw new Error(t('error.notCreator', { creator: c!.creator, addr: me }));
     const cap = await txGasCap(rpc);
-    for (let i = 0; i < MAX_RETIRE_TXS; i++) {
-      const now = await coo.campaign(id);
-      if (!now || now.purged) return;
-      const plan = await planRetire(now, config.realm, cap, (calls, gas) => simulate(rpc, me, calls, gas).catch(() => null));
-      const tx = await signer.callMany(plan.calls, { gasWanted: plan.gasWanted });
-      // The next round re-reads the campaign: from a node that has this block, or it would send Close again.
-      await waitForHeight(rpc, tx.height);
-    }
+    // Each round re-reads the campaign from a node that has the previous block (else it
+    // stops and asks to press again), and a Close that landed is never sent again.
+    await runRetire(
+      {
+        read: () => coo.campaign(id),
+        plan: (now) => planRetire(now, config.realm, cap, (calls, gas) => simulate(rpc, me, calls, gas).catch(() => null)),
+        send: (plan) => signer.callMany(plan.calls, { gasWanted: plan.gasWanted }),
+        synced: (height) => waitForHeight(rpc, height),
+      },
+      retired.current,
+    );
   };
 
   /** The campaign's link master key: the creator's wallet, on the site's own origin. */

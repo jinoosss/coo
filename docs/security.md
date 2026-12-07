@@ -61,7 +61,7 @@ It is not a transaction and costs nothing.
 
 - The connected wallet must be the campaign's creator. A link made with another account's key could be registered but never recovered.
 - The returned signature must verify for that account over the exact message. A wallet that signs something else would derive links it cannot derive again.
-- The master key lives only in memory for the page session. It is dropped when the wallet disconnects or switches accounts, and never written to storage.
+- The master key lives only in memory for the page session. It is dropped when the wallet disconnects or switches accounts, or the creator signs out, and never written to storage.
 - The signature request never comes unannounced: creating a campaign shows every step first (interfaces.md, "Creating a campaign"), and the signature step says, before Adena opens, that it is free, not a transaction, unlocks this campaign's gift links, and should be signed only on the site it names. A creator who sees a Coo link-key request without that step on screen should refuse it.
 
 ### Pinning the site origin
@@ -121,10 +121,10 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 
 ### On the claim page
 
-- The page reads the secret from `#k=`, moves it to `sessionStorage` and removes it from the address bar and from the tab's history entry (`history.replaceState`). A reload in the same tab still works; closing the tab forgets it.
+- The page reads the secret from `#k=`, moves it to `sessionStorage` and removes it from the address bar and from the tab's history entry (`history.replaceState`). A reload in the same tab still works; closing the tab forgets it. The page also deletes it from `sessionStorage` once the link can no longer be claimed: claimed, revoked, a shared QR with every claim taken, or a closed campaign.
 - The browser may already have saved the full URL, fragment included, in its global history (and synced it to other devices) before the page runs. The page cannot remove that copy.
 - `Referrer-Policy: no-referrer` keeps the claim URL out of outgoing requests (the fragment is never sent anyway).
-- **Adena mobile hand-off.** When the recipient fetches an address from the Adena app, the callback URL names the claim page only, never the link secret. The request id, purpose and fragment wait in `localStorage` for 30 minutes, and are deleted once answered, once that link's gift is claimed, or at the next app start after they expire; a returned `?response=` is accepted only if it matches that id, and the address it carries is used only after the recipient confirms it.
+- **Adena mobile hand-off.** When the recipient fetches an address from the Adena app, the callback URL names the claim page only, never the link secret. The request id, purpose and fragment wait in `localStorage` for 30 minutes, and are deleted once answered, once that link's gift is claimed, before a claim page of another link loads Turnstile, or at the next app start after they expire; a returned `?response=` is accepted only if it matches that id, and the address it carries is used only after the recipient confirms it. A confirmed address fills claim forms for the same 30 minutes, then is deleted, so a later visit on a shared device does not offer it.
 
 ### Through the keeper
 
@@ -196,7 +196,7 @@ The manage and print pages open only for the campaign creator, after the wallet 
 - **Turnstile in the page.** On a shared claim page whose keeper publishes a Turnstile site key, Cloudflare's script runs in the site's origin and could read that origin's storage, including the link cache of a creator who uses the same browser. It is loaded only there and only when needed. Creators who also claim shared QRs can keep their creator browser profile separate.
 - **Keeper text.** Keeper errors are shown in the app's own words for known codes and a generic message otherwise; the keeper's own text appears only for `chain_error` and `unavailable`, on one line, cleaned of control and bidirectional characters and cut to 160 characters, so a keeper cannot put arbitrary instructions in the app's voice.
 - **Gas price limit.** With `VITE_MAX_GAS_PRICE` (ugnot per 1000 gas), the app sends no wallet transaction while the chain's gas price is above it, so a misbehaving RPC node cannot have the wallet pay an inflated fee unnoticed. Deployable builds without it warn.
-- **Headers**: `X-Frame-Options: DENY` (the app asks for link-key signatures and must never be framed), `nosniff`, `no-referrer`, HSTS (with `includeSubDomains` only when the operator sets `COO_HSTS_INCLUDE_SUBDOMAINS=true`: it covers every subdomain of the domain, which only the domain's owner can decide), a restrictive `Permissions-Policy`.
+- **Headers**: `X-Frame-Options: DENY` (the app asks for link-key signatures and must never be framed), `Cross-Origin-Opener-Policy: same-origin` on every page, claim pages included (a page opened from another site gets no handle on the app, and the app none on the pages it opens), `nosniff`, `no-referrer`, HSTS (with `includeSubDomains` only when the operator sets `COO_HSTS_INCLUDE_SUBDOMAINS=true`: it covers every subdomain of the domain, which only the domain's owner can decide), a restrictive `Permissions-Policy`.
 - Production builds ship no source maps, and refuse `COO_CSP=off` (a deployable build always has a policy; `report-only` remains for debugging). The dev wallet is excluded unless `VITE_DEV_WALLET=true`, which the build refuses on any chain other than `dev`.
 - The build refuses to run without explicit chain, RPC and keeper settings, and the app refuses to create or top up if the realm address reported by the chain differs from the one derived from `VITE_REALM` (the GRC20 `Approve` spender).
 

@@ -6,6 +6,7 @@ import { fromBase64, toBase64 } from './bytes';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 
 import { campaignMasterMessage, canonicalMasterFromSignature, keyNonceOption, masterFromSignature } from './linkKeys';
+import { signOutCreator, startSession, storedSession, useSessionStorage } from './creatorSession';
 import { clearMasters, getMaster, hasMaster } from './masterKey';
 import { MnemonicSigner } from './mnemonicSigner';
 import type { WalletSigner } from './signer';
@@ -53,6 +54,20 @@ describe('getMaster', () => {
     expect(hasMaster('dev', REALM, ORIGIN, alice.address, { ...campaign(alice.address, 3), id: '6' })).toBe(false);
     clearMasters();
     expect(hasMaster('dev', REALM, ORIGIN, alice.address, campaign(alice.address, 3))).toBe(false);
+  });
+
+  it('forgets the master keys when the creator signs out', async () => {
+    clearMasters();
+    const data = new Map<string, string>();
+    useSessionStorage({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) });
+    const alice = await dev('alice');
+    startSession('dev', REALM, alice.address, 'signature');
+    await getMaster(alice, 'dev', REALM, ORIGIN, campaign(alice.address, 3));
+    expect(hasMaster('dev', REALM, ORIGIN, alice.address, campaign(alice.address, 3))).toBe(true);
+    signOutCreator();
+    expect(storedSession()).toBeNull();
+    expect(hasMaster('dev', REALM, ORIGIN, alice.address, campaign(alice.address, 3))).toBe(false);
+    useSessionStorage(null);
   });
 
   it('derives the same v3 master whichever valid form of the signature the wallet returns', async () => {

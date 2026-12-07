@@ -76,6 +76,18 @@ export function match(pattern: string, path: string): Record<string, string> | n
   return out;
 }
 
+const MAX_UINT64 = (1n << 64n) - 1n;
+
+/**
+ * A campaign id as the app's URLs carry it: the realm's uint64 in plain
+ * decimal, without sign, spaces or leading zeros. Anything else ("0x1",
+ * " 1", "+1", "01") is null, so link URLs, storage keys and realm calls only
+ * ever see one spelling of an id.
+ */
+export function campaignId(raw: string): string | null {
+  return /^[1-9]\d{0,19}$/.test(raw) && BigInt(raw) <= MAX_UINT64 ? raw : null;
+}
+
 function safeDecode(s: string): string | null {
   try {
     return decodeURIComponent(s);

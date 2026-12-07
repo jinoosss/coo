@@ -392,22 +392,40 @@ export function createDeposit(p: Pick<CreateParams, 'asset' | 'pot' | 'serviceFe
 export interface CreateCost {
   /** The gifts (asset units: ugnot for GNOT, token units for a GRC20). */
   gifts: bigint;
-  /** Every fee, in ugnot: the claim fee of each gift plus the service fee (campaign fee and link fee per gift). */
-  fees: bigint;
+  /** ugnot to the Coo treasury: the campaign fee and the link fee of every gift. Not refunded. */
+  serviceFee: bigint;
+  /** ugnot held for the claim fee of every gift: paid per relayed claim, the unused ones refunded on Close. */
+  claimFees: bigint;
   /** ugnot per gift: its claim fee plus its link fee. */
   feePerLink: bigint;
+  /** Estimated ugnot of registering the links (storagePerLink each), paid by the registration transactions. */
+  linkRegistration: bigint;
   /** What CreateCampaign takes: ugnot attached (GNOT gifts included) and token units pulled. */
   total: Deposit;
+  /** total plus linkRegistration: what the whole setup costs, an estimate. */
+  estimate: Deposit;
 }
 
-/** The cost of creating a campaign of maxClaims gifts and pot (CreateCampaign's deposit, split for display). */
-export function createCost(cfg: Pick<RealmConfig, 'campaignFee' | 'linkFee' | 'claimFee'>, p: Pick<CreateParams, 'asset' | 'pot' | 'maxClaims'>): CreateCost {
+/**
+ * The cost of creating a campaign of maxClaims gifts and pot (CreateCampaign's
+ * deposit, split for display) whose links (links of them, cardLen characters
+ * of card each) are registered afterwards.
+ */
+export function createCost(
+  cfg: Pick<RealmConfig, 'campaignFee' | 'linkFee' | 'claimFee' | 'cardLen'>,
+  p: Pick<CreateParams, 'asset' | 'pot' | 'maxClaims'> & { links: number },
+): CreateCost {
   const service = serviceFee(cfg, p.maxClaims);
+  const total = createDeposit({ asset: p.asset, pot: p.pot, serviceFee: service, maxClaims: p.maxClaims, claimFee: cfg.claimFee });
+  const linkRegistration = BigInt(Math.max(0, p.links)) * storagePerLink(cfg.cardLen);
   return {
     gifts: p.pot,
-    fees: service + claimFees(cfg.claimFee, p.maxClaims),
+    serviceFee: service,
+    claimFees: claimFees(cfg.claimFee, p.maxClaims),
     feePerLink: cfg.claimFee + cfg.linkFee,
-    total: createDeposit({ asset: p.asset, pot: p.pot, serviceFee: service, maxClaims: p.maxClaims, claimFee: cfg.claimFee }),
+    linkRegistration,
+    total,
+    estimate: { ugnot: total.ugnot + linkRegistration, token: total.token },
   };
 }
 

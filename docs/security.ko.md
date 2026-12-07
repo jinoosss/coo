@@ -61,7 +61,7 @@ It is not a transaction and costs nothing.
 
 - 연결된 지갑이 그 캠페인의 생성자여야 한다. 다른 계정의 키로 만든 링크는 등록은 되지만 복구할 수 없다.
 - 돌아온 서명이 그 계정과 정확히 그 메시지에 대해 검증돼야 한다. 다른 것에 서명하는 지갑은 다시 유도할 수 없는 링크를 유도하게 된다.
-- master 키는 페이지 세션 동안 메모리에만 있다. 지갑 연결이 끊기거나 계정이 바뀌면 버리고, 저장소에는 절대 쓰지 않는다.
+- master 키는 페이지 세션 동안 메모리에만 있다. 지갑 연결이 끊기거나, 계정이 바뀌거나, 생성자가 관리 종료(sign-out)를 누르면 버리고, 저장소에는 절대 쓰지 않는다.
 - 서명 요청은 예고 없이 오지 않는다. 캠페인을 만들 때는 모든 단계를 먼저 보여 주고(interfaces.ko.md의 "캠페인 만들기"), 서명 단계는 Adena가 열리기 전에 무료이고 트랜잭션이 아니며, 이 캠페인의 선물 링크를 여는 열쇠이고, 메시지에 적힌 사이트에서만 서명하라고 알린다. 그 단계가 화면에 없는데 Coo 링크 키 요청이 오면 거부한다.
 
 ### 사이트 origin 고정
@@ -121,10 +121,10 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 
 ### claim 페이지에서
 
-- 페이지는 `#k=`에서 비밀값을 읽어 `sessionStorage`로 옮기고, 주소창과 그 탭의 history 항목에서 지운다(`history.replaceState`). 같은 탭에서 새로고침해도 동작하고, 탭을 닫으면 잊는다.
+- 페이지는 `#k=`에서 비밀값을 읽어 `sessionStorage`로 옮기고, 주소창과 그 탭의 history 항목에서 지운다(`history.replaceState`). 같은 탭에서 새로고침해도 동작하고, 탭을 닫으면 잊는다. 링크를 더 받을 수 없게 되면(받음, 철회, shared QR의 claim이 모두 끝남, 캠페인 종료) 페이지가 `sessionStorage`에서도 지운다.
 - 페이지가 실행되기 전에 브라우저가 fragment를 포함한 전체 URL을 전역 방문 기록에 이미 저장했을 수 있다(다른 기기로 동기화했을 수도 있다). 페이지는 그 사본을 지울 수 없다.
 - `Referrer-Policy: no-referrer`로 claim URL이 외부 요청에 실리지 않게 한다(fragment는 어차피 전송되지 않는다).
-- **Adena 모바일 연동.** 수령인이 Adena 앱에서 주소를 가져올 때, callback URL에는 claim 페이지만 들어가고 링크 비밀값은 절대 들어가지 않는다. 요청 id, 목적, fragment는 `localStorage`에서 30분 동안 기다리고, 답을 받았을 때, 그 링크의 선물을 받았을 때, 또는 만료 뒤 앱이 다시 시작될 때 지운다. 돌아온 `?response=`는 그 id와 맞을 때만 받고, 거기 담긴 주소는 수령인이 확인한 뒤에만 쓴다.
+- **Adena 모바일 연동.** 수령인이 Adena 앱에서 주소를 가져올 때, callback URL에는 claim 페이지만 들어가고 링크 비밀값은 절대 들어가지 않는다. 요청 id, 목적, fragment는 `localStorage`에서 30분 동안 기다리고, 답을 받았을 때, 그 링크의 선물을 받았을 때, 다른 링크의 claim 화면이 Turnstile을 불러오기 전, 또는 만료 뒤 앱이 다시 시작될 때 지운다. 돌아온 `?response=`는 그 id와 맞을 때만 받고, 거기 담긴 주소는 수령인이 확인한 뒤에만 쓴다. 확인한 주소는 같은 30분 동안 claim 양식을 채우고 그 뒤에는 지우므로, 함께 쓰는 기기에서 나중에 방문해도 그 주소를 내놓지 않는다.
 
 ### 키퍼를 통한 claim
 
@@ -196,7 +196,7 @@ access realm(`r/<ns>/coo/access`)은 플랫폼 권한을 갖는다. admin이 최
 - **페이지 안의 Turnstile.** 키퍼가 Turnstile site key를 알려 주는 shared claim 화면에서는 Cloudflare 스크립트가 사이트 origin 안에서 돌고, 그 origin의 저장소(같은 브라우저를 쓰는 생성자의 링크 캐시 포함)를 읽을 수 있다. 이 스크립트는 그 화면에서만, 필요할 때만 불러온다. shared QR도 받는 생성자는 생성자용 브라우저 프로필을 따로 두면 된다.
 - **키퍼 문구.** 키퍼 오류는 알려진 코드면 앱의 문구로, 아니면 일반 문구로 보여 준다. 키퍼가 보낸 문구는 `chain_error`와 `unavailable`일 때만 한 줄로, 제어·양방향 문자를 지우고 160자까지만 보여 주므로, 키퍼가 앱의 목소리로 임의의 지시를 띄울 수 없다.
 - **gas 가격 한도.** `VITE_MAX_GAS_PRICE`(1000 gas당 ugnot)를 정하면, 체인 gas 가격이 그보다 높은 동안 앱은 지갑 트랜잭션을 보내지 않는다. 오동작하는 RPC 노드가 모르는 사이에 부풀린 수수료를 내게 할 수 없다. 이 값 없는 배포용 빌드는 경고한다.
-- **헤더**: `X-Frame-Options: DENY`(앱이 링크 키 서명을 요청하므로 절대 프레임에 넣으면 안 된다), `nosniff`, `no-referrer`, HSTS(운영자가 `COO_HSTS_INCLUDE_SUBDOMAINS=true`로 정했을 때만 `includeSubDomains`. 도메인의 모든 서브도메인에 걸리므로 도메인 주인만 정할 수 있다), 제한적인 `Permissions-Policy`.
+- **헤더**: `X-Frame-Options: DENY`(앱이 링크 키 서명을 요청하므로 절대 프레임에 넣으면 안 된다), claim 화면을 포함한 모든 페이지의 `Cross-Origin-Opener-Policy: same-origin`(다른 사이트에서 연 페이지는 앱을 다룰 수 없고, 앱도 자신이 연 페이지를 다룰 수 없다), `nosniff`, `no-referrer`, HSTS(운영자가 `COO_HSTS_INCLUDE_SUBDOMAINS=true`로 정했을 때만 `includeSubDomains`. 도메인의 모든 서브도메인에 걸리므로 도메인 주인만 정할 수 있다), 제한적인 `Permissions-Policy`.
 - 운영 빌드에는 source map이 없고, `COO_CSP=off`를 거부한다(배포용 빌드에는 항상 정책이 있다. 디버깅에는 `report-only`를 쓴다). dev 지갑은 `VITE_DEV_WALLET=true`가 아니면 빠지고, 빌드는 `dev`가 아닌 체인에서 이 값을 거부한다.
 - 빌드는 체인, RPC, 키퍼 설정을 명시하지 않으면 실행되지 않는다. 앱은 체인이 알려 주는 realm 주소가 `VITE_REALM`에서 유도한 주소(GRC20 `Approve`의 spender)와 다르면 생성이나 top-up을 거부한다.
 

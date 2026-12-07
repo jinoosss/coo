@@ -12,14 +12,15 @@ import { keeperMatches, keeperServes, keeperServesAsset, minClaimFee } from '../
 import { useI18n } from '../i18n/react';
 import { GNOT, parseUnits, type AssetInfo } from '../lib/amount';
 import { MAX_CARD_LEN, maxMessageBytes, messageBytes, MIN_CARD_LEN, validCardLen } from '../lib/card';
-import { claimFees, cooCalls, createCost, createGas, formatGnot, linksPerTx, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, parseTxNumber, realmSpender, serviceFee, titleBytes, type Campaign, type CampaignMode } from '../lib/coo';
+import { cooCalls, createCost, createGas, formatGnot, linksPerTx, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, realmSpender, serviceFee, titleBytes, type CampaignMode } from '../lib/coo';
+import { canStart, settleCreate, type CreateOutcome } from '../lib/createOutcome';
 import { startSession } from '../lib/creatorSession';
 import { describeError, isCardLenChanged, isClaimFeeChanged } from '../lib/errors';
 import { tierTotals, toStoredTiers, TIERS_OPTION, type TierRow } from '../lib/tiers';
 import { keyNonce, keyNonceOption, newKeyNonce } from '../lib/linkKeys';
 import { LinkStore } from '../lib/linkStore';
 import { linkOrigin } from '../lib/siteOrigin';
-import { navigate } from '../router';
+import { Link, navigate } from '../router';
 import { planFlow, setStep, walletApprovals, withLive, type FlowStep } from '../lib/flowSteps';
 import { DEFAULT_TX_GAS_CAP, txGasCap } from '../lib/simulate';
 import { sendSized, type TxPhase } from '../lib/txGas';
@@ -36,21 +37,11 @@ const MODES: FormMode[] = ['fixed', 'tiers', 'lucky', 'shared'];
 type FormMode = Exclude<CampaignMode, 'sealed'> | 'tiers' | 'lucky';
 
 /**
- * The campaign a CreateCampaign tx made, when the wallet does not return
- * its id: the creator's newest campaigns carrying this tx's key nonce. The
- * RPC node may trail the one the tx went to, so it retries for a few blocks.
+ * The id of the campaign a CreateCampaign tx made, when the wallet does not
+ * return it: the creator's newest campaign carrying this tx's key nonce.
  */
-async function findCreated(creator: string, nonce: string): Promise<Campaign | null> {
-  for (let i = 0; i < 6; i++) {
-    if (i > 0) await new Promise((r) => setTimeout(r, 1500));
-    try {
-      const found = (await coo.campaignsByCreator(creator, 20)).find((c) => keyNonce(c.options) === nonce);
-      if (found) return found;
-    } catch {
-      // a flaky read: try again
-    }
-  }
-  return null;
+async function createdByNonce(creator: string, nonce: string): Promise<string | null> {
+  return (await coo.campaignsByCreator(creator, 20)).find((c) => keyNonce(c.options) === nonce)?.id ?? null;
 }
 
 /** yyyy-mm-dd (local) n days from now, for the date input. */
@@ -93,6 +84,9 @@ export function CreatePage() {
   const [pin, setPin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  // Set once a CreateCampaign was sent (or may have been): this form never sends another.
+  const [outcome, setOutcome] = useState<CreateOutcome | null>(null);
+  const locked = !canStart(outcome);
   // The steps' live state (lib/flowSteps.ts) and the step running.
   const [live, setLive] = useState<Record<string, Partial<FlowStep>>>({});
   const running = useRef<string | null>(null);
@@ -125,9 +119,10 @@ export function CreatePage() {
   const cardLen = cfg?.cardLen ?? 0;
   // The claim fee of every gift, paid to the keeper that delivers it; Close refunds the unused ones.
   const claimFee = cfg?.claimFee ?? 0n;
-  // What creating costs: the gifts, every fee, the fee per link, and the total CreateCampaign takes.
-  const cost = cfg && pot !== null && n > 0 ? createCost(cfg, { asset, pot, maxClaims: n }) : null;
   const links = mode === 'shared' ? 1 : n;
+  // What creating costs: the gifts, the service fee, the claim fees, the fee per link, the total
+  // CreateCampaign takes, and the estimated cost of registering the links after it.
+  const cost = cfg && pot !== null && n > 0 ? createCost(cfg, { asset, pot, maxClaims: n, links }) : null;
   const site = linkOrigin(config.siteOrigin, location.origin);
   const steps = withLive(planFlow({ created: false, gifts: n, signed: false, links, linksPerTx: linksPerTx(cardLen, gasCap.data ?? DEFAULT_TX_GAS_CAP), shared: mode === 'shared' }), live);
   const approvals = walletApprovals(steps);
@@ -203,7 +198,7 @@ export function CreatePage() {
    * again to continue.
    */
   const submit = async () => {
-    if (!wallet.signer || !wallet.address || !ctx.data || amountU === null || pot === null || problems.length > 0) return;
+    if (locked || !wallet.signer || !wallet.address || !ctx.data || amountU === null || pot === null || problems.length > 0) return;
     setErr('');
     setBusy(true);
     const store = new LinkStore(config.chainId, config.realm);
@@ -230,11 +225,26 @@ export function CreatePage() {
       };
       const calls = cooCalls.createCampaign(config.realm, realmSpender(config.realm, ctx.data.cfg.address), params);
       // Simulated with the deposit attached (and the Approve first, for a token), so the gas fits what it stores.
-      const sent = await sendSized(wallet.signer, rpc, calls, createGas(params), phases('create'));
-      let id = parseTxNumber(sent.data);
-      if (!id) id = (await findCreated(me, nonce))?.id ?? null;
-      if (!id) throw new Error(t('create.err.noId'));
-      report('create', 'done', { txHash: sent.hash });
+      let sent: TxResult | null = null;
+      let error: unknown;
+      try {
+        sent = await sendSized(wallet.signer, rpc, calls, createGas(params), phases('create'));
+      } catch (e) {
+        error = e;
+      }
+      // A transaction with a hash, or one the wallet may have broadcast, locks this form:
+      // the campaign is found by its id or its key nonce, and never created a second time.
+      const settled = await settleCreate({ sent, error, find: () => createdByNonce(me, nonce) });
+      if (settled.kind === 'open') throw error;
+      setOutcome(settled);
+      if (settled.kind === 'unknown') {
+        report('create', 'failed', { error: t('create.lost'), ...(settled.hash ? { txHash: settled.hash } : {}) });
+        // A transaction the wallet signed for this account: "Your campaigns" opens without a sign-in.
+        if (settled.hash) startSession(config.chainId, config.realm, me, 'create');
+        return;
+      }
+      const id = settled.id;
+      report('create', 'done', settled.hash ? { txHash: settled.hash } : {});
       store.saveMessage(id, message);
       // Gifts by amount: the manage page makes the links from this plan.
       if (mode === 'tiers') store.saveTiers(id, toStoredTiers(tiers, info!.decimals));
@@ -281,7 +291,7 @@ export function CreatePage() {
           void submit();
         }}
       >
-        <fieldset className="fieldset-plain" disabled={busy}>
+        <fieldset className="fieldset-plain" disabled={busy || locked}>
         <label>
           {t('create.f.title')} <small className="muted">{t('create.f.titleHint', { max: MAX_TITLE_LEN })}</small>
           <input className="input" maxLength={MAX_TITLE_LEN} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('create.f.titlePlaceholder')} />
@@ -408,7 +418,7 @@ export function CreatePage() {
           <dl className="cost-list">
             <div className="cost-total">
               <dt>{t('create.cost.total')}</dt>
-              <dd>{cost && info ? totalOf(cost.total) : '—'}</dd>
+              <dd>{cost && info ? (cost.linkRegistration > 0n ? <>≈ {totalOf(cost.estimate)}</> : totalOf(cost.total)) : '—'}</dd>
             </div>
             {cost && info && (
               <>
@@ -422,12 +432,30 @@ export function CreatePage() {
                         : tx('create.cost.giftsEach', { n, amount: <Amount value={amountU!} info={info} />, total: <Amount value={cost.gifts} info={info} /> })}
                   </dd>
                 </div>
-                <div>
-                  <dt>{t('create.cost.fees')}</dt>
-                  <dd>
-                    <Gnot ugnot={cost.fees} />
-                  </dd>
-                </div>
+                {cost.serviceFee > 0n && (
+                  <div>
+                    <dt>{t('create.cost.serviceFee')}</dt>
+                    <dd>
+                      <Gnot ugnot={cost.serviceFee} />
+                    </dd>
+                  </div>
+                )}
+                {cost.claimFees > 0n && (
+                  <div>
+                    <dt>{t('create.cost.claimFees')}</dt>
+                    <dd>
+                      <Gnot ugnot={cost.claimFees} />
+                    </dd>
+                  </div>
+                )}
+                {cost.linkRegistration > 0n && (
+                  <div>
+                    <dt>{t('create.cost.links')}</dt>
+                    <dd>
+                      ≈ <Gnot ugnot={cost.linkRegistration} />
+                    </dd>
+                  </div>
+                )}
                 <div>
                   <dt>{mode === 'shared' ? t('create.cost.feePerClaim') : t('create.cost.feePerLink')}</dt>
                   <dd>
@@ -437,14 +465,23 @@ export function CreatePage() {
               </>
             )}
           </dl>
-          {cost && claimFees(claimFee, n) > 0n && <small className="muted">{t('create.cost.note')}</small>}
+          {cost && cost.claimFees > 0n && <small className="muted">{t('create.cost.note')}</small>}
         </div>
         {n > 0 && <FlowSteps steps={steps} site={site.origin} cost={stepCost} />}
         {problems.length > 0 && <p className="muted small">{problems[0]}</p>}
         {err && <Notice kind="error">{err}</Notice>}
-        <button className="btn btn-primary btn-lg" disabled={busy || problems.length > 0 || ctx.data?.allowed === false}>
-          {busy ? t('create.waiting') : t('flow.start', { n: approvals })}
-        </button>
+        {outcome?.kind === 'unknown' ? (
+          <Notice kind="warn">
+            <p>{t('create.lost')}</p>
+            <Link href="/#mine" className="btn btn-primary">
+              {t('create.lostOpen')}
+            </Link>
+          </Notice>
+        ) : (
+          <button className="btn btn-primary btn-lg" disabled={busy || locked || problems.length > 0 || ctx.data?.allowed === false}>
+            {busy ? t('create.waiting') : t('flow.start', { n: approvals })}
+          </button>
+        )}
       </form>
     </section>
   );

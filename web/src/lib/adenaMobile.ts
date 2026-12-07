@@ -114,9 +114,48 @@ export function pendingRequest(now = Date.now()): PendingRequest | null {
  * Drops the kept request once it has expired or is unreadable: it holds a
  * link secret, which must not outlive the request. Run at app start, so a
  * request whose answer never came does not wait for the next claim page.
+ * The address the app shared expires with it.
  */
 export function dropExpiredRequest(now = Date.now()): void {
   pendingRequest(now);
+  mobileAddress(now);
+}
+
+/**
+ * Drops the kept request when it was sent from another link than this one:
+ * a page about to load a third-party script (Turnstile) holds no other
+ * link's secret.
+ */
+export function dropRequestUnlessFor(campaignId: string, link: string): void {
+  const p = pendingRequest();
+  if (p && (p.campaignId !== campaignId || p.link !== link)) localStore.removeItem(PENDING_KEY);
+}
+
+/**
+ * Where the address the app shared last is kept (after the user accepted
+ * it), with the time it was saved: it fills claim forms for as long as a
+ * request is valid (REQUEST_TTL_MS), the time the app round trip takes, and
+ * not on a later visit, where it may belong to someone else.
+ */
+export const ADDRESS_KEY = 'coo:adena-mobile:address';
+
+export function saveMobileAddress(address: string, now = Date.now()): void {
+  // Storage blocked: the address only fills this page.
+  localStore.setItem(ADDRESS_KEY, JSON.stringify({ address, savedAt: now }));
+}
+
+/** The address the app shared, while it is fresh; an older, unreadable or plain (undated) one is dropped. */
+export function mobileAddress(now = Date.now()): string {
+  const raw = localStore.getItem(ADDRESS_KEY);
+  if (!raw) return '';
+  try {
+    const v = JSON.parse(raw) as { address?: unknown; savedAt?: unknown } | null;
+    if (v && typeof v.address === 'string' && isValidAddress(v.address) && typeof v.savedAt === 'number' && v.savedAt <= now && now - v.savedAt < REQUEST_TTL_MS) return v.address;
+  } catch {
+    // unreadable: dropped below
+  }
+  localStore.removeItem(ADDRESS_KEY);
+  return '';
 }
 
 /** Forgets the kept request if it was sent from this link (its gift was just claimed). */

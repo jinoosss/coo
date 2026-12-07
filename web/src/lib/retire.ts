@@ -11,6 +11,7 @@
  * resumable: when a transaction fails or the cap stops it short, the next
  * plan starts from what is left.
  */
+import { t } from '../i18n/core';
 import { type Campaign, CLOSE_GAS, cooCalls, PURGE_GAS } from './coo';
 import { ChainError } from './errors';
 import { type Simulator, withMargin } from './simulate';
@@ -95,4 +96,52 @@ export async function planRetire(
     break;
   }
   return { calls: [...head, purge], gasWanted: fixed + page, purges: 1, done: false, simulated: false };
+}
+
+type RetireCampaign = Pick<Campaign, 'id' | 'closed' | 'purged' | 'linkCount'>;
+
+/** What ending a campaign needs from the page: reads, planning, the wallet and the node's height. */
+export interface RetireSteps {
+  /** The campaign as the app's node has it now (null: gone). */
+  read(): Promise<RetireCampaign | null>;
+  plan(c: RetireCampaign): Promise<RetirePlan>;
+  send(p: RetirePlan): Promise<{ height: string }>;
+  /** Whether the app's node has the block at height (waitForHeight). */
+  synced(height: string): Promise<boolean>;
+}
+
+/**
+ * What this page knows about a campaign beyond its node: whether a Close it
+ * sent has landed. The node may not show it yet, and a second Close would
+ * revert the whole transaction, Purge pages included.
+ */
+export interface RetireMemory {
+  closed: boolean;
+}
+
+/** The node has not caught up with a transaction just sent: the next round would plan against old state. */
+export class RetireBehind extends Error {
+  constructor() {
+    super(t('camp.retireBehind'));
+    this.name = 'RetireBehind';
+  }
+}
+
+/**
+ * Ends a campaign in rounds: each reads the campaign, plans the next
+ * transaction and sends it, until the storage is gone or rounds run out.
+ * After each transaction the app's node must have its block before the next
+ * round reads anything: when it does not catch up in time, the run stops
+ * with RetireBehind (press again to continue). A Close that landed is kept
+ * in memory and never planned again.
+ */
+export async function runRetire(steps: RetireSteps, memory: RetireMemory, rounds = MAX_RETIRE_TXS): Promise<void> {
+  for (let i = 0; i < rounds; i++) {
+    const now = await steps.read();
+    if (!now || now.purged) return;
+    const plan = await steps.plan(memory.closed && !now.closed ? { ...now, closed: true } : now);
+    const tx = await steps.send(plan);
+    if (plan.calls.some((c) => c.func === 'Close')) memory.closed = true;
+    if (!(await steps.synced(tx.height))) throw new RetireBehind();
+  }
 }

@@ -18,6 +18,7 @@
  * signature over one is a master key that derives gift links.
  */
 import { toHex } from './bytes';
+import { clearMasters } from './masterKey';
 import { localStore } from './storage';
 
 /** How long a session lasts. */
@@ -124,6 +125,16 @@ export function startSession(chainId: string, realm: string, address: string, vi
   cached = s;
   emit();
   return s;
+}
+
+/**
+ * The creator signs out: the session ends and the link master keys this
+ * page holds in memory are forgotten, so links can be derived again only
+ * after a new signature.
+ */
+export function signOutCreator(): void {
+  clearCreatorSession();
+  clearMasters();
 }
 
 /** Ends the session (sign out, wallet disconnected or switched). */

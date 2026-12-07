@@ -12,7 +12,7 @@ import { keeperMatches, keeperServes, keeperServesAsset, minClaimFee } from '../
 import { useI18n } from '../i18n/react';
 import { GNOT, parseUnits, type AssetInfo } from '../lib/amount';
 import { MAX_CARD_LEN, maxMessageBytes, messageBytes, MIN_CARD_LEN, validCardLen } from '../lib/card';
-import { claimFees, cooCalls, createCost, createGas, formatGnot, linksPerTx, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, realmSpender, serviceFee, titleBytes, type CampaignMode } from '../lib/coo';
+import { cooCalls, createCost, createGas, formatGnot, linksPerTx, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, realmSpender, serviceFee, titleBytes, type CampaignMode } from '../lib/coo';
 import { canStart, settleCreate, type CreateOutcome } from '../lib/createOutcome';
 import { startSession } from '../lib/creatorSession';
 import { describeError, isCardLenChanged, isClaimFeeChanged } from '../lib/errors';
@@ -119,9 +119,10 @@ export function CreatePage() {
   const cardLen = cfg?.cardLen ?? 0;
   // The claim fee of every gift, paid to the keeper that delivers it; Close refunds the unused ones.
   const claimFee = cfg?.claimFee ?? 0n;
-  // What creating costs: the gifts, every fee, the fee per link, and the total CreateCampaign takes.
-  const cost = cfg && pot !== null && n > 0 ? createCost(cfg, { asset, pot, maxClaims: n }) : null;
   const links = mode === 'shared' ? 1 : n;
+  // What creating costs: the gifts, the service fee, the claim fees, the fee per link, the total
+  // CreateCampaign takes, and the estimated cost of registering the links after it.
+  const cost = cfg && pot !== null && n > 0 ? createCost(cfg, { asset, pot, maxClaims: n, links }) : null;
   const site = linkOrigin(config.siteOrigin, location.origin);
   const steps = withLive(planFlow({ created: false, gifts: n, signed: false, links, linksPerTx: linksPerTx(cardLen, gasCap.data ?? DEFAULT_TX_GAS_CAP), shared: mode === 'shared' }), live);
   const approvals = walletApprovals(steps);
@@ -417,7 +418,7 @@ export function CreatePage() {
           <dl className="cost-list">
             <div className="cost-total">
               <dt>{t('create.cost.total')}</dt>
-              <dd>{cost && info ? totalOf(cost.total) : '—'}</dd>
+              <dd>{cost && info ? (cost.linkRegistration > 0n ? <>≈ {totalOf(cost.estimate)}</> : totalOf(cost.total)) : '—'}</dd>
             </div>
             {cost && info && (
               <>
@@ -431,12 +432,30 @@ export function CreatePage() {
                         : tx('create.cost.giftsEach', { n, amount: <Amount value={amountU!} info={info} />, total: <Amount value={cost.gifts} info={info} /> })}
                   </dd>
                 </div>
-                <div>
-                  <dt>{t('create.cost.fees')}</dt>
-                  <dd>
-                    <Gnot ugnot={cost.fees} />
-                  </dd>
-                </div>
+                {cost.serviceFee > 0n && (
+                  <div>
+                    <dt>{t('create.cost.serviceFee')}</dt>
+                    <dd>
+                      <Gnot ugnot={cost.serviceFee} />
+                    </dd>
+                  </div>
+                )}
+                {cost.claimFees > 0n && (
+                  <div>
+                    <dt>{t('create.cost.claimFees')}</dt>
+                    <dd>
+                      <Gnot ugnot={cost.claimFees} />
+                    </dd>
+                  </div>
+                )}
+                {cost.linkRegistration > 0n && (
+                  <div>
+                    <dt>{t('create.cost.links')}</dt>
+                    <dd>
+                      ≈ <Gnot ugnot={cost.linkRegistration} />
+                    </dd>
+                  </div>
+                )}
                 <div>
                   <dt>{mode === 'shared' ? t('create.cost.feePerClaim') : t('create.cost.feePerLink')}</dt>
                   <dd>
@@ -446,7 +465,7 @@ export function CreatePage() {
               </>
             )}
           </dl>
-          {cost && claimFees(claimFee, n) > 0n && <small className="muted">{t('create.cost.note')}</small>}
+          {cost && cost.claimFees > 0n && <small className="muted">{t('create.cost.note')}</small>}
         </div>
         {n > 0 && <FlowSteps steps={steps} site={site.origin} cost={stepCost} />}
         {problems.length > 0 && <p className="muted small">{problems[0]}</p>}

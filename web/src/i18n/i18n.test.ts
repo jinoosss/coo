@@ -25,10 +25,12 @@ describe('i18n', () => {
   });
 
   it('labels the cost summary of the create form plainly, without storage wording', () => {
-    expect([en['create.cost.total'], en['create.cost.fees'], en['create.cost.feePerLink']]).toEqual(['Total cost', 'Total fees', 'Fee per link']);
-    expect([ko['create.cost.total'], ko['create.cost.fees'], ko['create.cost.feePerLink']]).toEqual(['총 비용', '총 수수료', '링크당 수수료']);
-    expect(en['create.cost.note']).toBe('Unused fees come back when you close the campaign.');
-    expect(ko['create.cost.note']).toBe('쓰이지 않은 수수료는 캠페인을 종료하면 돌려받습니다.');
+    const labels = (d: Record<keyof typeof en, string>) => (['create.cost.total', 'create.cost.serviceFee', 'create.cost.claimFees', 'create.cost.links', 'create.cost.feePerLink'] as const).map((k) => d[k]);
+    expect(labels(en)).toEqual(['Total cost', 'Service fee', 'Claim fees', 'Link registration', 'Fee per link']);
+    expect(labels(ko)).toEqual(['총 비용', '서비스 수수료', '받기 수수료', '링크 등록 비용', '링크당 수수료']);
+    // Only claim fees come back: the sentence names them, not the service fee.
+    expect(en['create.cost.note']).toBe('Unused claim fees come back when you close the campaign.');
+    expect(ko['create.cost.note']).toBe('쓰이지 않은 받기 수수료는 캠페인을 종료하면 돌려받습니다.');
     const createTexts = (d: Record<string, string>) =>
       Object.entries(d)
         .filter(([k]) => k.startsWith('create.cost.') || k.startsWith('flow.why.') || k === 'flow.intro' || k === 'flow.cost')

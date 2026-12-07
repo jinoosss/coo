@@ -94,29 +94,42 @@ describe('amounts', () => {
     expect(storagePerLink(400)).toBe(83_000n);
   });
 
-  it('splits the cost of creating into gifts, total fees and fee per link', () => {
-    // 10 × 1 GNOT with the default 0.05 GNOT claim fee and no service fee.
-    const plain = { campaignFee: 0n, linkFee: 0n, claimFee: 50_000n };
-    expect(createCost(plain, { asset: 'ugnot', pot: 10_000_000n, maxClaims: 10 })).toEqual({
+  it('splits the cost of creating into gifts, service fee, claim fees, link registration and fee per link', () => {
+    // 10 × 1 GNOT with the default 0.05 GNOT claim fee, no service fee and no cards.
+    const plain = { campaignFee: 0n, linkFee: 0n, claimFee: 50_000n, cardLen: 0 };
+    expect(createCost(plain, { asset: 'ugnot', pot: 10_000_000n, maxClaims: 10, links: 10 })).toEqual({
       gifts: 10_000_000n,
-      fees: 500_000n,
+      serviceFee: 0n,
+      claimFees: 500_000n,
       feePerLink: 50_000n,
+      linkRegistration: 10n * 43_000n,
       total: { ugnot: 10_500_000n, token: 0n },
+      estimate: { ugnot: 10_930_000n, token: 0n },
     });
-    // Service fees count as fees: campaign fee once, link fee per gift.
-    const fees = { campaignFee: 1_000_000n, linkFee: 10_000n, claimFee: 50_000n };
-    const c = createCost(fees, { asset: 'ugnot', pot: 3_000_000n, maxClaims: 3 });
-    expect(c).toMatchObject({ fees: 1_000_000n + 3n * 10_000n + 3n * 50_000n, feePerLink: 60_000n });
-    expect(c.total.ugnot).toBe(c.gifts + c.fees);
+    // The service fee (campaign fee once, link fee per gift) apart from the refundable claim fees.
+    const fees = { campaignFee: 1_000_000n, linkFee: 10_000n, claimFee: 50_000n, cardLen: 400 };
+    const c = createCost(fees, { asset: 'ugnot', pot: 3_000_000n, maxClaims: 3, links: 3 });
+    expect(c).toMatchObject({ serviceFee: 1_000_000n + 3n * 10_000n, claimFees: 3n * 50_000n, feePerLink: 60_000n });
+    expect(c.total.ugnot).toBe(c.gifts + c.serviceFee + c.claimFees);
     // The total is exactly what CreateCampaign attaches.
     expect(c.total).toEqual(createDeposit({ asset: 'ugnot', pot: 3_000_000n, serviceFee: serviceFee(fees, 3), maxClaims: 3, claimFee: 50_000n }));
-    // A token's gifts stay apart from the GNOT fees.
-    const t = createCost(fees, { asset: FOO, pot: 1_000n, maxClaims: 3 });
-    expect(t.total).toEqual({ ugnot: t.fees, token: 1_000n });
+    // Registering a link stores its card and key: (400 + 430) × 100 ugnot each, an estimate added to the total.
+    expect(c.linkRegistration).toBe(3n * 83_000n);
+    expect(c.estimate).toEqual({ ugnot: c.total.ugnot + 249_000n, token: 0n });
+    // A shared QR registers one link, whatever its number of claims.
+    const qr = createCost(fees, { asset: 'ugnot', pot: 100_000_000n, maxClaims: 100, links: 1 });
+    expect(qr.linkRegistration).toBe(83_000n);
+    expect(qr.claimFees).toBe(5_000_000n);
+    // A token's gifts stay apart from the GNOT fees and the registration estimate.
+    const t = createCost(fees, { asset: FOO, pot: 1_000n, maxClaims: 3, links: 3 });
+    expect(t.total).toEqual({ ugnot: t.serviceFee + t.claimFees, token: 1_000n });
+    expect(t.estimate).toEqual({ ugnot: t.serviceFee + t.claimFees + t.linkRegistration, token: 1_000n });
     expect(t.gifts).toBe(1_000n);
     // Exact for large numbers.
-    const big = createCost({ campaignFee: 0n, linkFee: 1n, claimFee: 1_000_000n }, { asset: 'ugnot', pot: 10n ** 20n + 1n, maxClaims: 10_000 });
+    const big = createCost({ campaignFee: 0n, linkFee: 1n, claimFee: 1_000_000n, cardLen: 4096 }, { asset: 'ugnot', pot: 10n ** 20n + 1n, maxClaims: 10_000, links: 10_000 });
     expect(big.total.ugnot).toBe(10n ** 20n + 1n + 10_000n * 1_000_001n);
+    expect(big.linkRegistration).toBe(10_000n * 452_600n);
+    expect(big.estimate.ugnot).toBe(big.total.ugnot + 4_526_000_000n);
   });
 
   it('deposits the claim fee of every gift in ugnot', () => {

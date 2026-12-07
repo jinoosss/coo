@@ -40,6 +40,8 @@
 #   --open-creation      anyone may create (the realm's default) (env OPEN_CREATION=true)
 #   --fees C,L           campaign and per-gift fee, ugnot (env CAMPAIGN_FEE / LINK_FEE)
 #   --card-len N         message card size, chars         (env CARD_LEN)
+#   --claim-fee N        ugnot paid per claim to keepers  (env CLAIM_FEE)
+#   --shared-per-hour N  claims per hour of a shared QR   (env SHARED_CLAIMS_PER_HOUR)
 #   --max-deposit COINS  storage deposit cap per addpkg   (env MAX_DEPOSIT)
 #   --configure-only     deploy nothing: apply the settings above to the
 #                        realm already deployed under the namespace (signed
@@ -59,13 +61,15 @@ usage() {
 }
 
 # shellcheck disable=SC2034 # read by parse_common
-VALUE_FLAGS="--creators --fees --card-len --max-deposit"
+VALUE_FLAGS="--creators --fees --card-len --claim-fee --shared-per-hour --max-deposit"
 parse_common "$@"
 CREATORS="${CREATORS:-}"
 OPEN_CREATION="${OPEN_CREATION:-}"
 CAMPAIGN_FEE="${CAMPAIGN_FEE:-}"
 LINK_FEE="${LINK_FEE:-}"
 CARD_LEN="${CARD_LEN:-}"
+CLAIM_FEE="${CLAIM_FEE:-}"
+SHARED_CLAIMS_PER_HOUR="${SHARED_CLAIMS_PER_HOUR:-}"
 MAX_DEPOSIT="${MAX_DEPOSIT:-}"
 ADDPKG_GAS="${ADDPKG_GAS:-400000000}"
 CONFIGURE_ONLY=0
@@ -80,6 +84,8 @@ while [[ $# -gt 0 ]]; do
       [[ "${2:-}" =~ ^[0-9]+,[0-9]+$ ]] || die "--fees takes CAMPAIGN,LINK in ugnot, e.g. --fees 1000000,10000 (0 for none)"
       CAMPAIGN_FEE="${2%%,*}"; LINK_FEE="${2#*,}"; shift 2 ;;
     --card-len) CARD_LEN="${2:?}"; shift 2 ;;
+    --claim-fee) CLAIM_FEE="${2:?}"; shift 2 ;;
+    --shared-per-hour) SHARED_CLAIMS_PER_HOUR="${2:?}"; shift 2 ;;
     --max-deposit) MAX_DEPOSIT="${2:?}"; shift 2 ;;
     --configure-only) CONFIGURE_ONLY=1; shift ;;
     --no-balance-check) BALANCE_CHECK=0; shift ;;
@@ -89,10 +95,13 @@ done
 [[ -z "$OPEN_CREATION" || "$OPEN_CREATION" == true || "$OPEN_CREATION" == false ]] ||
   die "OPEN_CREATION must be true, false or empty (keep the realm's value)"
 [[ "$ADDPKG_GAS" =~ ^[1-9][0-9]*$ ]] || die "ADDPKG_GAS must be a positive integer"
-for v in "$CAMPAIGN_FEE" "$LINK_FEE" "$CARD_LEN"; do
-  [[ -z "$v" || "$v" =~ ^[0-9]+$ ]] || die "fees and card length are non-negative integers"
+for v in "$CAMPAIGN_FEE" "$LINK_FEE" "$CARD_LEN" "$CLAIM_FEE" "$SHARED_CLAIMS_PER_HOUR"; do
+  [[ -z "$v" || "$v" =~ ^[0-9]+$ ]] || die "fees, card length and the shared limit are non-negative integers"
 done
 [[ -z "$CARD_LEN" || "$CARD_LEN" -le 4096 ]] || die "CARD_LEN must be 0..4096"
+[[ -z "$CLAIM_FEE" || "$CLAIM_FEE" -le 1000000 ]] || die "CLAIM_FEE must be 0..1000000 ugnot"
+[[ -z "$SHARED_CLAIMS_PER_HOUR" || ( "$SHARED_CLAIMS_PER_HOUR" -ge 1 && "$SHARED_CLAIMS_PER_HOUR" -le 10000 ) ]] ||
+  die "SHARED_CLAIMS_PER_HOUR must be 1..10000"
 
 # CREATORS: comma-separated g1 addresses (spaces around commas are fine).
 CREATOR_LIST=()
@@ -165,12 +174,15 @@ config_field() {
 CALLS=()
 plan_calls() {
   read_config
-  local open cf lf len c can
+  local open cf lf len fee per c can
   open="$(config_field openCreation)"
   cf="$(config_field campaignFee)"
   lf="$(config_field linkFee)"
   len="$(config_field cardLen)"
-  [[ "$open" =~ ^(true|false)$ && "$cf" =~ ^[0-9]+$ && "$lf" =~ ^[0-9]+$ && "$len" =~ ^[0-9]+$ ]] ||
+  fee="$(config_field claimFee)"
+  per="$(config_field sharedClaimsPerHour)"
+  [[ "$open" =~ ^(true|false)$ && "$cf" =~ ^[0-9]+$ && "$lf" =~ ^[0-9]+$ && "$len" =~ ^[0-9]+$ &&
+    "$fee" =~ ^[0-9]+$ && "$per" =~ ^[0-9]+$ ]] ||
     die "unexpected ConfigJSON() of $COO_PATH: $CONFIG"
   CALLS=()
   [[ "$OPEN_CREATION" == false && "$open" == true ]] && CALLS+=("SetOpenCreation false")
@@ -185,6 +197,8 @@ plan_calls() {
   done
   [[ "${CAMPAIGN_FEE:-$cf}" != "$cf" || "${LINK_FEE:-$lf}" != "$lf" ]] && CALLS+=("SetFees ${CAMPAIGN_FEE:-$cf} ${LINK_FEE:-$lf}")
   [[ -n "$CARD_LEN" && "$CARD_LEN" != "$len" ]] && CALLS+=("SetCardLength $CARD_LEN")
+  [[ -n "$CLAIM_FEE" && "$CLAIM_FEE" != "$fee" ]] && CALLS+=("SetClaimFee $CLAIM_FEE")
+  [[ -n "$SHARED_CLAIMS_PER_HOUR" && "$SHARED_CLAIMS_PER_HOUR" != "$per" ]] && CALLS+=("SetSharedClaimsPerHour $SHARED_CLAIMS_PER_HOUR")
   [[ "$OPEN_CREATION" == true && "$open" == false ]] && CALLS+=("SetOpenCreation true")
   return 0
 }
@@ -197,6 +211,9 @@ verify_settings() {
   [[ -z "$CAMPAIGN_FEE" || "$(config_field campaignFee)" == "$CAMPAIGN_FEE" ]] || bad+=("campaignFee is $(config_field campaignFee)")
   [[ -z "$LINK_FEE" || "$(config_field linkFee)" == "$LINK_FEE" ]] || bad+=("linkFee is $(config_field linkFee)")
   [[ -z "$CARD_LEN" || "$(config_field cardLen)" == "$CARD_LEN" ]] || bad+=("cardLen is $(config_field cardLen)")
+  [[ -z "$CLAIM_FEE" || "$(config_field claimFee)" == "$CLAIM_FEE" ]] || bad+=("claimFee is $(config_field claimFee)")
+  [[ -z "$SHARED_CLAIMS_PER_HOUR" || "$(config_field sharedClaimsPerHour)" == "$SHARED_CLAIMS_PER_HOUR" ]] ||
+    bad+=("sharedClaimsPerHour is $(config_field sharedClaimsPerHour)")
   for c in "${CREATOR_LIST[@]+"${CREATOR_LIST[@]}"}"; do
     can="$(qeval_bool "$COO_PATH" "CanCreate(\"$c\")")" || die "could not read CanCreate($c)"
     [[ "$can" == true ]] || bad+=("$c cannot create")

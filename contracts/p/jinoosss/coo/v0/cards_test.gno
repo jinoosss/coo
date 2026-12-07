@@ -7,9 +7,14 @@ import (
 	"gno.land/p/jinoosss/coo/campaign/v0"
 )
 
-// numberedCard is a 4-char card naming sequence.
+// numberedCard is a testCard-sized card naming sequence.
 func numberedCard(sequence int64) string {
-	return "c" + (&linkBucket{}).encodeNumber(sequence, sequenceLength)[3:]
+	return sizedCard("c" + (&linkBucket{}).encodeNumber(sequence, sequenceLength)[3:])
+}
+
+// sizedCard pads text with "c" to the length of testCard.
+func sizedCard(text string) string {
+	return text + strings.Repeat("c", len(testCard)-len(text))
 }
 
 func TestCardStore_PackedPerGroup(t *testing.T) {
@@ -35,8 +40,8 @@ func TestCardStore_PackedPerGroup(t *testing.T) {
 	expectString(t, "1111101111111111", cards.group(c, 0).present)
 
 	// Put fills a hole in order.
-	cards.Put(c, 5, "n005")
-	expectString(t, "n005", cards.Get(c, 5))
+	cards.Put(c, 5, sizedCard("n005"))
+	expectString(t, sizedCard("n005"), cards.Get(c, 5))
 	expectString(t, numberedCard(6), cards.Get(c, 6))
 
 	// Dropping the last card of a group removes its node.
@@ -55,17 +60,17 @@ func TestCardStore_Bounds(t *testing.T) {
 	cards := newCardStore()
 	c := savedCampaign(t, campaign.ModeFixed, 40, 40, 1)
 
-	cards.Put(c, campaign.MaxSequence, "last")
-	expectString(t, "last", cards.Get(c, campaign.MaxSequence))
+	cards.Put(c, campaign.MaxSequence, sizedCard("last"))
+	expectString(t, sizedCard("last"), cards.Get(c, campaign.MaxSequence))
 	expectString(t, "", cards.Get(c, campaign.MaxSequence+1))
 	expectString(t, "", cards.Get(c, -1))
 	expectString(t, "", cards.Get(nil, 0))
 	expectString(t, "", cards.Get(c, 0))
 
-	expectPanic(t, "card slot taken", func() { cards.Put(c, campaign.MaxSequence, "xxxx") })
+	expectPanic(t, "card slot taken", func() { cards.Put(c, campaign.MaxSequence, sizedCard("xxxx")) })
 	expectPanic(t, "card length mismatch", func() { cards.Put(c, 0, "xx") })
-	expectPanic(t, "sequence out of range", func() { cards.Put(c, -1, "xxxx") })
-	expectPanic(t, "sequence out of range", func() { cards.Put(c, campaign.MaxSequence+1, "xxxx") })
+	expectPanic(t, "sequence out of range", func() { cards.Put(c, -1, sizedCard("xxxx")) })
+	expectPanic(t, "sequence out of range", func() { cards.Put(c, campaign.MaxSequence+1, sizedCard("xxxx")) })
 
 	withoutCards := savedCampaign(t, campaign.ModeFixed, 40, 40, 2)
 	withoutCards.CardLength = 0

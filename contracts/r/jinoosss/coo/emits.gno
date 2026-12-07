@@ -59,7 +59,7 @@ func emitLinkRevoked(target *campaign.Campaign, publicKey string) {
 
 // emitClaimed reports a paid claim.
 // shortfall > 0 when a sealed amount exceeded what was left in the pot.
-// claimFee is what the submitting keeper was paid (0 for a submitter without the keeper role).
+// claimFee is what the submitting keeper was paid (0 for a self-claim or a submitter without the keeper role).
 // card is the link's message card.
 func emitClaimed(target *campaign.Campaign, link *campaign.Link, amount, shortfall, claimFee int64, card string) {
 	chain.Emit(EventClaimed,

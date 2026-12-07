@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"gno.land/p/jinoosss/coo/campaign/v0"
 	"gno.land/p/nt/uassert/v0"
 )
 
@@ -110,6 +111,9 @@ func TestClaim_FeeGoesToKeepers(cur realm, t *testing.T) {
 	uassert.Equal(t, keeperBefore+10, ugnotBalance(keeper))
 
 	// A recipient claiming with its own wallet pays its gas and gets no fee: it stays with the campaign.
+	// Holding the keeper role does not change that: the fee pays for relaying someone else's claim.
+	grantKeeper(cur, bob)
+
 	bobBefore = ugnotBalance(bob)
 	testing.SetRealm(user(bob))
 	Claim(cross(cur), created, link2, bob, bob, sig2BobSelf, 0, "")
@@ -137,11 +141,11 @@ func TestClaim_SharedHourlyLimit(cur realm, t *testing.T) {
 	resetAccess(cur)
 	resetRealm()
 	testing.SetRealm(user(platform))
-	SetCardLength(cross(cur), 4)
+	SetCardLength(cross(cur), campaign.MinCardLength)
 	SetSharedClaimsPerHour(cross(cur), 1)
 
 	created := createShared(cur, 100, 3)
-	AddLinks(cross(cur), created, withCard(link1, "card"))
+	AddLinks(cross(cur), created, withCard(link1, testCard("card")))
 
 	testing.SetRealm(user(keeper))
 	Claim(cross(cur), created, link1, bob, keeper, sig1BobKeeper, 0, "")

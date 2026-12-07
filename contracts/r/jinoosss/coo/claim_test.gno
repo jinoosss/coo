@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"gno.land/p/jinoosss/coo/campaign/v0"
 	"gno.land/p/nt/uassert/v0"
 	"gno.land/r/demo/defi/foo20"
 )
@@ -12,10 +13,10 @@ import (
 func TestClaim_Fixed(cur realm, t *testing.T) {
 	resetRealm()
 	testing.SetRealm(user(platform))
-	SetCardLength(cross(cur), 4)
+	SetCardLength(cross(cur), campaign.MinCardLength)
 
 	created := createFixed(cur, platform, 1000, 3)
-	AddLinks(cross(cur), created, withCard(link1+","+link2+","+link3, "card"))
+	AddLinks(cross(cur), created, withCard(link1+","+link2+","+link3, testCard("card")))
 
 	// A keeper submits for bob.
 	bobBefore, keeperBefore := ugnotBalance(bob), ugnotBalance(keeper)
@@ -25,7 +26,7 @@ func TestClaim_Fixed(cur realm, t *testing.T) {
 	uassert.Equal(t, bobBefore+1000, ugnotBalance(bob))
 	uassert.Equal(t, keeperBefore, ugnotBalance(keeper))
 	uassert.Equal(t, "", LinkCard(created, link1), "the claim deletes the card")
-	uassert.Equal(t, "card", LinkCard(created, link2))
+	uassert.Equal(t, testCard("card"), LinkCard(created, link2))
 	uassert.Equal(t, `{"pubKey":"`+link1+`","amount":"1000","sealed":"","claimed":true,"revoked":false,"shared":false,`+
 		`"recipient":"`+bob.String()+`","keeper":"`+keeper.String()+`","claimedAt":"`+strconv.FormatInt(blockTime(), 10)+`"}`,
 		LinkJSON(created, link1))
@@ -172,10 +173,10 @@ func TestClaim_SealedAmounts(cur realm, t *testing.T) {
 func TestClaim_SharedGatekeeper(cur realm, t *testing.T) {
 	resetRealm()
 	testing.SetRealm(user(platform))
-	SetCardLength(cross(cur), 4)
+	SetCardLength(cross(cur), campaign.MinCardLength)
 
 	created := createShared(cur, 100, 3)
-	AddLinks(cross(cur), created, withCard(link1, "card"))
+	AddLinks(cross(cur), created, withCard(link1, testCard("card")))
 
 	// Only the gatekeeper submits, as the signed keeper.
 	testing.SetRealm(user(carol))
@@ -219,7 +220,7 @@ func TestClaim_SharedGatekeeper(cur realm, t *testing.T) {
 
 	// The shared link stays unclaimed and keeps its card.
 	uassert.True(t, strings.Contains(LinkJSON(created, link1), `"claimed":false,"revoked":false,"shared":true`))
-	uassert.Equal(t, "card", LinkCard(created, link1))
+	uassert.Equal(t, testCard("card"), LinkCard(created, link1))
 	uassert.Equal(t, int64(3), store.Campaigns().Get(created).ClaimedCount)
 }
 

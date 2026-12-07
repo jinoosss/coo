@@ -112,8 +112,8 @@ flowchart TB
 - **claim 기록은 미리 할당한다**: 링크를 등록할 때 빈칸으로 만들어 두므로 storage deposit은 생성자가 내고, claim은 그 칸을 덮어쓰기만 한다. 키퍼는 deposit을 거의 내지 않고(고정 링크 claim이면 약 24바이트로, 같은 claim이 지우는 카드보다 훨씬 작다), Purge하는 생성자는 자기가 낸 deposit만 돌려받는다.
 - **메시지 카드**: 링크마다 고정 크기 암호화 카드(base64url 텍스트 뒤를 `.`로 채운 형태, AddLinks가 다른 값은 거부한다)가 하나씩 있고, 노드 하나에 카드 16개가 들어간다. 1회용 링크(fixed, sealed)의 claim은 카드를 지우고, 체인은 카드의 storage deposit을 트랜잭션 서명자에게 환불한다. 키퍼라면 claim 수수료에 더해 받고, self-claim이면 수령인이 받는다. shared 링크는 모든 수령인이 카드 하나를 같이 쓰고 그 카드는 `Purge`까지 남으며, 생성 때 shared 선물마다 저장하는 것은 없다. `RevokeLink`가 카드를 지우고, 종료 뒤 `Purge`가 나머지를 지운다. 둘 다 생성자만 부르므로 그 deposit은 생성자에게 돌아간다.
 - **shared 수령인**: 정렬된 주소 집합(선물 128개 초과면 주소 끝 글자로 32개로 나눔)이다. 생성자가 생성 때 미리 할당하므로 claim은 40바이트만 더한다(약 4,000 ugnot. gatekeeper가 내고 `Purge` 때 생성자에게 돌아간다).
-- **claim 수수료**: 캠페인마다 만들 때의 `claimFee`와 아직 지급되지 않은 수수료의 예치금을 가진다. 키퍼 role을 가진 계정이 제출한 claim은 수수료 하나를 꺼내 그 계정에 준다. 다른 계정이 제출한 claim은 수수료를 주지 않는다. `Close`는 남은 수수료를 생성자에게 환불한다(`refundedFee`).
-- **shared claim 구간**: shared 캠페인은 claim을 한 시간 구간으로 센다. 구간은 이전 구간이 끝난 뒤 첫 claim에서 시작한다(`windowStart`, `windowClaims`). 구간에 claim이 `sharedClaimsPerHour`개 쌓이면 구간이 끝날 때까지 다음 claim은 `rate_limited`로 실패한다.
+- **claim 수수료**: 캠페인마다 만들 때의 `claimFee`와 아직 지급되지 않은 수수료의 예치금을 가진다. 키퍼 role을 가진 계정이 (자신이 아닌 수령인의) claim을 중계하면 수수료 하나를 꺼내 그 계정에 준다. self-claim이나 role이 없는 계정이 제출한 claim은 수수료를 주지 않는다. `Close`는 남은 수수료를 생성자에게 환불한다(`refundedFee`).
+- **shared claim 구간**: shared 캠페인은 claim을 한 시간 구간으로 센다. 구간은 이전 구간이 끝난 뒤 첫 claim에서 시작한다(`windowStart`, `windowClaims`). 구간에 claim이 `sharedClaimsPerHour`개 쌓이면 구간이 끝날 때까지 다음 claim은 `rate_limited`로 실패한다. 구간은 고정 구간이라, 연이은 두 구간에 걸치면 한 시간 안에 한도의 두 배까지 받을 수 있다.
 - **예치 합계**: 열린 캠페인 선물의 자산별 합계이고, 지급되지 않은 claim 수수료는 ugnot에 더해 센다. `Sweep`은 realm이 가진 것 중 이를 넘는 몫만 옮길 수 있다. `IsSolvent`와 `ReservesJSON`이 이 값을 알려 준다.
 
 바이트 단위 세부와 측정 비용: [interfaces.ko.md](interfaces.ko.md), "저장 구조와 비용".
@@ -159,7 +159,7 @@ sequenceDiagram
 - **묶음 전송(group commit)**: 송신자 하나가 계정 sequence 하나를 쓴다. 트랜잭션이 처리 중이면 새 claim은 대기열에 쌓였다가 다음 트랜잭션에 함께 나간다(기본 최대 8개). 한가한 키퍼는 claim을 바로 보낸다. 실패한 묶음은 나눠서 다시 simulate하고, 통과한 claim을 다시 묶는다.
 - **실패 예산**: simulate를 통과한 claim도 체인에서 실패할 수 있고(같은 블록 안의 경합), 그때도 수수료는 전부 낸다. 실패가 반복되면 그 캠페인이나 생성자를 멈추고, 실패 차단기가 모든 전달을 멈추고 알린다. 결과는 전송 작업자가 직접 세므로, 연결을 끊어도 실패를 숨길 수 없다. 실패한 묶음은 한 번 세고, 그 묶음에 있던 캠페인의 claim은 한동안 tx 하나에 하나씩 보낸다.
 - **self-claim 대안**: 일반 링크는 키퍼에 의존하지 않는다. 수령인이 `keeper = recipient`로 서명해 자기 지갑으로 제출할 수 있다(gas는 수령인이 내고 카드 환불을 받으며, claim 수수료는 지급되지 않는다).
-- **키퍼 보수**: realm은 제출한 쪽이 키퍼 role을 가질 때만 캠페인의 claim 수수료를 준다. 1회용 링크의 claim은 role과 상관없이 카드의 storage deposit도 서명자에게 환불한다. 키퍼는 자기 계정에 role이 없으면 시작할 때 경고하고, `COO_MIN_CLAIM_FEE`를 정하면 그보다 적게 주는 캠페인을 거절한다(`fee_too_low`).
+- **키퍼 보수**: realm은 제출한 쪽이 키퍼 role을 가지고 다른 수령인의 claim을 중계할 때만 캠페인의 claim 수수료를 준다. 1회용 링크의 claim은 role과 상관없이 카드의 storage deposit도 서명자에게 환불한다. 키퍼는 자기 계정에 role이 없으면 시작할 때 경고하고, `COO_MIN_CLAIM_FEE`를 정하면 그보다 적게 주는 캠페인을 거절한다(`fee_too_low`).
 
 ### 이벤트 인덱서
 

@@ -41,7 +41,7 @@ func expectAbort(name, substr string, fn func()) {
 	println("ok", name)
 }
 
-const card = "QUJDREVG"
+const card = "QUJDREVG................................" // 40 chars, the shortest card
 
 // cards appends the message card to each comma-separated AddLinks entry.
 func cards(entries string) string {
@@ -120,6 +120,6 @@ func main(cur realm) {
 // ok shared/all-taken
 // {"pubKey":"d1c07c74b576746cebd75432777724d532cfb6be8e67330dd411bd69e2d0f244","amount":"100","sealed":"","claimed":false,"revoked":false,"shared":true,"recipient":"","keeper":"","claimedAt":"0"}
 // shared card kept: true old card gone: true
-// {"id":"1","creator":"g1ne9pc6zqcsryzjksuq4qys6cx4aqdzzknatwm8","title":"Booth QR","asset":"ugnot","mode":"shared","options":"","gatekeeper":"g1umae3nc8r70qgvu9s4f2p7uexezhpxqtmfsxnx","pot":"300","amountPerClaim":"100","maxClaims":"3","linkCount":"2","revoked":"1","claimed":"3","claimedAmount":"300","giftReserve":"0","refundedGift":"0","claimFee":"0","feeReserve":"0","refundedFee":"0","windowStart":"1234567890","windowClaims":"3","cardLen":"8","createdAt":"1234567890","claimEnd":"1234571490","closedAt":"0","paused":false,"closed":false,"purged":false,"status":"active"}
+// {"id":"1","creator":"g1ne9pc6zqcsryzjksuq4qys6cx4aqdzzknatwm8","title":"Booth QR","asset":"ugnot","mode":"shared","options":"","gatekeeper":"g1umae3nc8r70qgvu9s4f2p7uexezhpxqtmfsxnx","pot":"300","amountPerClaim":"100","maxClaims":"3","linkCount":"2","revoked":"1","claimed":"3","claimedAmount":"300","giftReserve":"0","refundedGift":"0","claimFee":"0","feeReserve":"0","refundedFee":"0","windowStart":"1234567890","windowClaims":"3","cardLen":"40","createdAt":"1234567890","claimEnd":"1234571490","closedAt":"0","paused":false,"closed":false,"purged":false,"status":"active"}
 // refund 0 purged: true claimed bob after purge: false
 // solvent: true

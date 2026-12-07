@@ -19,9 +19,11 @@ import (
 // so the VM refunds the card's storage deposit to the transaction signer;
 // the card is echoed in the Claimed event.
 //
-// When the submitter holds the keeper role, the claim also pays it the campaign's claim fee (ugnot).
-// A claim submitted by any other account (a recipient claiming with its own wallet) pays no fee:
-// the fee stays with the campaign and Close refunds it to the creator.
+// When the submitter holds the keeper role and relays for someone else (recipient != keeper),
+// the claim also pays it the campaign's claim fee (ugnot).
+// A self-claim (recipient == keeper), even by a keeper-role account, and a claim submitted
+// by an account without the role pay no fee: the fee stays with the campaign
+// and Close refunds it to the creator.
 //
 // The signed keeper must sign the transaction itself,
 // so the claim fee and the storage refund always reach the keeper the link holder chose:
@@ -92,7 +94,7 @@ func Claim(
 	must(err)
 
 	var fee int64
-	if target.ClaimFee > 0 && isKeeper(caller) {
+	if target.ClaimFee > 0 && recipient != keeper && isKeeper(caller) {
 		fee = store.PayClaimFee(target)
 	}
 

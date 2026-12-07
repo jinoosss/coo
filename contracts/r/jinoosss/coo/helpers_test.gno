@@ -228,6 +228,11 @@ func sealedEntry(campaignID uint64, publicKey string, amount int64, salt string)
 }
 
 // withCard appends card to each comma-separated entry.
+// testCard is text right-padded with "." to the shortest card length (campaign.MinCardLength).
+func testCard(text string) string {
+	return text + strings.Repeat(".", campaign.MinCardLength-len(text))
+}
+
 func withCard(entries, card string) string {
 	parts := strings.Split(entries, ",")
 	for index := range parts {

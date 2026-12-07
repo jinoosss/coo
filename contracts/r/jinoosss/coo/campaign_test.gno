@@ -259,12 +259,12 @@ func TestCreateCampaign_CardLengthMustMatch(cur realm, t *testing.T) {
 func TestAddLinks(cur realm, t *testing.T) {
 	resetRealm()
 	testing.SetRealm(user(platform))
-	SetCardLength(cross(cur), 8)
+	SetCardLength(cross(cur), campaign.MinCardLength)
 
 	created := createFixed(cur, platform, 1, 4)
-	card := "QUJDREVG"
+	card := testCard("QUJDREVG")
 
-	malformed := "coo: invalid_argument: links of this campaign are <pubkey>:<card> (seal: 48 hex chars, card: 8 chars)"
+	malformed := "coo: invalid_argument: links of this campaign are <pubkey>:<card> (seal: 48 hex chars, card: 40 chars)"
 	uassert.AbortsContains(t, cur, malformed, func() { AddLinks(cross(cur), created, link1) })
 	uassert.AbortsContains(t, cur, malformed, func() { AddLinks(cross(cur), created, "") })
 	uassert.AbortsContains(t, cur, malformed, func() { AddLinks(cross(cur), created, link1+":QUJD") })
@@ -286,10 +286,10 @@ func TestAddLinks(cur realm, t *testing.T) {
 		AddLinks(cross(cur), created, withCard(link2, card))
 	})
 	uassert.AbortsContains(t, cur, "coo: invalid_argument: a card must be base64url chars", func() {
-		AddLinks(cross(cur), created, link3+":,:,:,:,:")
+		AddLinks(cross(cur), created, link3+":"+strings.Repeat(",:", campaign.MinCardLength/2))
 	})
-	uassert.Equal(t, int64(3), AddLinks(cross(cur), created, link3+":Qx-_9..."))
-	uassert.Equal(t, "Qx-_9...", LinkCard(created, link3))
+	uassert.Equal(t, int64(3), AddLinks(cross(cur), created, link3+":"+testCard("Qx-_9")))
+	uassert.Equal(t, testCard("Qx-_9"), LinkCard(created, link3))
 
 	config.halted = true
 
@@ -365,10 +365,10 @@ func TestAddLinks_SharedHasOneActiveLink(cur realm, t *testing.T) {
 func TestRevokeLink(cur realm, t *testing.T) {
 	resetRealm()
 	testing.SetRealm(user(platform))
-	SetCardLength(cross(cur), 4)
+	SetCardLength(cross(cur), campaign.MinCardLength)
 
 	created := createFixed(cur, platform, 7, 2)
-	AddLinks(cross(cur), created, withCard(link1+","+link2, "card"))
+	AddLinks(cross(cur), created, withCard(link1+","+link2, testCard("card")))
 
 	uassert.AbortsContains(t, cur, "coo: invalid_argument: public key must be 64 hex chars", func() {
 		RevokeLink(cross(cur), created, "ab")
@@ -392,7 +392,7 @@ func TestRevokeLink(cur realm, t *testing.T) {
 	config.halted = false
 
 	uassert.Equal(t, "", LinkCard(created, link1))
-	uassert.Equal(t, "card", LinkCard(created, link2))
+	uassert.Equal(t, testCard("card"), LinkCard(created, link2))
 	uassert.True(t, strings.Contains(LinkJSON(created, link1), `"revoked":true`))
 	uassert.Equal(t, int64(1), store.Campaigns().Get(created).RevokedCount)
 	uassert.Equal(t, int64(14), store.Campaigns().Get(created).GiftReserve)
@@ -401,7 +401,7 @@ func TestRevokeLink(cur realm, t *testing.T) {
 	})
 
 	// The revoked gift can go to another link.
-	AddLinks(cross(cur), created, withCard(link3, "card"))
+	AddLinks(cross(cur), created, withCard(link3, testCard("card")))
 
 	Close(cross(cur), created)
 	uassert.AbortsContains(t, cur, "coo: inactive: campaign is closed", func() { RevokeLink(cross(cur), created, link2) })
@@ -520,11 +520,11 @@ func TestClose_ByCreatorAnytime(cur realm, t *testing.T) {
 func TestPurge(cur realm, t *testing.T) {
 	resetRealm()
 	testing.SetRealm(user(platform))
-	SetCardLength(cross(cur), 4)
+	SetCardLength(cross(cur), campaign.MinCardLength)
 
 	created := createFixed(cur, platform, 1, 3)
 	testing.SetRealm(user(platform))
-	AddLinks(cross(cur), created, link1+":card,"+link2+":card,"+link3+":card")
+	AddLinks(cross(cur), created, withCard(link1+","+link2+","+link3, testCard("card")))
 
 	uassert.AbortsContains(t, cur, "coo: invalid_argument: close the campaign before purging", func() {
 		Purge(cross(cur), created, 0)
@@ -604,11 +604,11 @@ func TestCloseAndPurge_ExpiredWhileHalted(cur realm, t *testing.T) {
 	resetRealm()
 	testing.SetRealm(user(platform))
 	AddCreator(cross(cur), alice)
-	SetCardLength(cross(cur), 4)
+	SetCardLength(cross(cur), campaign.MinCardLength)
 
 	created := createFixed(cur, alice, 5, 2)
 	testing.SetRealm(user(alice))
-	AddLinks(cross(cur), created, link1+":card,"+link2+":card")
+	AddLinks(cross(cur), created, withCard(link1+","+link2, testCard("card")))
 
 	testing.SetRealm(user(platform))
 	SetHalted(cross(cur), true)

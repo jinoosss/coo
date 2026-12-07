@@ -10,7 +10,7 @@ import { useAsync } from '../hooks';
 import { keeperMatches, keeperServes, keeperServesAsset, minClaimFee } from '../lib/keeper';
 import { useI18n } from '../i18n/react';
 import { GNOT, parseUnits, type AssetInfo } from '../lib/amount';
-import { maxMessageBytes, messageBytes } from '../lib/card';
+import { MAX_CARD_LEN, maxMessageBytes, messageBytes, MIN_CARD_LEN, validCardLen } from '../lib/card';
 import { claimFees, cooCalls, createDeposit, createGas, formatGnot, linksPerTx, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, parseTxNumber, realmSpender, serviceFee, storagePerLink, titleBytes, type Campaign, type CampaignMode } from '../lib/coo';
 import { startSession } from '../lib/creatorSession';
 import { describeError, isCardLenChanged, isClaimFeeChanged } from '../lib/errors';
@@ -159,6 +159,8 @@ export function CreatePage() {
   } else if (amountU === null || amountU <= 0n) problems.push(mode === 'lucky' ? t('create.p.pot') : t('create.p.gift'));
   if (n < 1 || n > MAX_LINKS_PER_CAMPAIGN) problems.push(t('create.p.count', { max: MAX_LINKS_PER_CAMPAIGN }));
   if (mode === 'lucky' && pot !== null && pot < BigInt(n)) problems.push(t('create.p.potMin'));
+  // A card size the realm no longer accepts (too short to hold a message): its links could not be registered.
+  if (cfg && !validCardLen(cardLen)) problems.push(t('create.p.cardLen', { len: cardLen, min: MIN_CARD_LEN, max: MAX_CARD_LEN }));
   if (cardLen > 0 && messageBytes(message) > maxMessageBytes(cardLen)) problems.push(t('msg.tooLong', { max: maxMessageBytes(cardLen) }));
   if (!(d >= 1 && d <= 366)) problems.push(t('create.p.days'));
   if (mode === 'shared' && keeperOther) problems.push(t('create.p.keeperOther'));

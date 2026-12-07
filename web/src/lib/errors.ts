@@ -111,6 +111,9 @@ const CARD_LEN_CHANGED_RE = /^card length changed: the realm now uses (\d+) char
 /** CreateCampaign's refusal when the realm's claim fee is not the one the creator was quoted. */
 const CLAIM_FEE_CHANGED_RE = /^claim fee changed: the realm now takes (\d+)ugnot per claim, not (-?\d+)/;
 
+/** The realm's refusal of a card size outside 0 or min..max (`card length must be 0 or 40..4096`). */
+const CARD_LEN_RANGE_RE = /^card length must be 0 or (\d+)\.\.(\d+)/;
+
 /** The realm error in e (message or chain log), if any. */
 function realmErrorOf(e: Error): { code: string; detail: string } | null {
   return parseRealmError(`${e.message}\n${e instanceof ChainError ? e.log : ''}`);
@@ -140,6 +143,8 @@ export function describeError(e: unknown): string {
     const parsed = realmErrorOf(e);
     const cardLen = parsed?.code === 'invalid_argument' ? CARD_LEN_CHANGED_RE.exec(parsed.detail) : null;
     if (cardLen) return t('error.cardLenChanged', { now: cardLen[1]!, was: cardLen[2]! });
+    const cardRange = parsed?.code === 'invalid_argument' ? CARD_LEN_RANGE_RE.exec(parsed.detail) : null;
+    if (cardRange) return t('error.cardLenRealm', { min: cardRange[1]!, max: cardRange[2]! });
     const claimFee = parsed?.code === 'invalid_argument' ? CLAIM_FEE_CHANGED_RE.exec(parsed.detail) : null;
     if (claimFee) return t('error.claimFeeChanged', { now: formatUnits(BigInt(claimFee[1]!), 6), was: formatUnits(BigInt(claimFee[2]!), 6) });
     // The realm's only rate_limited refusal: a shared QR's claims of the hour.

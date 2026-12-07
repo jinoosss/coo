@@ -206,5 +206,9 @@ describe('misc', () => {
     expect(isClaimFeeChanged(fee)).toBe(true);
     expect(isClaimFeeChanged(card)).toBe(false);
     expect(isCardLenChanged(fee)).toBe(false);
+    // A card size outside what the realm accepts.
+    const range = new ChainError('Transaction failed', { log: 'VM panic: coo: invalid_argument: card length must be 0 or 40..4096\nstack' });
+    expect(describeError(range)).toBe('The realm accepts message cards that are off (0) or 40–4096 characters long only, so it refused this one. Nothing was changed.');
+    expect(isCardLenChanged(range)).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cleanMessage, MAX_CARD_LEN, maxMessageBytes, messageBytes, openCard, sealCard, validCard } from './card';
+import { cleanMessage, MAX_CARD_LEN, maxMessageBytes, messageBytes, MIN_CARD_LEN, openCard, sealCard, validCard, validCardLen } from './card';
 import { generateLinkKey, MAX_TITLE_LEN, titleBytes } from './coo';
 import { cleanLine } from './text';
 import { match } from '../router';
@@ -45,6 +45,31 @@ describe('message cards', () => {
     expect(messageBytes('가')).toBe(3);
     expect(maxMessageBytes(0)).toBe(0);
     expect(sealCard('7', seed, '', 0)).toBe('');
+  });
+
+  it('accepts only the card sizes the realm accepts', () => {
+    expect(MIN_CARD_LEN).toBe(40);
+    for (const ok of [0, 40, 400, MAX_CARD_LEN]) expect(validCardLen(ok), String(ok)).toBe(true);
+    for (const bad of [1, 39, MAX_CARD_LEN + 1, -1, 40.5]) expect(validCardLen(bad), String(bad)).toBe(false);
+    // 40 chars hold an empty message only.
+    expect(maxMessageBytes(40)).toBe(0);
+    const card = sealCard('7', seed, '', 40);
+    expect(card).toHaveLength(40);
+    expect(openCard('7', seed, card)).toBe('');
+    expect(() => sealCard('7', seed, 'x', 40)).toThrow(/the card holds 0/);
+    // Below it, a clear error instead of a RangeError.
+    for (const len of [39, 20, 1, MAX_CARD_LEN + 1]) {
+      const err = (() => {
+        try {
+          sealCard('7', seed, '', len);
+        } catch (e) {
+          return e;
+        }
+      })();
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(RangeError);
+      expect((err as Error).message).toBe(`Message cards of ${len} characters cannot be made: a card is either off (0) or 40–4096 characters long.`);
+    }
   });
 
   it('refuses malformed cards and cleans the text', () => {

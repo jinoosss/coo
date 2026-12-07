@@ -5,10 +5,12 @@ import { resolve } from 'node:path';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
-import { allowDevDefaults, buildEnvProblems, buildEnvWarnings, siteUrlBase } from './src/lib/buildEnv';
+import { allowDevDefaults, buildEnvProblems, buildEnvWarnings, devServerHost, siteUrlBase } from './src/lib/buildEnv';
 import { buildHeaders, cspMode, cspModeProblem, hstsIncludeSubDomains } from './src/lib/csp';
 
 const port = Number(process.env.COO_WEB_PORT ?? 5175);
+// This machine only, unless COO_WEB_HOST opts in (all, or a host to bind).
+const host = devServerHost(process.env.COO_WEB_HOST);
 
 /**
  * Writes dist/_headers (copied from public/) with the Content-Security-Policy
@@ -62,8 +64,8 @@ export default defineConfig(({ command, mode }) => {
   }
   return {
     plugins: [react(), securityHeaders(env), siteUrl(env)],
-    server: { port, strictPort: true, host: true },
-    preview: { port },
+    server: { port, strictPort: true, host },
+    preview: { port, host },
     // No source maps in the published site: nothing (error reporting, deploy) reads them.
     build: { target: 'es2022', sourcemap: false },
     test: { environment: 'node', include: ['src/**/*.test.ts'] },

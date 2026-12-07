@@ -228,6 +228,7 @@ Build-only settings (read by `web/vite.config.ts`, never bundled):
 | `COO_HSTS_INCLUDE_SUBDOMAINS` | `false` | `true` adds `includeSubDomains` to `Strict-Transport-Security`: browsers then refuse plain HTTP on every subdomain of the site's domain for a year. | Only if you control the whole domain and every subdomain serves HTTPS. |
 | `COO_ALLOW_DEV_DEFAULTS` | (off) | `1` or `true` lets a build fall back to the local defaults (CI, local checks). | Never for a build you serve. |
 | `COO_WEB_PORT` | `5175` | Port of the local Vite servers. | Local only. |
+| `COO_WEB_HOST` | `localhost` | Where the local Vite servers (`make web`, `pnpm dev`, `pnpm preview`) listen. Unset, only this machine can open the app; `all` listens on every network interface (to open it from a phone on the same network), and any other value is a host name or IP address to bind. | Leave unset; set `all` only on a network you trust, while you need it. |
 
 `pnpm build` (also run by `make build`) fails when `VITE_SITE_ORIGIN`, `VITE_SITE_URL` or `VITE_MAX_GAS_PRICE` is malformed or `VITE_DEV_WALLET=true` on a chain other than `dev`, and, without `COO_ALLOW_DEV_DEFAULTS`, when `VITE_CHAIN_ID`, `VITE_RPC_URL` or `VITE_KEEPER_URL` is missing.
 

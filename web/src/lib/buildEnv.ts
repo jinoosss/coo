@@ -63,6 +63,20 @@ export function buildEnvWarnings(env: Record<string, string | undefined>): strin
   return out;
 }
 
+/**
+ * Where the local Vite servers (dev, preview) listen: this machine only
+ * (localhost) unless COO_WEB_HOST opts in. "all" (or "true") listens on
+ * every interface, so other devices on the network can open the app; any
+ * other value is a host name or IP address to bind.
+ */
+export function devServerHost(v: string | undefined): string | true {
+  const s = v?.trim() ?? '';
+  if (s === '') return 'localhost';
+  if (s === 'all' || s === 'true') return true;
+  if (!/^[A-Za-z0-9.:-]+$/.test(s)) throw new Error(`COO_WEB_HOST must be all, a host name or an IP address (got "${v}")`);
+  return s;
+}
+
 export function allowDevDefaults(v: string | undefined): boolean {
   return v === '1' || v === 'true';
 }

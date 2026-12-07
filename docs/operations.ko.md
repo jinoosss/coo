@@ -228,6 +228,7 @@ dev 체인은 이를 허용한다(일부는 경고를 남긴다). 어느 체인�
 | `COO_HSTS_INCLUDE_SUBDOMAINS` | `false` | `true`면 `Strict-Transport-Security`에 `includeSubDomains`를 붙인다. 브라우저가 1년 동안 사이트 도메인의 모든 서브도메인에서 평문 HTTP를 거부한다. | 도메인 전체를 관리하고 모든 서브도메인이 HTTPS일 때만. |
 | `COO_ALLOW_DEV_DEFAULTS` | (끔) | `1` 또는 `true`면 빌드가 로컬 기본값을 쓸 수 있다(CI, 로컬 확인). | 서비스할 빌드에는 쓰지 않는다. |
 | `COO_WEB_PORT` | `5175` | 로컬 Vite 서버의 포트. | 로컬 전용. |
+| `COO_WEB_HOST` | `localhost` | 로컬 Vite 서버(`make web`, `pnpm dev`, `pnpm preview`)가 받을 주소. 비워 두면 이 컴퓨터에서만 앱을 열 수 있다. `all`이면 모든 네트워크 인터페이스에서 받고(같은 네트워크의 휴대폰에서 열 때), 그 밖의 값은 바인드할 호스트 이름이나 IP 주소다. | 비워 둔다. `all`은 믿을 수 있는 네트워크에서 필요할 때만. |
 
 `pnpm build`(`make build`도 실행한다)는 `VITE_SITE_ORIGIN`, `VITE_SITE_URL`, `VITE_MAX_GAS_PRICE` 중 하나라도 형식이 틀리거나 `dev`가 아닌 체인에서 `VITE_DEV_WALLET=true`면 실패하고, `COO_ALLOW_DEV_DEFAULTS`가 없으면 `VITE_CHAIN_ID`, `VITE_RPC_URL`, `VITE_KEEPER_URL` 중 하나라도 없을 때 실패한다.
 

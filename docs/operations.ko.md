@@ -216,7 +216,7 @@ dev 체인은 이를 허용한다(일부는 경고를 남긴다). 어느 체인�
 | `VITE_KEEPER_URL` | 예 | `http://127.0.0.1:8095` | 키퍼 API. Content-Security-Policy에서도 허용된다. | `https://keeper.example`. 사이트 origin을 키퍼의 `COO_CORS_ORIGINS`에 넣는다. |
 | `VITE_REALM` | 아니요 | `gno.land/r/jinoosss/coo` | Coo realm 경로. 키퍼의 `COO_REALM`과 같아야 한다. GRC20 `Approve`의 spender를 여기서 유도하고, `ConfigJSON().address`가 다르면 생성과 top-up을 거절한다. | realm을 다른 경로에 배포했다면 반드시 설정한다. |
 | `VITE_SITE_ORIGIN` | 아니요 | (페이지를 내준 origin) | 사이트의 정식 origin(scheme과 host만). 링크 URL과 링크 키 메시지에 이 값을 쓰고, 다른 origin에서는 링크 생성·등록·복구를 막는다. | 설정한다(예: `https://coo.example`). 없으면 다른 주소(스테이징 사이트)에서 만든 링크를 실제 도메인에서 복구할 수 없다. |
-| `VITE_SITE_URL` | 아니요 | `VITE_SITE_ORIGIN` | 링크 미리보기 이미지(`og:image`)의 절대 URL 기준. 둘 다 없으면 상대 URL이 되어 일부 크롤러는 이미지를 보여 주지 않는다. | `VITE_SITE_ORIGIN`을 설정했다면 비워 둔다. |
+| `VITE_SITE_URL` | 아니요 | `VITE_SITE_ORIGIN` | 링크 미리보기 이미지(`og:image`)의 절대 URL 기준. `https://` URL이며 경로는 붙여도 되지만 인증 정보, query, fragment는 넣지 않는다. 둘 다 없으면 상대 URL이 되어 일부 크롤러는 이미지를 보여 주지 않는다. | `VITE_SITE_ORIGIN`을 설정했다면 비워 둔다. |
 | `VITE_MAX_GAS_PRICE` | 아니요(없으면 빌드가 경고) | (상한 없음) | 앱이 지갑 tx를 보내는 최고 체인 gas price. 단위는 1000 gas당 ugnot(`3`, `2.5`. 소수점 6자리 이하). | 설정한다. |
 | `VITE_DEV_WALLET` | 아니요 | `.env.development`에서 `true` | `true`면 dev 지갑(공개 니모닉)을 번들한다. `dev`가 아닌 체인에서는 빌드가 거부한다. | `false`. |
 
@@ -229,7 +229,7 @@ dev 체인은 이를 허용한다(일부는 경고를 남긴다). 어느 체인�
 | `COO_ALLOW_DEV_DEFAULTS` | (끔) | `1` 또는 `true`면 빌드가 로컬 기본값을 쓸 수 있다(CI, 로컬 확인). | 서비스할 빌드에는 쓰지 않는다. |
 | `COO_WEB_PORT` | `5175` | 로컬 Vite 서버의 포트. | 로컬 전용. |
 
-`pnpm build`(`make build`도 실행한다)는 `VITE_SITE_ORIGIN`이나 `VITE_MAX_GAS_PRICE` 형식이 틀리거나 `dev`가 아닌 체인에서 `VITE_DEV_WALLET=true`면 실패하고, `COO_ALLOW_DEV_DEFAULTS`가 없으면 `VITE_CHAIN_ID`, `VITE_RPC_URL`, `VITE_KEEPER_URL` 중 하나라도 없을 때 실패한다.
+`pnpm build`(`make build`도 실행한다)는 `VITE_SITE_ORIGIN`, `VITE_SITE_URL`, `VITE_MAX_GAS_PRICE` 중 하나라도 형식이 틀리거나 `dev`가 아닌 체인에서 `VITE_DEV_WALLET=true`면 실패하고, `COO_ALLOW_DEV_DEFAULTS`가 없으면 `VITE_CHAIN_ID`, `VITE_RPC_URL`, `VITE_KEEPER_URL` 중 하나라도 없을 때 실패한다.
 
 ### 빌드 결과
 

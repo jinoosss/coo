@@ -45,6 +45,9 @@ export function buildEnvProblems(env: Record<string, string | undefined>, allowD
     }
     if (!ok) out.push(`VITE_SITE_ORIGIN must be an origin such as https://coo.example (scheme and host, no path), got "${v}".`);
   }
+  if (set('VITE_SITE_URL') && !validSiteUrl(env.VITE_SITE_URL!.trim())) {
+    out.push(`VITE_SITE_URL must be an https URL such as https://coo.example (no credentials, query, fragment, quotes or markup), got "${env.VITE_SITE_URL}".`);
+  }
   if (set('VITE_MAX_GAS_PRICE') && !validMaxGasPrice(env.VITE_MAX_GAS_PRICE!.trim())) {
     out.push(`VITE_MAX_GAS_PRICE must be a positive number of ugnot per 1000 gas with at most 6 decimals (e.g. 3 or 2.5), got "${env.VITE_MAX_GAS_PRICE}".`);
   }
@@ -64,12 +67,34 @@ export function allowDevDefaults(v: string | undefined): boolean {
   return v === '1' || v === 'true';
 }
 
+/** Characters that never belong in a URL written into index.html: quotes, markup, backslashes, whitespace. */
+const UNSAFE_URL_CHARS = /["'<>`\\\s]/;
+
+/**
+ * Whether v may be the base of link-preview URLs (VITE_SITE_URL): an https
+ * URL with a host, an optional path, and nothing that could leave the
+ * attribute it is written into (index.html).
+ */
+export function validSiteUrl(v: string): boolean {
+  if (UNSAFE_URL_CHARS.test(v)) return false;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' && u.hostname !== '' && !u.username && !u.password && !u.search && !u.hash && !v.includes('?') && !v.includes('#');
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The absolute base of link-preview URLs (og:image in index.html):
  * VITE_SITE_URL, else VITE_SITE_ORIGIN, without a trailing slash. Empty when
  * neither is set: the image URL then stays relative, which some crawlers
- * do not follow.
+ * do not follow. A value that is not a clean http(s) URL is never written
+ * into the page (a build refuses it, buildEnvProblems).
  */
 export function siteUrlBase(env: Record<string, string | undefined>): string {
-  return (env.VITE_SITE_URL?.trim() || env.VITE_SITE_ORIGIN?.trim() || '').replace(/\/+$/, '');
+  const url = env.VITE_SITE_URL?.trim();
+  if (url) return validSiteUrl(url) ? url.replace(/\/+$/, '') : '';
+  const origin = env.VITE_SITE_ORIGIN?.trim() ?? '';
+  return origin && !UNSAFE_URL_CHARS.test(origin) && /^https?:\/\/[^/]/.test(origin) ? origin.replace(/\/+$/, '') : '';
 }

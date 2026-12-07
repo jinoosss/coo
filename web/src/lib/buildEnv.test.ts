@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { allowDevDefaults, buildEnvProblems, buildEnvWarnings, missingBuildVars, siteUrlBase } from './buildEnv';
+import { allowDevDefaults, buildEnvProblems, buildEnvWarnings, missingBuildVars, siteUrlBase, validSiteUrl } from './buildEnv';
 
 const prod = {
   VITE_CHAIN_ID: 'test11',
@@ -49,6 +49,32 @@ describe('build env', () => {
     expect(siteUrlBase({ VITE_SITE_ORIGIN: 'https://coo.example' })).toBe('https://coo.example');
     expect(siteUrlBase({ VITE_SITE_ORIGIN: 'https://coo.example', VITE_SITE_URL: 'https://www.coo.example/' })).toBe('https://www.coo.example');
     expect(siteUrlBase({})).toBe('');
+  });
+
+  it('wants VITE_SITE_URL to be a clean https URL before it goes into index.html', () => {
+    for (const ok of ['https://coo.example', 'https://coo.example/', 'https://www.coo.example/app']) {
+      expect(buildEnvProblems({ ...prod, VITE_SITE_URL: ok }, false), ok).toEqual([]);
+      expect(validSiteUrl(ok), ok).toBe(true);
+    }
+    for (const bad of [
+      'http://coo.example',
+      'coo.example',
+      'javascript:alert(1)',
+      'https://coo.example/"><script>alert(1)</script>',
+      "https://coo.example/'",
+      'https://coo.example/<b>',
+      'https://coo.example/a b',
+      'https://user:pw@coo.example',
+      'https://coo.example/?x=1',
+      'https://coo.example/#x',
+      '"https://coo.example"',
+    ]) {
+      expect(buildEnvProblems({ ...prod, VITE_SITE_URL: bad }, false), bad).toHaveLength(1);
+      expect(buildEnvProblems({ ...prod, VITE_SITE_URL: bad }, true), bad).toHaveLength(1);
+      // Never written into the page, even outside a checked build.
+      expect(siteUrlBase({ VITE_SITE_URL: bad }), bad).toBe('');
+    }
+    expect(siteUrlBase({ VITE_SITE_ORIGIN: 'https://coo.example"><x' })).toBe('');
   });
 
   it('reads the opt-in', () => {

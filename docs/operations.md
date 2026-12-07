@@ -216,7 +216,7 @@ The web app is a static single-page app. Its settings are read at build time and
 | `VITE_KEEPER_URL` | yes | `http://127.0.0.1:8095` | Keeper API. Also allowed by the Content-Security-Policy. | `https://keeper.example`; add the site origin to the keeper's `COO_CORS_ORIGINS`. |
 | `VITE_REALM` | no | `gno.land/r/jinoosss/coo` | Coo realm path; must equal the keeper's `COO_REALM`. The GRC20 `Approve` spender is derived from it, and the app refuses to create or top up if `ConfigJSON().address` differs. | Set it whenever the realm is deployed under another path. |
 | `VITE_SITE_ORIGIN` | no | (the origin serving the page) | The site's canonical origin (scheme and host only). Link URLs and the link-key message name it, and creating, registering and recovering links is blocked on any other origin. | Set it, e.g. `https://coo.example`. Without it, links made on another address (a staging site) cannot be recovered on the real domain. |
-| `VITE_SITE_URL` | no | `VITE_SITE_ORIGIN` | Absolute base of the share image (`og:image`) that link unfurls show. With neither set the URL stays relative and some crawlers show no image. | Leave unset when `VITE_SITE_ORIGIN` is set. |
+| `VITE_SITE_URL` | no | `VITE_SITE_ORIGIN` | Absolute base of the share image (`og:image`) that link unfurls show: an `https://` URL, optionally with a path, without credentials, query or fragment. With neither set the URL stays relative and some crawlers show no image. | Leave unset when `VITE_SITE_ORIGIN` is set. |
 | `VITE_MAX_GAS_PRICE` | no (a build without it warns) | (no cap) | Highest chain gas price, in ugnot per 1000 gas (`3`, `2.5`; at most 6 decimals), at which the app sends wallet transactions. | Set it. |
 | `VITE_DEV_WALLET` | no | `true` in `.env.development` | `true` bundles the dev wallets (public mnemonics); the build refuses it on any chain but `dev`. | `false`. |
 
@@ -229,7 +229,7 @@ Build-only settings (read by `web/vite.config.ts`, never bundled):
 | `COO_ALLOW_DEV_DEFAULTS` | (off) | `1` or `true` lets a build fall back to the local defaults (CI, local checks). | Never for a build you serve. |
 | `COO_WEB_PORT` | `5175` | Port of the local Vite servers. | Local only. |
 
-`pnpm build` (also run by `make build`) fails when `VITE_SITE_ORIGIN` or `VITE_MAX_GAS_PRICE` is malformed or `VITE_DEV_WALLET=true` on a chain other than `dev`, and, without `COO_ALLOW_DEV_DEFAULTS`, when `VITE_CHAIN_ID`, `VITE_RPC_URL` or `VITE_KEEPER_URL` is missing.
+`pnpm build` (also run by `make build`) fails when `VITE_SITE_ORIGIN`, `VITE_SITE_URL` or `VITE_MAX_GAS_PRICE` is malformed or `VITE_DEV_WALLET=true` on a chain other than `dev`, and, without `COO_ALLOW_DEV_DEFAULTS`, when `VITE_CHAIN_ID`, `VITE_RPC_URL` or `VITE_KEEPER_URL` is missing.
 
 ### Build output
 

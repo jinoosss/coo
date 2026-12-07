@@ -105,7 +105,7 @@ Treasury realm(`gno.land/r/<ns>/coo/treasury`): `Withdraw(to, amount, memo)`, `W
 | `COO_TRUSTED_PROXIES` | (없음: 직접 연결한 상대 모두) | 프록시 IP·CIDR(쉼표 구분). 여기서 온 요청만 전달 주소를 믿고, `X-Forwarded-For`를 오른쪽부터 읽으며 이 hop을 건너뛴다. 프록시가 두 단계면 둘 다 넣는다. | 프록시 주소(같은 호스트의 프록시면 `127.0.0.1/32,::1/128`). |
 | `COO_CLIENT_IP_HEADER` | (없음: `X-Forwarded-For`) | 신뢰하는 프록시가 클라이언트 주소를 넣는 헤더. `COO_TRUST_PROXY=true`일 때만 쓴다. | 신뢰하는 프록시만 키퍼에 닿을 수 있을 때만. |
 | `COO_RATE_LIMIT_PER_MIN` | `30` | 클라이언트마다 분당 `GET /v1/challenge`와 `POST /v1/claims` 수(토큰 버킷, `0`: 끔). `make keeper`는 600으로 띄운다. | 기본값. |
-| `COO_READ_RATE_LIMIT_PER_MIN` | `300` | 클라이언트마다 분당 이벤트 조회와 스트림 연결 수(토큰 버킷, `0`: 끔). 제한기마다 클라이언트를 최대 100,000개까지 둔다. | 기본값. |
+| `COO_READ_RATE_LIMIT_PER_MIN` | `300` | 클라이언트마다 분당 이벤트 조회와 스트림 연결 수(토큰 버킷, `0`: 끔). 제한기마다 클라이언트를 최대 100,000개까지 둔다. 다 차면 새 클라이언트는 자기 네트워크(IPv4 /24, IPv6 /32)와 한도의 4배를 함께 나눠 쓴다. | 기본값. |
 | `COO_MAX_STREAMS` / `COO_MAX_STREAMS_PER_IP` | `2000` / `4` | 동시 이벤트 스트림(SSE)의 전체 상한과 클라이언트당 상한. `0`이면 기본값. | 기본값. |
 | `COO_IPV6_48_FACTOR` | `8` | IPv6 /48 하나에 속한 /64들은 합쳐서 클라이언트당 한도(요청, shared claim, 스트림)의 이 배수까지 쓴다. `0`이면 /48 단계를 끈다. | 기본값. |
 | `COO_CLAIM_TIMEOUT` | `90s` | claim 요청 하나의 전체 시간(체인 조회, 큐, 전송). tx 하나는 큐에서 나온 때부터 따로 60초 제한이 있다. | 기본값. |
@@ -125,7 +125,7 @@ Treasury realm(`gno.land/r/<ns>/coo/treasury`): `Withdraw(to, amount, memo)`, `W
 | `COO_CHALLENGE_BIND_IP` | `false` | 챌린지를 받아 간 클라이언트 네트워크에 묶는다. 네트워크를 옮기는 휴대폰은 처음부터 다시 한다. | 선택. |
 | `COO_POW_BITS` | `18` | proof-of-work 난이도(비트, `0`이면 18, 32 초과는 거부). | 기본값. |
 | `COO_SHARED_PER_IP` / `COO_SHARED_IP_WINDOW` | `3` / `24h` | 기간 안에 캠페인당 클라이언트마다 허용하는 shared claim 수(`0`: 제한 없음). | 기본값. |
-| `COO_DATA_DIR` | (없음: 메모리만) | 인덱싱한 이벤트와 커서, 사용한 챌린지, 클라이언트별 claim 수, 챌린지 secret을 두는 pebble 저장소. dev가 아닌 체인에서 `COO_SHARED=true`면 필수다. 디렉터리 하나에 키퍼 하나. 지우면 백필 구간을 다시 인덱싱할 뿐이다. | 키퍼만 읽을 수 있는 영구 저장소에 둔다. |
+| `COO_DATA_DIR` | (없음: 메모리만) | 인덱싱한 이벤트와 커서, 사용한 챌린지, 클라이언트별 claim 수, 챌린지 secret을 두는 pebble 저장소. dev가 아닌 체인에서 `COO_SHARED=true`면 필수다. 디렉터리 하나에 키퍼 하나. 지우면 백필 구간을 다시 인덱싱할 뿐이다. 시작할 때 디렉터리(안의 디렉터리 포함)를 0700, 파일을 0600으로 바꾸고, 새로 만드는 파일도 0600으로 만든다. dev가 아닌 체인에서 디렉터리가 다른 사용자에게 열려 있으면 시작하지 않는다. | 키퍼만 읽을 수 있는 영구 저장소에 둔다. |
 
 ### Claim 비용과 전달
 
@@ -135,7 +135,7 @@ Treasury realm(`gno.land/r/<ns>/coo/treasury`): `Withdraw(to, amount, memo)`, `W
 | `COO_MAX_GAS_PRICE` | `5` | 키퍼가 보내는 최고 체인 gas price. 단위는 1000 gas당 ugnot(`3`, `2.5`)이고, `0`이면 상한이 없다. 키퍼는 `COO_GAS_PRICE_INTERVAL`마다 gas price를 읽는다. 상한을 넘으면 새 claim은 `relay_paused`(이유 `gas_price_high`)를 받고, 큐의 claim은 가격이 상한 이하로 돌아오거나 요청 시간이 다 될 때까지 기다린다. 그동안 수령인은 자기 지갑으로 받을 수 있다. | 혼자 나가는 claim의 비용(gasWanted × gas price × 1.2, 1회용 ugnot claim은 약 27M gas)이 버는 돈, 즉 전달하는 캠페인의 claim 수수료와 1회용 링크의 카드 환불의 합보다 작게 정한다. |
 | `COO_MIN_CLAIM_FEE` | `0`(수수료 무관) | `claimFee`(ugnot)가 이보다 낮은 캠페인을 `fee_too_low`로 거절한다. 수령인은 자기 지갑으로 받는다. | `COO_MAX_GAS_PRICE`에서 혼자 나가는 claim을 메울 수 있는 가장 낮은 claim 수수료. |
 | `COO_ASSET_ALLOWLIST` | (없음: 모든 자산) | 이 키퍼가 전달할 GRC20 토큰 키(쉼표 구분). ugnot은 언제나 전달한다. 그 밖의 토큰은 `asset_not_served`. | 보유자에게 귀한 토큰만 넣는다. faucet이 있거나 공급이 싼 토큰은 넣지 않는다("수지" 참고). |
-| `COO_BATCH_MAX` | `2` | tx 하나에 묶는 claim 수(1–50, `1`: 묶지 않음). claim 여러 개를 담은 tx가 시뮬레이션이나 체인에서 실패하면, 그 claim들을 tx 하나에 하나씩 다시 보낸다. | 기본값. |
+| `COO_BATCH_MAX` | `2` | tx 하나에 묶는 claim 수(1–50, `1`: 묶지 않음). claim 여러 개를 담은 tx가 시뮬레이션이나 체인에서 실패하면, 그 claim들을 tx 하나에 하나씩 다시 보낸다. 그 tx마다 보내기 전에 전달 상태, 실패 예산, claim 종료 여유 시간을 다시 확인한다. | 기본값. |
 | `COO_MAX_DEPOSIT` | (없음: 체인 기본값) | claim 메시지 하나의 storage deposit 상한. 양수 ugnot 금액(`1000000ugnot`)이고, 다른 값이면 키퍼가 멈춘다. 정하지 않으면 claim 메시지에 상한을 싣지 않고 체인의 기본 deposit 한도가 적용된다. | 배포를 어떻게 운영하는지에 따라 정하는 운영 설정이다. 어떤 자산을 전달하는지, claim 하나에 키퍼가 storage deposit을 얼마까지 낼지에 따라 정한다. 예를 들어 GRC20 토큰을 처음 받는 주소가 있으면 키퍼가 토큰 realm에 약 0.2 GNOT를 맡긴다. |
 | `COO_CLAIM_END_MARGIN` | `30s` | claim 기간이 이 시간 안에 끝나는 캠페인의 claim은 들어올 때와 큐에서 나올 때 `inactive`로 거절한다. 그렇게 늦게 보낸 claim은 시뮬레이션을 통과하고도 끝난 뒤의 블록에 들어갈 수 있다. `0s`면 끈다. | 기본값. |
 | `COO_GAS_WANTED` / `COO_GAS_WANTED_GRC20` | `40000000` / `50000000` | ugnot / GRC20 claim 하나의 gas 상한이고, claim 비용이 아니다. 키퍼는 이 상한 안에서 시뮬레이션 gas + 20% + 0.5M을 요청하고, 체인은 실제로 쓴 양과 상관없이 요청한 gas 전체의 수수료를 받는다. | 기본값. |
@@ -157,9 +157,10 @@ Treasury realm(`gno.land/r/<ns>/coo/treasury`): `Withdraw(to, amount, memo)`, `W
 | ---- | ------ | ---- | ---- |
 | `COO_MIN_BALANCE` | `1000000`(1 GNOT) | 잔고가 이보다 적으면 claim은 `relay_paused`(이유 `low_balance`)가 되고 `/readyz`는 503을 준다(`/healthz`는 200 그대로). `0`이면 끈다. | 기본값 이상. 바쁜 한 시간의 gas를 메울 만큼 올린다. |
 | `COO_BALANCE_INTERVAL` | `30s` | 잔고를 확인하는 간격. | 기본값. |
+| `COO_BALANCE_FAILURES` | `3` | 연속으로 이만큼 잔고 확인이 실패하면 잔고를 알 수 없는 것으로 본다(1–100). dev가 아닌 체인에서는 확인이 다시 성공할 때까지 claim이 `relay_paused`(이유 `balance_unknown`)를 받고 `/readyz`는 503(`status: balance_unknown`)을 준다. dev 체인에서는 경고만 남긴다. 잔고로는 네이티브 `ugnot` 코인만 센다. | 기본값. |
 | `COO_ROLE_INTERVAL` | `60s` | 키퍼 계정에 키퍼 role이 있는지(`IsKeeper`) 확인하는 간격. role이 없으면 새 claim은 `relay_paused`(이유 `no_keeper_role`)를 받고, 큐의 claim은 role이 돌아올 때까지 기다린다. 0보다 커야 한다. | 기본값. |
 | `COO_GAS_PRICE_INTERVAL` | `10s` | `COO_MAX_GAS_PRICE`와 비교할 체인 gas price를 읽는 간격. 0보다 커야 한다. | 기본값. |
-| `COO_ALERT_WEBHOOK_URL` | (없음) | 잔고 부족, 회복, 차단기 열림, 키퍼 role을 잃거나 되찾음을 알리는 webhook(본문 `{"text","content"}`: Slack과 Discord 형식). 잔고 부족이 이어지면 6시간마다 다시 알린다. | 설정한다. 비밀값으로 다룬다. |
+| `COO_ALERT_WEBHOOK_URL` | (없음) | 잔고 부족, 잔고를 읽지 못함, 회복, 차단기 열림, 키퍼 role을 잃거나 되찾음을 알리는 webhook(본문 `{"text","content"}`: Slack과 Discord 형식). 잔고 부족이나 잔고를 읽지 못하는 상태가 이어지면 6시간마다 다시 알린다. | 설정한다. 비밀값으로 다룬다. |
 
 ### 이벤트 인덱서
 
@@ -181,6 +182,7 @@ dev가 아닌 체인에서 키퍼는 다음 경우 시작하지 않는다.
 - `COO_SHARED=true`인데 Turnstile이나 `COO_DATA_DIR`이 없을 때(테스트 전용 `COO_SHARED_ALLOW_NO_CAPTCHA=true`면 둘 다 통과한다)
 - Turnstile을 켰는데 사이트 호스트를 알 수 없을 때(`COO_TURNSTILE_HOSTNAMES=*`, 또는 이 값 없이 `COO_CORS_ORIGINS=*`)
 - `COO_CHALLENGE_SECRET`이 32바이트보다 짧을 때
+- `COO_DATA_DIR`을 키퍼 사용자 전용(디렉터리 0700, 파일 0600)으로 만들 수 없을 때
 - `COO_KEEPER_ADDR`가 loopback이 아닌데 `COO_TRUSTED_PROXIES` 없이 `COO_TRUST_PROXY=true`이거나 `COO_CLIENT_IP_HEADER`를 설정했을 때
 
 dev 체인은 이를 허용한다(일부는 경고를 남긴다). 어느 체인이든 `COO_CHAIN_ID`를 직접 정하지 않고 니모닉을 주면 키퍼가 멈춘다.

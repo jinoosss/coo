@@ -41,6 +41,9 @@ const (
 	ReasonGasPriceHigh = "gas_price_high"
 	// ReasonLowBalance: the keeper balance is below its minimum.
 	ReasonLowBalance = "low_balance"
+	// ReasonBalanceUnknown: the keeper could not read its balance for
+	// several checks in a row, so it does not know it can pay for claims.
+	ReasonBalanceUnknown = "balance_unknown"
 	// ReasonPaused: claims failed on chain too often (overall, or for this
 	// campaign or creator), so relaying is paused for a while.
 	ReasonPaused = "paused"

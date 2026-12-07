@@ -49,17 +49,95 @@ func (c *RPC) Balance(ctx context.Context, addr string) (int64, error) {
 	}
 
 	var coins string
-	if err := json.Unmarshal(data, &coins); err != nil {
+	if jsonErr := json.Unmarshal(data, &coins); jsonErr != nil {
+		return 0, fmt.Errorf("bank/balances: %w", jsonErr)
+	}
+
+	n, err := amountOf(coins, nativeDenom)
+	if err != nil {
 		return 0, fmt.Errorf("bank/balances: %w", err)
 	}
 
-	for _, coin := range strings.Split(coins, ",") {
-		if amt, ok := strings.CutSuffix(strings.TrimSpace(coin), "ugnot"); ok {
-			return strconv.ParseInt(amt, 10, 64)
+	return n, nil
+}
+
+// nativeDenom is the chain's native coin.
+const nativeDenom = "ugnot"
+
+// amountOf reads the amount of denom from a coins string as the bank
+// prints it ("100ugnot,5/gno.land/r/x/y:tok"): comma-separated coins, each
+// a decimal amount followed by its denom. Only the coin whose denom is
+// exactly denom counts: coins issued by realms ("/<realm path>:<name>")
+// are other denoms, whatever their name ends in, and live in the same
+// account. A malformed coin, an amount that does not fit an int64 or the
+// denom listed twice is an error; no coin of denom is 0.
+func amountOf(coins, denom string) (int64, error) {
+	coins = strings.TrimSpace(coins)
+	if coins == "" {
+		return 0, nil
+	}
+
+	var (
+		amount int64
+		found  bool
+	)
+
+	for coin := range strings.SplitSeq(coins, ",") {
+		amt, dnm, err := splitCoin(strings.TrimSpace(coin))
+		if err != nil {
+			return 0, err
+		}
+
+		if dnm != denom {
+			continue
+		}
+
+		if found {
+			return 0, fmt.Errorf("%s is listed twice", denom)
+		}
+
+		n, err := strconv.ParseInt(amt, 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("%s amount: %w", denom, err)
+		}
+
+		amount, found = n, true
+	}
+
+	return amount, nil
+}
+
+// splitCoin splits one coin ("100ugnot") into its decimal amount and its
+// denom. A denom starts with a lowercase letter or "/" and holds only
+// lowercase letters, digits and "_.:/-" (the bank's denom alphabet).
+func splitCoin(coin string) (string, string, error) {
+	i := 0
+	for i < len(coin) && coin[i] >= '0' && coin[i] <= '9' {
+		i++
+	}
+
+	amt, dnm := coin[:i], coin[i:]
+	if amt == "" || !validDenom(dnm) {
+		return "", "", fmt.Errorf("malformed coin %q", trunc(coin, 120))
+	}
+
+	return amt, dnm, nil
+}
+
+// validDenom reports whether d is in the bank's denom alphabet.
+func validDenom(d string) bool {
+	if d == "" || (d[0] != '/' && (d[0] < 'a' || d[0] > 'z')) {
+		return false
+	}
+
+	for i := range len(d) {
+		c := d[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && !strings.ContainsRune("_.:/-", rune(c)) {
+			return false
 		}
 	}
 
-	return 0, nil
+	return true
 }
 
 // ABCIQuery runs abci_query and returns the response data.

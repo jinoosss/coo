@@ -138,7 +138,7 @@ shared QR의 비밀값은 원래 공개이므로 누구나 유효한 서명을 �
 
 - realm은 캠페인의 **gatekeeper**가 제출하고 서명에 묶인 shared claim만 받는다. gatekeeper는 여전히 키퍼 role을 가지고 있어야 한다. 체인에 직접 제출해도 키퍼의 검사를 우회할 수 없다.
 - 주소마다 한 번만 claim한다(`HasClaimed`).
-- 키퍼는 다음을 요구한다. 상태 없는 일회용 **챌린지**(`COO_CHALLENGE_SECRET`로 만든 HMAC, 5분 만료, 클라이언트 IP에 묶을 수도 있음), 수령인 주소에 묶인 **proof-of-work**(기본 18비트), **IP별 한도**(기본 캠페인당 24시간에 3번, IPv6는 /64와 /48 단위로 셈), `dev` 체인이 아니면 필수인 **Cloudflare Turnstile**. Turnstile 토큰은 챌린지에 묶여 있어서(`cData`가 챌린지의 SHA-256), 푼 토큰 하나를 다른 claim에 쓸 수 없다.
+- 키퍼는 다음을 요구한다. 상태 없는 일회용 **챌린지**(`COO_CHALLENGE_SECRET`로 만든 HMAC, 5분 만료, 클라이언트 IP에 묶을 수도 있음), 수령인 주소에 묶인 **proof-of-work**(기본 18비트), **IP별 한도**(기본 캠페인당 24시간에 3번, IPv6는 /64와 /48 단위로 셈), `dev` 체인이 아니면 필수인 **Cloudflare Turnstile**. Turnstile 토큰은 챌린지에 묶여 있어서(`cData`가 챌린지의 SHA-256), 푼 토큰 하나를 다른 claim에 쓸 수 없다. 챌린지는 Turnstile 검사 전에 사용 처리하므로, 푼 챌린지 하나로 Turnstile 검사는 한 번까지만 받는다.
 - 봇 검사는 링크나 수령인을 조회하기 전에 한다. 그래서 위조하거나 재사용한 챌린지는 RPC 호출을 쓰지 않는다.
 - **gatekeeper는 신뢰 대상이다.** 비밀값이 공개이므로 gatekeeper의 검사가 유일한 관문이다. realm은 실제 방문자와 gatekeeper가 지어낸 주소를 구별하지 못한다. 탈취됐거나 부정직한 gatekeeper 키는 자기가 가진 주소들로 선물을 보낼 수 있다(주소당 한 번, 아래 시간당 한도까지).
 - **시간당 한도.** realm은 shared 캠페인 하나당 한 시간 구간에 claim을 `sharedClaimsPerHour`개(기본 300, 1..10,000, admin이나 governance가 `SetSharedClaimsPerHour`로 정함)까지만 받는다. 구간은 이전 구간이 끝난 뒤 첫 claim에서 시작한다. 넘으면 `Claim`은 `rate_limited`(`this shared link took its N claims of the hour; try again after <unix>`)로 실패하고, 키퍼도 이런 claim을 미리 `rate_limited`(HTTP 429)로 거절한다. 이 한도가 생성자가 대응하기 전까지 나쁜 gatekeeper가 내줄 수 있는 양을 제한한다.
@@ -203,7 +203,7 @@ access realm(`r/<ns>/coo/access`)은 플랫폼 권한을 갖는다. admin이 최
 ## 키퍼 보안 강화
 
 - 비밀값(`COO_KEEPER_MNEMONIC`, `COO_CHALLENGE_SECRET`, `COO_TURNSTILE_SECRET`, `COO_ALERT_WEBHOOK_URL`)은 키퍼만 읽을 수 있는 파일에서 환경변수로 넘긴다. 명령줄이나 저장소에는 절대 두지 않는다.
-- `dev` 체인이 아니면 키퍼는 다음 경우에 시작을 거부한다. 공개된 dev 니모닉, 32바이트보다 짧은 챌린지 secret, Turnstile 없는 shared QR, 확인할 사이트 hostname이 없는 Turnstile, `COO_TRUSTED_PROXIES` 없이 외부에서 접근 가능한 프록시 신뢰 설정, `COO_DATA_DIR` 없는 shared QR. `COO_CHAIN_ID`를 직접 설정하지 않은 키는 어느 체인에서든 거부하고, realm이 chain id를 확인해 줄 때까지 아무것도 받지 않는다.
+- `dev` 체인이 아니면 키퍼는 다음 경우에 시작을 거부한다. 공개된 dev 니모닉, 32바이트보다 짧은 챌린지 secret, Turnstile 없는 shared QR, 확인할 사이트 hostname이 없는 Turnstile, `COO_TRUSTED_PROXIES` 없이 외부에서 접근 가능한 프록시 신뢰 설정, `COO_DATA_DIR` 없는 shared QR, 키퍼 사용자 전용으로 만들 수 없는 `COO_DATA_DIR`(저장소에 챌린지 secret이 있다). `COO_CHAIN_ID`를 직접 설정하지 않은 키는 어느 체인에서든 거부하고, realm이 chain id를 확인해 줄 때까지 아무것도 받지 않는다.
 - 운영에서는 HTTPS 리버스 프록시 뒤에서 `127.0.0.1`에 bind한다. 클라이언트 IP는 신뢰하는 프록시에서만 가져온다.
 - 오류와 로그의 URL은 scheme과 host만 남긴다. RPC, 인덱서, webhook URL에 토큰이 들어 있는 경우가 많기 때문이다.
-- rate limit, 스트림 한도, 잔고 게이트, 체인 실패 예산이 클라이언트 하나가 키퍼에게 쓰게 할 수 있는 비용을 제한한다. [operations.ko.md](operations.ko.md)를 본다.
+- rate limit, 스트림 한도, 잔고 게이트, 체인 실패 예산이 클라이언트 하나가 키퍼에게 쓰게 할 수 있는 비용을 제한한다. rate limit 표가 가득 차도 새 클라이언트를 막지 않고, 네트워크별로 한도를 나눠 쓰게 한다. 잔고 게이트는 네이티브 `ugnot` 코인만 세고, dev가 아닌 체인에서는 잔고를 읽지 못하는 동안 claim을 거절한다. [operations.ko.md](operations.ko.md)를 본다.

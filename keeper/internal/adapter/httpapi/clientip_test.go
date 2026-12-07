@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -248,8 +249,9 @@ func TestRateLimiter_TokenBucket(t *testing.T) {
 	}
 }
 
-// At most maxKeys buckets exist: a new client is refused, without a
-// bucket, while every one is in use; known clients keep their allowance.
+// At most maxKeys buckets exist. While every one is in use, a new client
+// shares an overflow bucket with its network (IPv4 /24, IPv6 /32) instead
+// of being refused; known clients keep their own allowance.
 func TestRateLimiter_BoundedKeys(t *testing.T) {
 	clk := time.Unix(1_800_000_000, 0)
 	lim := NewRateLimiter(2, time.Minute, 2)
@@ -262,8 +264,21 @@ func TestRateLimiter_BoundedKeys(t *testing.T) {
 		}
 	}
 
-	if lim.Allow("198.51.100.4") || lim.Allow("2001:db8:1:1::/64") {
-		t.Fatal("a new client was allowed with every bucket in use")
+	// 198.51.100.0/24 shares 2*overflowFactor requests among its new
+	// clients.
+	for i := range 2 * overflowFactor {
+		if !lim.Allow("198.51.100." + strconv.Itoa(10+i)) {
+			t.Fatalf("new client %d of the /24 refused", i)
+		}
+	}
+
+	if lim.Allow("198.51.100.200") {
+		t.Fatal("the /24's overflow bucket went over its limit")
+	}
+
+	// Another network, and an IPv6 client, get overflow buckets of their own.
+	if !lim.Allow("203.0.113.9") || !lim.Allow("2001:db8:1:1::/64") || !lim.Allow("2001:db8:9:1::/64") {
+		t.Fatal("a new client of another network was refused")
 	}
 
 	if !lim.Allow("198.51.100.1") {
@@ -271,11 +286,12 @@ func TestRateLimiter_BoundedKeys(t *testing.T) {
 	}
 
 	lim.mu.Lock()
-	n := len(lim.buckets)
+	n, over := len(lim.buckets), len(lim.over)
+	_, v6 := lim.over["2001:db8::/32"]
 	lim.mu.Unlock()
 
-	if n != 3 {
-		t.Fatalf("%d buckets", n)
+	if n != 3 || over != 3 || !v6 {
+		t.Fatalf("%d buckets, %d overflow buckets", n, over)
 	}
 
 	// Once buckets are full again they make room.
@@ -283,5 +299,61 @@ func TestRateLimiter_BoundedKeys(t *testing.T) {
 
 	if !lim.Allow("198.51.100.4") {
 		t.Fatal("no room after the buckets refilled")
+	}
+
+	lim.mu.Lock()
+	_, own := lim.buckets["198.51.100.4"]
+	over = len(lim.over)
+	lim.mu.Unlock()
+
+	if !own || over != 0 {
+		t.Fatalf("own bucket %v, %d overflow buckets", own, over)
+	}
+}
+
+// The overflow buckets are bounded too: past maxOver networks every new
+// client shares one last bucket.
+func TestRateLimiter_OverflowIsBounded(t *testing.T) {
+	clk := time.Unix(1_800_000_000, 0)
+	lim := NewRateLimiter(1, time.Minute, 0)
+	lim.now = func() time.Time { return clk }
+	lim.maxKeys, lim.maxOver = 1, 2
+
+	for _, k := range []string{"192.0.2.1", "198.51.100.1", "203.0.113.1"} {
+		if !lim.Allow(k) {
+			t.Fatalf("%s refused", k)
+		}
+	}
+
+	for i := range overflowFactor {
+		if !lim.Allow("10.0." + strconv.Itoa(i) + ".1") {
+			t.Fatalf("shared bucket: client %d refused", i)
+		}
+	}
+
+	if lim.Allow("10.9.9.9") || lim.Allow("not-an-ip") {
+		t.Fatal("the shared bucket went over its limit")
+	}
+
+	lim.mu.Lock()
+	n, over := len(lim.buckets), len(lim.over)
+	lim.mu.Unlock()
+
+	if n != 1 || over != 3 { // two networks and the shared bucket
+		t.Fatalf("%d buckets, %d overflow buckets", n, over)
+	}
+}
+
+func TestNetworkKey(t *testing.T) {
+	for key, want := range map[string]string{
+		"198.51.100.7":      "198.51.100.0/24",
+		"2001:db8:1:2::/64": "2001:db8::/32",
+		"::ffff:192.0.2.9":  "192.0.2.0/24",
+		"203.0.113.9:443":   overflowAll,
+		"":                  overflowAll,
+	} {
+		if got := networkKey(key); got != want {
+			t.Errorf("%q: %q, want %q", key, got, want)
+		}
 	}
 }

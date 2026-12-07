@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jinoosss/coo/keeper/internal/domain"
 	"github.com/jinoosss/coo/keeper/internal/port"
 	"github.com/jinoosss/coo/keeper/internal/service"
 )
@@ -59,6 +60,25 @@ func TestHealthzAndReadyz(t *testing.T) {
 
 		if w.Code != code || r.Status != "low_balance" || r.Balance != "5" || r.MinBalance != "10" ||
 			r.Keeper != "g1keeper" {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+
+	// Unreadable for several checks in a row: not ready either.
+	unknown := service.BalanceStatus{
+		Balance: 50, MinBalance: 10, Known: true, Failures: 3, Unreadable: true, Err: "rpc down",
+		Reason: domain.ReasonBalanceUnknown,
+	}
+	h = NewHandler(Deps{Claims: &fakeClaims{}, Health: fakeHealth{unknown}})
+
+	for path, code := range map[string]int{"/healthz": 200, "/readyz": 503} {
+		w := do(h, "GET", path, "", nil)
+
+		var r HealthResponse
+
+		decodeBody(t, w, &r)
+
+		if w.Code != code || r.Status != "balance_unknown" || r.BalanceError != "rpc down" {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
 		}
 	}

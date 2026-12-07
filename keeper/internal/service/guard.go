@@ -190,13 +190,13 @@ func (g *SharedGuard) Precheck(campaignID uint64, recipient string, p domain.Cla
 	return exp, nil
 }
 
-// Check runs every bot check of one shared claim: Precheck, Human, then
-// Take. The returned release func gives the per-IP slot back when the claim
-// then fails.
+// Check runs every bot check of one shared claim: Use (which prechecks),
+// Human, then Take. The returned release func gives the per-IP slot back
+// when the claim then fails.
 func (g *SharedGuard) Check(
 	ctx context.Context, campaignID uint64, recipient string, p domain.ClaimProof,
 ) (func(), error) {
-	if _, err := g.Precheck(campaignID, recipient, p); err != nil {
+	if err := g.Use(campaignID, recipient, p); err != nil {
 		return nil, err
 	}
 
@@ -204,12 +204,45 @@ func (g *SharedGuard) Check(
 		return nil, err
 	}
 
-	return g.Take(campaignID, recipient, p)
+	return g.Take(campaignID, p)
+}
+
+// Use prechecks the challenge and uses it up, before the human
+// verification: one solved challenge buys at most one Turnstile check,
+// whatever happens to the claim next. The challenge stays used even when
+// the claim then fails (the client fetches a new one); only the per-IP
+// slot that Take adds is given back.
+func (g *SharedGuard) Use(campaignID uint64, recipient string, p domain.ClaimProof) error {
+	exp, err := g.Precheck(campaignID, recipient, p)
+	if err != nil {
+		return err
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.gc(g.o.Now())
+
+	if _, dup := g.used[p.Challenge]; dup {
+		return errChallengeUsed()
+	}
+
+	// Stored before it takes effect: a challenge the store did not record
+	// could be replayed after a restart.
+	if g.o.Store != nil {
+		if err := g.o.Store.UseChallenge(p.Challenge, exp, nil); err != nil {
+			return domain.Errorf(domain.CodeUnavailable, "bot check state unavailable: %s", domain.Redact(err.Error()))
+		}
+	}
+
+	g.used[p.Challenge] = exp
+
+	return nil
 }
 
 // Human verifies the claim's human-verification token (no-op without a
 // captcha verifier): it must have been solved for this claim's challenge
-// (CaptchaData). A token is single use: call it once per claim.
+// (CaptchaData). A token is single use: call it once per claim, after Use.
 func (g *SharedGuard) Human(ctx context.Context, p domain.ClaimProof) error {
 	if g.o.Captcha == nil {
 		return nil
@@ -231,23 +264,19 @@ func (g *SharedGuard) Human(ctx context.Context, p domain.ClaimProof) error {
 	return nil
 }
 
-// Take prechecks the challenge, then uses it up and takes a per-IP slot.
-// The returned release func gives the slot back when the claim then fails.
-func (g *SharedGuard) Take(campaignID uint64, recipient string, p domain.ClaimProof) (func(), error) {
+// Take takes a per-IP slot for a claim whose challenge Use took. The
+// returned release func gives the slot back when the claim then fails.
+func (g *SharedGuard) Take(campaignID uint64, p domain.ClaimProof) (func(), error) {
 	now := g.o.Now()
-
-	exp, err := g.Precheck(campaignID, recipient, p)
-	if err != nil {
-		return nil, err
-	}
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	g.gc(now)
 
-	if _, dup := g.used[p.Challenge]; dup {
-		return nil, errChallengeUsed()
+	exp, used := g.used[p.Challenge]
+	if !used || !now.Before(exp) {
+		return nil, domain.Errorf(domain.CodeChallenge, "challenge expired, fetch a new one")
 	}
 
 	// The slots this claim takes, as they are after it: the client's, and
@@ -278,8 +307,11 @@ func (g *SharedGuard) Take(campaignID uint64, recipient string, p domain.ClaimPr
 		}
 	}
 
-	// Stored before it takes effect: a challenge the store did not record
-	// could be replayed after a restart.
+	if len(slots) == 0 {
+		return func() {}, nil
+	}
+
+	// Stored before it takes effect: a restart must not reset the limit.
 	if g.o.Store != nil {
 		stored := make(map[string]port.GuardSlot, len(slots))
 		for k, s := range slots {
@@ -291,8 +323,6 @@ func (g *SharedGuard) Take(campaignID uint64, recipient string, p domain.ClaimPr
 		}
 	}
 
-	g.used[p.Challenge] = exp
-
 	keys := make([]string, 0, len(slots))
 	for k, s := range slots {
 		g.perIP[k] = &s
@@ -302,7 +332,7 @@ func (g *SharedGuard) Take(campaignID uint64, recipient string, p domain.ClaimPr
 	return func() { g.giveBack(keys) }, nil
 }
 
-// isUsed reports whether a challenge was already used (read only: Take
+// isUsed reports whether a challenge was already used (read only: Use
 // marks it).
 func (g *SharedGuard) isUsed(challenge string) bool {
 	g.mu.Lock()

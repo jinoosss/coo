@@ -134,6 +134,29 @@ func TestLoad_RelayCheckIntervals(t *testing.T) {
 	}
 }
 
+// Three failed balance checks in a row make the balance unreadable by
+// default; the count is 1..100.
+func TestLoad_BalanceFailures(t *testing.T) {
+	c, err := Load()
+	if err != nil || c.BalanceFailAfter != 3 {
+		t.Fatalf("default: %d %v", c.BalanceFailAfter, err)
+	}
+
+	t.Setenv("COO_BALANCE_FAILURES", "5")
+
+	if c, err = Load(); err != nil || c.BalanceFailAfter != 5 {
+		t.Fatalf("set: %d %v", c.BalanceFailAfter, err)
+	}
+
+	for _, bad := range []string{"0", "-1", "101", "x"} {
+		t.Setenv("COO_BALANCE_FAILURES", bad)
+
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "COO_BALANCE_FAILURES") {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+}
+
 // COO_MAX_DEPOSIT has no default: unset, Claim messages carry no cap. When
 // set it must be a positive amount of ugnot.
 func TestLoad_MaxDeposit(t *testing.T) {

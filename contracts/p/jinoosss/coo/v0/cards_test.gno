@@ -89,88 +89,16 @@ func TestCardStore_Corrupt(t *testing.T) {
 	expectPanic(t, "corrupt card group", func() { cards.Get(c, 0) })
 }
 
-func TestCardStore_AddSlots(t *testing.T) {
-	cards := newCardStore()
-	shared := savedCampaign(t, campaign.ModeShared, 40, 40, 1)
-
-	// Gifts 3..36 span groups 0 (13 slots), 1 (16) and 2 (5).
-	cards.AddSlots(shared, 3, 37)
-	expectInt(t, 3, int64(cards.slots.Size()))
-	expectInt(t, 13*4, int64(len(cards.slotGroupAt(cards.groupKey(shared, 0)).padding)))
-	expectInt(t, 16*4, int64(len(cards.slotGroupAt(cards.groupKey(shared, 16)).padding)))
-	expectInt(t, 5*4, int64(len(cards.slotGroupAt(cards.groupKey(shared, 32)).padding)))
-
-	// More gifts in a partly filled group append to it.
-	cards.AddSlots(shared, 37, 40)
-	expectInt(t, 3, int64(cards.slots.Size()))
-	expectInt(t, 8*4, int64(len(cards.slotGroupAt(cards.groupKey(shared, 32)).padding)))
-	expectString(t, strings.Repeat("0", 8*4), cards.slotGroupAt(cards.groupKey(shared, 32)).padding)
-
-	// An exact group.
-	cards.AddSlots(shared, 48, 64)
-	expectInt(t, 16*4, int64(len(cards.slotGroupAt(cards.groupKey(shared, 48)).padding)))
-
-	cards.AddSlots(shared, 70, 70)
-	cards.AddSlots(shared, 71, 70)
-	expectInt(t, 4, int64(cards.slots.Size()))
-
-	expectPanic(t, "slot range out of bounds", func() { cards.AddSlots(shared, -1, 3) })
-	expectPanic(t, "slot range out of bounds", func() {
-		cards.AddSlots(shared, 0, campaign.MaxLinksPerCampaign+1)
-	})
-
-	fixed := savedCampaign(t, campaign.ModeFixed, 40, 40, 2)
-	cards.AddSlots(fixed, 0, 40)
-
-	withoutCards := savedCampaign(t, campaign.ModeShared, 40, 40, 3)
-	withoutCards.CardLength = 0
-	cards.AddSlots(withoutCards, 0, 40)
-	expectInt(t, 4, int64(cards.slots.Size()))
-
-	cards.slots.Set(cards.groupKey(shared, 80), "corrupt")
-	expectPanic(t, "corrupt slot group", func() { cards.AddSlots(shared, 80, 81) })
-}
-
-func TestCardStore_TakeSlot(t *testing.T) {
-	cards := newCardStore()
-	shared := savedCampaign(t, campaign.ModeShared, 40, 40, 1)
-	cards.AddSlots(shared, 0, 18)
-
-	for index := int64(0); index < 15; index++ {
-		cards.TakeSlot(shared, index)
-	}
-
-	expectInt(t, 4, int64(len(cards.slotGroupAt(cards.groupKey(shared, 0)).padding)))
-
-	// The last slot of a group takes its node with it.
-	cards.TakeSlot(shared, 15)
-	expectTrue(t, cards.slotGroupAt(cards.groupKey(shared, 15)) == nil, "group 0 removed")
-	expectInt(t, 1, int64(cards.slots.Size()))
-
-	cards.TakeSlot(shared, 16)
-	cards.TakeSlot(shared, 17)
-	expectInt(t, 0, int64(cards.slots.Size()))
-	expectPanic(t, "missing claim slot", func() { cards.TakeSlot(shared, 18) })
-
-	withoutCards := savedCampaign(t, campaign.ModeShared, 40, 40, 2)
-	withoutCards.CardLength = 0
-	cards.TakeSlot(withoutCards, 0)
-
-	cards.slots.Set(cards.groupKey(shared, 32), &slotGroup{padding: "00"})
-	expectPanic(t, "corrupt slot group", func() { cards.TakeSlot(shared, 32) })
-}
-
 func TestCardStore_Purge(t *testing.T) {
 	cards := newCardStore()
 	shared := savedCampaign(t, campaign.ModeShared, 40, 40, 1)
 	neighbour := savedCampaign(t, campaign.ModeShared, 40, 40, 2)
 
-	cards.AddSlots(shared, 0, 20)
 	cards.Put(shared, 0, testCard)
 	cards.Put(shared, 20, testCard)
 	cards.Put(neighbour, 0, testCard)
 
-	expectInt(t, 4, int64(removeCampaignKeys(cards.cards, shared, 10)+removeCampaignKeys(cards.slots, shared, 10)))
+	expectInt(t, 2, int64(removeCampaignKeys(cards.cards, shared, 10)))
 	expectString(t, "", cards.Get(shared, 0))
 	expectString(t, testCard, cards.Get(neighbour, 0))
 }

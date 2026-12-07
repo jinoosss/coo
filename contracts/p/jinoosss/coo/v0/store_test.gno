@@ -209,8 +209,6 @@ func TestStore_OpenShardDepths(t *testing.T) {
 	shared := openCampaign(t, s, campaign.ModeShared, shallowShardsAbove+1, shallowShardsAbove+1)
 	expectInt(t, 1, int64(shared.ShardDepth))
 	expectInt(t, int64(len(bech32Alphabet)), int64(s.claimants.sets.Size()))
-	// 129 slots: 8 full groups of 16 and one of a single slot.
-	expectInt(t, 9, int64(s.cards.slots.Size()))
 }
 
 func TestShardDepthFor(t *testing.T) {
@@ -229,12 +227,10 @@ func TestStore_TopUp(t *testing.T) {
 	s.TopUp(c, shallowShardsAbove-18, shallowShardsAbove-18, startTime)
 	expectInt(t, 0, int64(c.ShardDepth))
 	expectInt(t, shallowShardsAbove, s.Reserves().Of(campaign.NativeDenom))
-	expectInt(t, shallowShardsAbove, slotCount(s, c))
 
 	s.TopUp(c, 1, 1, startTime)
 	expectInt(t, 1, int64(c.ShardDepth))
 	expectInt(t, shallowShardsAbove+1, s.Reserves().Of(campaign.NativeDenom))
-	expectInt(t, shallowShardsAbove+1, slotCount(s, c))
 	expectInt(t, int64(len(bech32Alphabet)), int64(s.claimants.sets.Size()))
 
 	// Going deep spreads only the links: the claimant sets stay.
@@ -601,7 +597,7 @@ func TestStore_ClaimSingleUse(t *testing.T) {
 	stored := s.Link(c, testKey("a", "1"))
 	expectTrue(t, stored.Claimed && stored.Recipient == carol && stored.Keeper == bob, "claim stored")
 	expectInt(t, startTime+5, stored.ClaimedAt)
-	expectString(t, "", s.Card(c, stored))
+	expectString(t, testCard, s.Card(c, stored)) // the card stays until Purge
 	expectInt(t, 1, c.ClaimedCount)
 	expectInt(t, 3, c.GiftReserve)
 	expectInt(t, 3, s.Reserves().Of(campaign.NativeDenom))
@@ -656,21 +652,20 @@ func TestStore_ClaimShared(t *testing.T) {
 
 	_, err := s.AddLinks(c, newEntries(c, testKey("a", "1")), startTime)
 	expectNoError(t, err)
-	expectInt(t, 1, int64(s.cards.slots.Size()))
 
 	link := s.Link(c, testKey("a", "1"))
 	card, err := s.Claim(c, link, carol, bob, startTime, 1)
 	expectNoError(t, err)
 	expectString(t, testCard, card)
 	expectTrue(t, !link.Claimed, "a shared link stays open")
-	expectInt(t, int64(len(testCard)), int64(len(s.cards.slotGroupAt(s.cards.groupKey(c, 0)).padding)))
 
 	_, err = s.Claim(c, link, carol, bob, startTime, 1)
 	expectError(t, err, fault.CodeAlreadyClaimed, "already claimed from the shared link")
 
 	_, err = s.Claim(c, link, alice, bob, startTime, 1)
 	expectNoError(t, err)
-	expectInt(t, 0, int64(s.cards.slots.Size()))
+	expectInt(t, 2, c.WindowClaims)
+	expectInt(t, startTime, c.WindowStart)
 
 	_, err = s.Claim(c, link, bob, bob, startTime, 1)
 	expectError(t, err, fault.CodeAlreadyClaimed, "all gifts of this shared link are taken")
@@ -697,15 +692,12 @@ func TestStore_Close(t *testing.T) {
 	expectInt(t, 0, c.GiftReserve)
 	expectInt(t, 2, s.Reserves().Of(campaign.NativeDenom))
 	expectTrue(t, s.Link(c, testKey("a", "1")) != nil, "links kept until purged")
-	expectInt(t, 9, int64(s.links.buckets.Size()+s.claimants.sets.Size()+s.cards.cards.Size()+s.cards.slots.Size()))
+	expectInt(t, 6, int64(s.links.buckets.Size()+s.claimants.sets.Size()+s.cards.cards.Size()))
 
-	// 1 link bucket, 1 claimant set, 1 card group and 2 slot groups, in pages of 2.
+	// 1 link bucket, 1 claimant set and 1 card group, in pages of 2.
 	deleted, done := s.Purge(c, 2)
 	expectInt(t, 2, int64(deleted))
 	expectTrue(t, !done && !c.Purged, "first page")
-	deleted, done = s.Purge(c, 2)
-	expectInt(t, 2, int64(deleted))
-	expectTrue(t, !done, "second page")
 	deleted, done = s.Purge(c, 2)
 	expectInt(t, 1, int64(deleted))
 	expectTrue(t, done && c.Purged, "purged")
@@ -717,7 +709,7 @@ func TestStore_Close(t *testing.T) {
 
 	// The other campaign is untouched.
 	expectString(t, testCard, s.Card(other, s.Link(other, testKey("a", "1"))))
-	expectInt(t, 4, int64(s.links.buckets.Size()+s.claimants.sets.Size()+s.cards.cards.Size()+s.cards.slots.Size()))
+	expectInt(t, 3, int64(s.links.buckets.Size()+s.claimants.sets.Size()+s.cards.cards.Size()))
 
 	_, err = s.AddLinks(c, newEntries(c, testKey("c", "1")), startTime)
 	expectError(t, err, fault.CodeInactive, "closed")
@@ -734,10 +726,41 @@ func TestStore_Close(t *testing.T) {
 	expectPanic(t, "purge limit must be positive", func() { s.Purge(other, 0) })
 
 	// A purge that deletes exactly what is left completes.
-	deleted, done = s.Purge(other, 4)
-	expectInt(t, 4, int64(deleted))
+	deleted, done = s.Purge(other, 3)
+	expectInt(t, 3, int64(deleted))
 	expectTrue(t, done && other.Purged, "other purged")
-	expectInt(t, 0, int64(s.links.buckets.Size()+s.claimants.sets.Size()+s.cards.cards.Size()+s.cards.slots.Size()))
+	expectInt(t, 0, int64(s.links.buckets.Size()+s.claimants.sets.Size()+s.cards.cards.Size()))
+}
+
+func TestStore_ClaimFees(t *testing.T) {
+	s := New()
+	params := campaign.Params{
+		Creator: alice, Title: "Gifts", Asset: campaign.NativeDenom, Mode: campaign.ModeFixed.String(),
+		Pot: 4, MaxClaims: 4, ClaimEnd: endTime, CardLength: len(testCard), ClaimFee: 10,
+	}
+	c, err := campaign.New(params, startTime)
+	expectNoError(t, err)
+
+	// Open books the pot and the claim fees of every gift as ugnot reserves.
+	s.Open(c)
+	expectInt(t, 40, c.FeeReserve)
+	expectInt(t, 44, s.Reserves().Of(campaign.NativeDenom))
+
+	s.TopUp(c, 1, 1, startTime)
+	expectInt(t, 50, c.FeeReserve)
+	expectInt(t, 55, s.Reserves().Of(campaign.NativeDenom))
+
+	expectInt(t, 10, s.PayClaimFee(c))
+	expectInt(t, 40, c.FeeReserve)
+	expectInt(t, 45, s.Reserves().Of(campaign.NativeDenom))
+
+	// Close refunds the unpaid fees in full with the gifts.
+	s.Close(c, alice, startTime, c.GiftReserve)
+	expectInt(t, 40, c.RefundedFee)
+	expectInt(t, 0, c.FeeReserve)
+	expectInt(t, 0, s.Reserves().Of(campaign.NativeDenom))
+	expectPanic(t, "claim fee exceeds the fee reserve", func() { s.PayClaimFee(c) })
+	expectPanic(t, "nil campaign", func() { s.PayClaimFee(nil) })
 }
 
 // addError is the error of an AddLinks result.
@@ -748,19 +771,6 @@ func addError(_ int64, err error) error {
 // claimError is the error of a Claim result.
 func claimError(_ string, err error) error {
 	return err
-}
-
-// slotCount is the number of claim slots stored for c.
-func slotCount(s *Store, c *campaign.Campaign) int64 {
-	total := 0
-
-	s.cards.slots.Iterate(decimalKey(c.ID)+keySeparator, decimalKey(c.ID)+"0", func(_ string, value any) bool {
-		total += len(value.(*slotGroup).padding)
-
-		return false
-	})
-
-	return int64(total / c.CardLength)
 }
 
 // insertCampaign saves a new fixed campaign of creator.

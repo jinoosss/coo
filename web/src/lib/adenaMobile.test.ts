@@ -1,7 +1,7 @@
 import { base64urlnopad } from '@scure/base';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { answeredAddress, broadcastRequest, connectRequest, dropExpiredRequest, failureOf, forgetRequestFor, PENDING_KEY, pendingRequest, REQUEST_TTL_MS, splitResponse, takeMobileResponse } from './adenaMobile';
+import { ADDRESS_KEY, answeredAddress, broadcastRequest, connectRequest, dropExpiredRequest, dropRequestUnlessFor, failureOf, forgetRequestFor, mobileAddress, PENDING_KEY, pendingRequest, REQUEST_TTL_MS, saveMobileAddress, splitResponse, takeMobileResponse } from './adenaMobile';
 import { utf8Decode, utf8Encode } from './bytes';
 
 const ME = 'g1xhfpu0kgcqf549pufg9r6apx5fxyzmjrkp7mgq';
@@ -144,6 +144,41 @@ describe('Adena mobile deep links', () => {
     expect(pendingRequest()).not.toBeNull();
     forgetRequestFor('7', FROM.link);
     expect(localStorage.getItem(PENDING_KEY)).toBeNull();
+  });
+
+  it('drops a request kept for another link before a third-party script loads', () => {
+    connectRequest('test-1', FROM);
+    dropRequestUnlessFor('7', FROM.link);
+    expect(pendingRequest()).not.toBeNull();
+    dropRequestUnlessFor('7', '#k=other');
+    expect(localStorage.getItem(PENDING_KEY)).toBeNull();
+    connectRequest('test-1', FROM);
+    dropRequestUnlessFor('8', FROM.link);
+    expect(localStorage.getItem(PENDING_KEY)).toBeNull();
+    dropRequestUnlessFor('8', FROM.link); // nothing kept: nothing to do
+  });
+
+  it('fills claim forms with the shared address only while it is fresh', () => {
+    const t0 = 1_700_000_000_000;
+    saveMobileAddress(ME, t0);
+    expect(mobileAddress(t0)).toBe(ME);
+    expect(mobileAddress(t0 + REQUEST_TTL_MS - 1)).toBe(ME);
+    // Expired: dropped, and gone for every later read.
+    expect(mobileAddress(t0 + REQUEST_TTL_MS)).toBe('');
+    expect(localStorage.getItem(ADDRESS_KEY)).toBeNull();
+    expect(mobileAddress(t0)).toBe('');
+    // App start drops an expired one too.
+    saveMobileAddress(EVE, t0);
+    dropExpiredRequest(t0 + 1000);
+    expect(mobileAddress(t0 + 1000)).toBe(EVE);
+    dropExpiredRequest(t0 + REQUEST_TTL_MS + 1);
+    expect(localStorage.getItem(ADDRESS_KEY)).toBeNull();
+    // An address saved without a time (an older version), from the future, or not an address: dropped.
+    for (const raw of [ME, JSON.stringify({ address: ME }), JSON.stringify({ address: ME, savedAt: t0 + 60_000 }), JSON.stringify({ address: 'g1nope', savedAt: t0 }), '{']) {
+      localStorage.setItem(ADDRESS_KEY, raw);
+      expect(mobileAddress(t0), raw).toBe('');
+      expect(localStorage.getItem(ADDRESS_KEY)).toBeNull();
+    }
   });
 
   it('ignores a malformed answer', () => {

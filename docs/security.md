@@ -121,10 +121,10 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 
 ### On the claim page
 
-- The page reads the secret from `#k=`, moves it to `sessionStorage` and removes it from the address bar and from the tab's history entry (`history.replaceState`). A reload in the same tab still works; closing the tab forgets it.
+- The page reads the secret from `#k=`, moves it to `sessionStorage` and removes it from the address bar and from the tab's history entry (`history.replaceState`). A reload in the same tab still works; closing the tab forgets it. The page also deletes it from `sessionStorage` once the link can no longer be claimed: claimed, revoked, a shared QR with every claim taken, or a closed campaign.
 - The browser may already have saved the full URL, fragment included, in its global history (and synced it to other devices) before the page runs. The page cannot remove that copy.
 - `Referrer-Policy: no-referrer` keeps the claim URL out of outgoing requests (the fragment is never sent anyway).
-- **Adena mobile hand-off.** When the recipient fetches an address from the Adena app, the callback URL names the claim page only, never the link secret. The request id, purpose and fragment wait in `localStorage` for 30 minutes, and are deleted once answered, once that link's gift is claimed, or at the next app start after they expire; a returned `?response=` is accepted only if it matches that id, and the address it carries is used only after the recipient confirms it.
+- **Adena mobile hand-off.** When the recipient fetches an address from the Adena app, the callback URL names the claim page only, never the link secret. The request id, purpose and fragment wait in `localStorage` for 30 minutes, and are deleted once answered, once that link's gift is claimed, before a claim page of another link loads Turnstile, or at the next app start after they expire; a returned `?response=` is accepted only if it matches that id, and the address it carries is used only after the recipient confirms it. A confirmed address fills claim forms for the same 30 minutes, then is deleted, so a later visit on a shared device does not offer it.
 
 ### Through the keeper
 

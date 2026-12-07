@@ -121,10 +121,10 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 
 ### claim 페이지에서
 
-- 페이지는 `#k=`에서 비밀값을 읽어 `sessionStorage`로 옮기고, 주소창과 그 탭의 history 항목에서 지운다(`history.replaceState`). 같은 탭에서 새로고침해도 동작하고, 탭을 닫으면 잊는다.
+- 페이지는 `#k=`에서 비밀값을 읽어 `sessionStorage`로 옮기고, 주소창과 그 탭의 history 항목에서 지운다(`history.replaceState`). 같은 탭에서 새로고침해도 동작하고, 탭을 닫으면 잊는다. 링크를 더 받을 수 없게 되면(받음, 철회, shared QR의 claim이 모두 끝남, 캠페인 종료) 페이지가 `sessionStorage`에서도 지운다.
 - 페이지가 실행되기 전에 브라우저가 fragment를 포함한 전체 URL을 전역 방문 기록에 이미 저장했을 수 있다(다른 기기로 동기화했을 수도 있다). 페이지는 그 사본을 지울 수 없다.
 - `Referrer-Policy: no-referrer`로 claim URL이 외부 요청에 실리지 않게 한다(fragment는 어차피 전송되지 않는다).
-- **Adena 모바일 연동.** 수령인이 Adena 앱에서 주소를 가져올 때, callback URL에는 claim 페이지만 들어가고 링크 비밀값은 절대 들어가지 않는다. 요청 id, 목적, fragment는 `localStorage`에서 30분 동안 기다리고, 답을 받았을 때, 그 링크의 선물을 받았을 때, 또는 만료 뒤 앱이 다시 시작될 때 지운다. 돌아온 `?response=`는 그 id와 맞을 때만 받고, 거기 담긴 주소는 수령인이 확인한 뒤에만 쓴다.
+- **Adena 모바일 연동.** 수령인이 Adena 앱에서 주소를 가져올 때, callback URL에는 claim 페이지만 들어가고 링크 비밀값은 절대 들어가지 않는다. 요청 id, 목적, fragment는 `localStorage`에서 30분 동안 기다리고, 답을 받았을 때, 그 링크의 선물을 받았을 때, 다른 링크의 claim 화면이 Turnstile을 불러오기 전, 또는 만료 뒤 앱이 다시 시작될 때 지운다. 돌아온 `?response=`는 그 id와 맞을 때만 받고, 거기 담긴 주소는 수령인이 확인한 뒤에만 쓴다. 확인한 주소는 같은 30분 동안 claim 양식을 채우고 그 뒤에는 지우므로, 함께 쓰는 기기에서 나중에 방문해도 그 주소를 내놓지 않는다.
 
 ### 키퍼를 통한 claim
 

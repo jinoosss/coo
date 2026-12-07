@@ -11,7 +11,7 @@ import { t as tr } from '../i18n/core';
 import { useI18n } from '../i18n/react';
 import { claimMessage, cooCalls, decodeSeed, hasOption, linkUrl, parseLinkFragment, parseTxNumber, seedToPubKey, signClaim, cardRefund, type LinkState } from '../lib/coo';
 import { describeError } from '../lib/errors';
-import { isValidAddress, normalizeAddress } from '../lib/keys';
+import { normalizeAddress } from '../lib/keys';
 import { PIN_DIGITS, signingSeed } from '../lib/linkKeys';
 import { challengeCData, MAX_POW_BITS, solvePow } from '../lib/pow';
 import { openSeal } from '../lib/seal';
@@ -21,10 +21,10 @@ import { coo, keeper, rpc } from '../services';
 import { chainFee } from '../lib/fee';
 import { selfClaimGas } from '../lib/claimGas';
 import { simulate } from '../lib/simulate';
-import { localStore, sessionStore } from '../lib/storage';
 import { useWallet } from '../wallet/WalletContext';
 import { AdenaInstall, useAdenaInstalled } from '../wallet/AdenaInstall';
-import { answeredAddress, broadcastRequest, connectRequest, failureOf, forgetRequestFor, isMobileDevice, openAdenaApp, takeMobileResponse, type MobileAnswer } from '../lib/adenaMobile';
+import { answeredAddress, broadcastRequest, connectRequest, dropRequestUnlessFor, failureOf, forgetRequestFor, isMobileDevice, mobileAddress, openAdenaApp, saveMobileAddress, takeMobileResponse, type MobileAnswer } from '../lib/adenaMobile';
+import { forgetLinkSecret, linkSpent, takeLinkSecret } from '../lib/claimSecret';
 import { WalletMenu } from '../wallet/WalletMenu';
 import { isTiers } from '../lib/tiers';
 
@@ -121,6 +121,11 @@ function ClaimView({ id, answer }: { id: string; answer: MobileAnswer | null }) 
   useEffect(() => {
     if (done && secret) forgetRequestFor(id, `#k=${secret}`);
   }, [done, id, secret]);
+  // Claimed, revoked or used up: the tab no longer keeps the link secret (the page still holds it).
+  const spent = linkSpent({ done: !!done, campaign, link: link.data ?? null });
+  useEffect(() => {
+    if (spent) forgetLinkSecret(id);
+  }, [spent, id]);
   // Shared QR with Turnstile: the keeper's challenge comes first, and the widget is
   // bound to it (cData = sha256 of the challenge), so the token proves the check for
   // this very challenge. Both are single use: every submit gets a new pair.
@@ -136,6 +141,8 @@ function ClaimView({ id, answer }: { id: string; answer: MobileAnswer | null }) 
   const [captcha, setCaptcha] = useState<{ token: string; challenge: string } | null>(null);
   useEffect(() => {
     if (!captchaKey) return;
+    // Before Turnstile's script loads: no Adena app request kept for another link (it holds that link's secret).
+    dropRequestUnlessFor(id, secret ? `#k=${secret}` : '');
     let live = true;
     setCaptcha(null);
     setChallengeErr('');
@@ -146,7 +153,7 @@ function ClaimView({ id, answer }: { id: string; answer: MobileAnswer | null }) 
     return () => {
       live = false;
     };
-  }, [captchaKey, id, challengeGen]);
+  }, [captchaKey, id, secret, challengeGen]);
   const onCaptcha = useCallback((token: string) => setCaptcha(token && challenge ? { token, challenge: challenge.challenge } : null), [challenge]);
   // Stops a running proof of work when the page goes away.
   const powAbort = useRef<AbortController | null>(null);
@@ -158,7 +165,7 @@ function ClaimView({ id, answer }: { id: string; answer: MobileAnswer | null }) 
   }, [wallet.address]);
 
   // Adena mobile: the address the app shared last (kept for the next gift), and its answer to this page.
-  const [mobileAddr, setMobileAddr] = useState(loadMobileAddress);
+  const [mobileAddr, setMobileAddr] = useState(() => mobileAddress());
   const [mobileNote, setMobileNote] = useState('');
   // An address the app just shared: used only once the user accepts it.
   const [offered, setOffered] = useState('');
@@ -664,31 +671,6 @@ interface TurnstileApi {
 }
 
 /**
- * Reads the link secret from the #k= fragment once, moves it to
- * sessionStorage and strips it from the address bar and from this tab's
- * history entry (replaceState). A reload in the same tab still finds it;
- * closing the tab forgets it. The browser may already have saved the full
- * URL, fragment included, in its global history (and synced it to other
- * devices) before this runs: that copy cannot be removed from here.
- */
-function takeLinkSecret(id: string, restored?: string): string | null {
-  const key = `coo:claim:${id}`;
-  const fromUrl = parseLinkFragment(location.hash);
-  if (fromUrl) {
-    // Storage blocked: the secret only lives in this page.
-    sessionStore.setItem(key, `#k=${fromUrl}`);
-    history.replaceState(history.state, '', location.pathname + location.search);
-    return fromUrl;
-  }
-  const kept = sessionStore.getItem(key);
-  if (kept) return parseLinkFragment(kept);
-  // Back from the Adena app in a new tab: the link its request was sent from.
-  const back = restored ? parseLinkFragment(restored) : null;
-  if (back) sessionStore.setItem(key, `#k=${back}`);
-  return back;
-}
-
-/**
  * Confirms a keeper claim on chain: the link claimed by `to` (a shared link:
  * `to` recorded as a claimant). Returns the amount paid (shared: 0n, the
  * caller uses the campaign's amount per claim), or null when the chain does
@@ -730,18 +712,6 @@ async function paidBySelfClaim(id: string, pubKey: string, me: string, data: str
     }
   }
   return null;
-}
-
-const MOBILE_ADDRESS = 'coo:adena-mobile:address';
-
-function loadMobileAddress(): string {
-  const a = localStore.getItem(MOBILE_ADDRESS) ?? '';
-  return isValidAddress(a) ? a : '';
-}
-
-function saveMobileAddress(a: string): void {
-  // Storage blocked: the address only fills this page.
-  localStore.setItem(MOBILE_ADDRESS, a);
 }
 
 let turnstileScript: Promise<TurnstileApi> | null = null;

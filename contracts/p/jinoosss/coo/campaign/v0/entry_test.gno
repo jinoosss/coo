@@ -1,0 +1,211 @@
+package campaign
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+
+	"gno.land/p/jinoosss/coo/fault/v0"
+	"gno.land/p/jinoosss/coo/linkkey/v0"
+)
+
+// newEntryCampaign returns a campaign of mode with cards of cardLength.
+func newEntryCampaign(t *testing.T, mode Mode, cardLength int) *Campaign {
+	t.Helper()
+
+	params := newParams(mode, 10, 2)
+	params.CardLength = cardLength
+
+	return mustNew(t, params)
+}
+
+// indexedKey is a distinct public key per index.
+func indexedKey(index int) string {
+	suffix := strconv.FormatInt(int64(index), 16)
+
+	return strings.Repeat("0", linkkey.PublicKeyLength-len(suffix)) + suffix
+}
+
+// expectMalformed fails unless parsing entries for target is refused as malformed.
+func expectMalformed(t *testing.T, target *Campaign, entries string) {
+	t.Helper()
+
+	_, err := target.ParseEntries(entries)
+	expectError(t, err, fault.CodeInvalidArgument, "links of this campaign are "+target.EntryFormat()+" (seal: 48")
+}
+
+func TestEntryFormat(t *testing.T) {
+	expectString(t, "<pubkey>", newEntryCampaign(t, ModeFixed, 0).EntryFormat())
+	expectString(t, "<pubkey>:<card>", newEntryCampaign(t, ModeShared, 4).EntryFormat())
+	expectString(t, "<pubkey>:<seal>", newEntryCampaign(t, ModeSealed, 0).EntryFormat())
+	expectString(t, "<pubkey>:<seal>:<card>", newEntryCampaign(t, ModeSealed, 4).EntryFormat())
+}
+
+func TestEntryWidth(t *testing.T) {
+	expectInt(t, 64, int64(newEntryCampaign(t, ModeFixed, 0).entryWidth()))
+	expectInt(t, 69, int64(newEntryCampaign(t, ModeFixed, 4).entryWidth()))
+	expectInt(t, 113, int64(newEntryCampaign(t, ModeSealed, 0).entryWidth()))
+	expectInt(t, 118, int64(newEntryCampaign(t, ModeSealed, 4).entryWidth()))
+	expectInt(t, 64+1+4096, int64(newEntryCampaign(t, ModeFixed, MaxCardLength).entryWidth()))
+}
+
+func TestParseEntriesMalformedMessage(t *testing.T) {
+	carded := newEntryCampaign(t, ModeFixed, 4)
+
+	_, err := carded.ParseEntries("")
+	expectError(t, err, fault.CodeInvalidArgument,
+		"links of this campaign are <pubkey>:<card> (seal: 48 hex chars, card: 4 chars), comma-separated, 1..200 per call")
+}
+
+func TestParseEntriesWidth(t *testing.T) {
+	key := publicKey("a", "1")
+	plain := newEntryCampaign(t, ModeFixed, 0)
+	expectMalformed(t, plain, "")
+	expectMalformed(t, plain, key[1:])
+	expectMalformed(t, plain, key+"1")
+	expectMalformed(t, plain, key+",")
+	expectMalformed(t, plain, ","+key)
+
+	carded := newEntryCampaign(t, ModeFixed, 4)
+	expectMalformed(t, carded, key)
+	expectMalformed(t, carded, key+":AAA")
+	expectMalformed(t, carded, key+":AAAAA")
+	expectMalformed(t, carded, key+":AAAA,")
+
+	sealed := newEntryCampaign(t, ModeSealed, 0)
+	seal := strings.Repeat("a", linkkey.SealLength)
+	expectMalformed(t, sealed, key+":"+seal[1:])
+	expectMalformed(t, sealed, key+":"+seal+"a")
+	expectMalformed(t, sealed, key)
+}
+
+func TestParseEntriesSeparators(t *testing.T) {
+	first := publicKey("a", "1")
+	second := publicKey("b", "2")
+	seal := strings.Repeat("a", linkkey.SealLength)
+
+	plain := newEntryCampaign(t, ModeFixed, 0)
+	expectMalformed(t, plain, first+";"+second)
+	expectMalformed(t, plain, first+":"+second)
+
+	carded := newEntryCampaign(t, ModeFixed, 4)
+	expectMalformed(t, carded, first+";AAAA")
+	expectMalformed(t, carded, first+":AAAA;"+second+":BBBB")
+
+	sealed := newEntryCampaign(t, ModeSealed, 4)
+	expectMalformed(t, sealed, first+";"+seal+":AAAA")
+	expectMalformed(t, sealed, first+":"+seal+";AAAA")
+	expectMalformed(t, sealed, first+":"+seal+":AAAA:"+second+":"+seal+":BBBB")
+}
+
+func TestParseEntriesPlain(t *testing.T) {
+	plain := newEntryCampaign(t, ModeFixed, 0)
+	first := publicKey("a", "1")
+	second := publicKey("b", "2")
+
+	parsed, err := plain.ParseEntries(first + "," + strings.ToUpper(second))
+	expectNoError(t, err)
+	expectInt(t, 2, int64(len(parsed)))
+	expectString(t, first, parsed[0].PublicKey)
+	expectString(t, second, parsed[1].PublicKey)
+	expectString(t, "", parsed[0].Seal+parsed[0].Card+parsed[1].Seal+parsed[1].Card)
+}
+
+func TestParseEntriesBadKeys(t *testing.T) {
+	plain := newEntryCampaign(t, ModeFixed, 0)
+
+	_, err := plain.ParseEntries(publicKey("z", "1"))
+	expectError(t, err, fault.CodeInvalidArgument, "public key is not hex")
+
+	_, err = plain.ParseEntries(publicKey("a", "1") + "," + publicKey("1", "g"))
+	expectError(t, err, fault.CodeInvalidArgument, "public key is not hex")
+
+	// Spaces inside the fixed-width key are trimmed, leaving it short.
+	_, err = plain.ParseEntries(" " + publicKey("a", "1")[1:])
+	expectError(t, err, fault.CodeInvalidArgument, "public key must be 64 hex chars")
+}
+
+func TestParseEntriesDuplicates(t *testing.T) {
+	plain := newEntryCampaign(t, ModeFixed, 0)
+	key := publicKey("a", "b")
+
+	_, err := plain.ParseEntries(key + "," + key)
+	expectError(t, err, fault.CodeInvalidArgument, "duplicate public key "+key)
+
+	// Keys are compared once normalized.
+	_, err = plain.ParseEntries(key + "," + publicKey("b", "2") + "," + strings.ToUpper(key))
+	expectError(t, err, fault.CodeInvalidArgument, "duplicate public key "+key)
+}
+
+func TestParseEntriesSeals(t *testing.T) {
+	sealed := newEntryCampaign(t, ModeSealed, 4)
+	key := publicKey("a", "1")
+
+	parsed, err := sealed.ParseEntries(strings.ToUpper(key) + ":" + strings.Repeat("A", linkkey.SealLength) + ":AbC:")
+	expectNoError(t, err)
+	expectString(t, key, parsed[0].PublicKey)
+	expectString(t, strings.Repeat("a", linkkey.SealLength), parsed[0].Seal)
+	// Cards are kept as given.
+	expectString(t, "AbC:", parsed[0].Card)
+
+	for _, seal := range []string{
+		strings.Repeat("g", linkkey.SealLength),
+		strings.Repeat("0", linkkey.SealLength-1) + " ",
+		strings.Repeat("0", linkkey.SealLength-1) + ":",
+	} {
+		_, err = sealed.ParseEntries(key + ":" + seal + ":AAAA")
+		expectError(t, err, fault.CodeInvalidArgument, "the seal must be 48 hex chars")
+	}
+
+	sealOnly := newEntryCampaign(t, ModeSealed, 0)
+	parsed, err = sealOnly.ParseEntries(key + ":" + strings.Repeat("0", linkkey.SealLength))
+	expectNoError(t, err)
+	expectString(t, strings.Repeat("0", linkkey.SealLength), parsed[0].Seal)
+	expectString(t, "", parsed[0].Card)
+}
+
+func TestParseEntriesOpaqueCards(t *testing.T) {
+	carded := newEntryCampaign(t, ModeFixed, 4)
+	first := publicKey("a", "1")
+	second := publicKey("b", "2")
+
+	parsed, err := carded.ParseEntries(first + ":,:,:," + second + ":" + first[:4])
+	expectNoError(t, err)
+	expectInt(t, 2, int64(len(parsed)))
+	expectString(t, ",:,:", parsed[0].Card)
+	expectString(t, second, parsed[1].PublicKey)
+	expectString(t, first[:4], parsed[1].Card)
+
+	parsed, err = carded.ParseEntries(first + ":,,,,")
+	expectNoError(t, err)
+	expectString(t, ",,,,", parsed[0].Card)
+}
+
+func TestParseEntriesCount(t *testing.T) {
+	plain := newEntryCampaign(t, ModeFixed, 0)
+
+	keys := make([]string, MaxLinksPerCall+1)
+	for index := range keys {
+		keys[index] = indexedKey(index)
+	}
+
+	parsed, err := plain.ParseEntries(strings.Join(keys[:MaxLinksPerCall], ","))
+	expectNoError(t, err)
+	expectInt(t, MaxLinksPerCall, int64(len(parsed)))
+	expectString(t, indexedKey(MaxLinksPerCall-1), parsed[MaxLinksPerCall-1].PublicKey)
+
+	expectMalformed(t, plain, strings.Join(keys, ","))
+	expectMalformed(t, plain, strings.Join(keys[:MaxLinksPerCall], ",")+",")
+}
+
+func TestParseEntriesLongestCards(t *testing.T) {
+	carded := newEntryCampaign(t, ModeSealed, MaxCardLength)
+	key := publicKey("a", "1")
+	entry := key + ":" + strings.Repeat("b", linkkey.SealLength) + ":" + strings.Repeat("c", MaxCardLength)
+
+	parsed, err := carded.ParseEntries(entry)
+	expectNoError(t, err)
+	expectInt(t, MaxCardLength, int64(len(parsed[0].Card)))
+
+	expectMalformed(t, carded, entry+"c")
+}

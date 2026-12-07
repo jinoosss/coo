@@ -66,7 +66,7 @@ It is not a transaction and costs nothing.
 
 ### 사이트 origin 고정
 
-메시지에는 사이트 origin이 들어가고, origin이 다르면 다른 링크가 유도된다. `VITE_SITE_ORIGIN`을 설정하면(운영에서 권장) 링크 URL과 메시지가 항상 정식 사이트를 가리키고, 다른 origin(PR 프리뷰, `*.workers.dev`)에서는 링크 생성, 등록, 복구가 **막힌다**. 그래서 실제 도메인에서 링크를 복구할 수 있고, 비슷하게 꾸민 페이지의 요청은 눈에 띄게 달라진다. 지갑은 `SignArbitrary` 요청의 origin을 검증하지 않는다. 그래서 origin 줄은 사용자가 피싱을 알아차리게 도울 뿐, 피싱을 막지는 못한다.
+메시지에는 사이트 origin이 들어가고, origin이 다르면 다른 링크가 유도된다. `VITE_SITE_ORIGIN`을 설정하면(운영에서 권장) 링크 URL과 메시지가 항상 정식 사이트를 가리키고, 다른 origin(예: 스테이징 주소)에서는 링크 생성, 등록, 복구가 **막힌다**. 그래서 실제 도메인에서 링크를 복구할 수 있고, 비슷하게 꾸민 페이지의 요청은 눈에 띄게 달라진다. 지갑은 `SignArbitrary` 요청의 origin을 검증하지 않는다. 그래서 origin 줄은 사용자가 피싱을 알아차리게 도울 뿐, 피싱을 막지는 못한다.
 
 ### PIN
 
@@ -202,11 +202,11 @@ access realm(`r/<ns>/coo/access`)은 플랫폼 권한을 갖는다. admin이 최
 
 ## 키퍼 보안 강화
 
-- 비밀값(`COO_KEEPER_MNEMONIC`, `COO_CHALLENGE_SECRET`, `COO_TURNSTILE_SECRET`, `COO_ALERT_WEBHOOK_URL`)은 root 소유의 env 파일에 둔다. 명령줄이나 저장소에는 절대 두지 않는다.
+- 비밀값(`COO_KEEPER_MNEMONIC`, `COO_CHALLENGE_SECRET`, `COO_TURNSTILE_SECRET`, `COO_ALERT_WEBHOOK_URL`)은 키퍼만 읽을 수 있는 파일에서 환경변수로 넘긴다. 명령줄이나 저장소에는 절대 두지 않는다.
 - `dev` 체인이 아니면 키퍼는 다음 경우에 시작을 거부한다. 공개된 dev 니모닉, 32바이트보다 짧은 챌린지 secret, Turnstile 없는 shared QR, 확인할 사이트 hostname이 없는 Turnstile, `COO_TRUSTED_PROXIES` 없이 외부에서 접근 가능한 프록시 신뢰 설정, `COO_DATA_DIR` 없는 shared QR. `COO_CHAIN_ID`를 직접 설정하지 않은 키는 어느 체인에서든 거부하고, realm이 chain id를 확인해 줄 때까지 아무것도 받지 않는다.
-- 운영에서는 리버스 프록시나 터널 뒤에서 `127.0.0.1`에 bind한다. 클라이언트 IP는 신뢰하는 프록시에서만 가져온다.
+- 운영에서는 HTTPS 리버스 프록시 뒤에서 `127.0.0.1`에 bind한다. 클라이언트 IP는 신뢰하는 프록시에서만 가져온다.
 - 오류와 로그의 URL은 scheme과 host만 남긴다. RPC, 인덱서, webhook URL에 토큰이 들어 있는 경우가 많기 때문이다.
-- rate limit, 스트림 한도, 잔고 게이트, 체인 실패 예산이 클라이언트 하나가 키퍼에게 쓰게 할 수 있는 비용을 제한한다. [deploy.ko.md](deploy.ko.md)를 본다.
+- rate limit, 스트림 한도, 잔고 게이트, 체인 실패 예산이 클라이언트 하나가 키퍼에게 쓰게 할 수 있는 비용을 제한한다. [operations.ko.md](operations.ko.md)를 본다.
 
 ## 알려진 한계
 
@@ -239,7 +239,7 @@ access realm(`r/<ns>/coo/access`)은 플랫폼 권한을 갖는다. admin이 최
 **운영자**
 
 - `VITE_SITE_ORIGIN`을 정식 도메인으로 설정한다.
-- 키퍼는 `COO_DATA_DIR`, Turnstile, 신뢰하는 프록시, `0600`/`0640` env 파일의 비밀값과 함께 실행한다.
+- 키퍼는 `COO_DATA_DIR`, Turnstile, 신뢰하는 프록시, 키퍼만 읽을 수 있는 비밀값과 함께 실행한다([operations.ko.md](operations.ko.md)).
 - `COO_ASSET_ALLOWLIST`로 전달할 토큰을 제한하고, `COO_MIN_BALANCE` 알림을 지켜본다.
 - 키퍼 계정에 키퍼 role을 유지한다(없으면 키퍼가 시작할 때 경고한다). role이 없으면 그 claim은 수수료를 받지 못하고, shared QR의 gatekeeper도 될 수 없다.
 - `treasury_manager`는 admin이 아닌 다른 키에 부여하고, admin 키를 지킨다.

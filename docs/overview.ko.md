@@ -112,7 +112,7 @@ Coo는 gno.land의 **링크 선물** 서비스다. 생성자가 GNOT이나 GRC20
 
 - claim 행은 로컬 gnodev에서 측정했다(`-simulate only`, 400자 카드, ugnot 고정 링크, role을 가진 키퍼). 링크 1개 캠페인 26.0M gas, 500개 26.6M, 2,101개 27.0M.
 - 생성자의 비용은 선물, 서비스 수수료, 키퍼가 제출한 claim의 claim 수수료(지급되지 않은 수수료는 종료할 때 돌아온다), 링크와 카드의 storage deposit이다(storage deposit은 종료한 캠페인을 생성자가 Purge할 때 돌아온다. 웹은 종료 직후 Purge한다).
-- 키퍼의 수입은 제출한 claim마다 받는 claim 수수료이고, 계정이 키퍼 role을 가진 동안만 받는다. [deploy.ko.md](deploy.ko.md)의 "키퍼 수지"를 본다.
+- 키퍼의 수입은 제출한 claim마다 받는 claim 수수료이고, 계정이 키퍼 role을 가진 동안만 받는다. [operations.ko.md](operations.ko.md)의 "수지"를 본다.
 - storage 환불을 보류하는 체인(ugnot이 restricted denom인 체인)에서는 생성자의 Purge가 deposit을 돌려받지 못한다. 키퍼 보수는 storage 환불과 상관없다.
 - 카드를 줄이면(`SetCardLength`) 생성자의 링크당 storage deposit이 줄어든다. 키퍼 보수는 바뀌지 않는다.
 

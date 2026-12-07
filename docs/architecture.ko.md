@@ -54,7 +54,7 @@ creator ──CreateCampaign(+deposit)──▶  realm  ◀──Claim(signed)�
 
 ## 컨트랙트
 
-패키지 여덟 개를 이 순서로 배포한다. `<ns>`는 배포 namespace다(저장소에서는 `jinoosss`이고, `scripts/deploy.sh`가 모든 경로를 고친다).
+패키지 여덟 개를 이 순서로 배포한다. `<ns>`는 namespace다(저장소에서는 `jinoosss`). 다른 namespace로 배포하면 모든 패키지 경로와 import가 바뀐다.
 
 | 패키지 | 종류 | 책임 |
 | ------ | ---- | ---- |
@@ -188,16 +188,15 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  U["사용자"] --> CF["Cloudflare Workers<br/>정적 SPA + _headers/CSP"]
-  U --> T["HTTPS 리버스 프록시<br/>또는 터널"]
-  T --> K["coo-keeper@&lt;name&gt;<br/>systemd, 127.0.0.1"]
+  U["사용자"] --> W["정적 호스트<br/>web/dist + _headers/CSP"]
+  U --> P["HTTPS 리버스 프록시"]
+  P --> K["coo-keeper<br/>127.0.0.1"]
   K --> RPC[gno.land RPC]
   U -- "지갑 tx, qeval" --> RPC
 ```
 
-- **웹**: 정적 빌드(`web/dist`). Cloudflare Worker의 정적 자산으로 내주거나(`web/wrangler.jsonc`는 예시 설정), 같은 헤더를 적용하는 다른 정적 호스트로 내준다. 빌드가 Content-Security-Policy를 `_headers`에 쓴다.
-- **키퍼**: 체인마다 서비스 인스턴스 하나(예: systemd)를 띄우고, HTTPS를 내주는 리버스 프록시나 터널 뒤에서 `127.0.0.1`에 bind한다. 공개 설정과 비밀값은 호스트의 환경 파일 두 개에서 읽고, 비밀값 파일은 키퍼만 읽을 수 있다.
-- **Realm**: `scripts/deploy.sh`와 `scripts/register-keeper.sh`로 배포하고 설정한다.
-- **레퍼런스 배포**: `chain/dev`나 `chain/onyx`에 push하면 별도 배포 저장소를 깨우고(`.github/workflows/deploy-dispatch.yml`), 그 저장소가 해당 체인의 컨트랙트, 키퍼, 웹을 배포한다.
+- **웹**: 정적 빌드(`web/dist`). 모르는 경로에 `index.html`을 내주고 `_headers`의 응답 헤더를 보내는 정적 호스트라면 어디서든 내줄 수 있다. 빌드가 Content-Security-Policy를 `_headers`에 쓴다.
+- **키퍼**: 체인과 키마다 프로세스 하나. `COO_*` 환경변수로만 설정하고, HTTPS를 내주는 리버스 프록시 뒤에서 `127.0.0.1`에 bind한다. 비밀값은 환경변수로 받고, 명령줄이나 저장소에는 두지 않는다.
+- **Realm**: 위의 패키지 여덟 개를 올린 뒤 admin·governance 설정과 키퍼 role을 정한다.
 
-단계별 가이드: [deploy.ko.md](deploy.ko.md)(운영), [deploy-test.ko.md](deploy-test.ko.md)(gnodev, dev.gnoswap, 프리뷰).
+컨트랙트 배포 뒤 할 설정, 키퍼 변수, 웹 빌드 변수는 모두 [operations.ko.md](operations.ko.md)에 있다.

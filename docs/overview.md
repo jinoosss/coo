@@ -112,7 +112,7 @@ Storage costs 100 ugnot per byte on the measured chain (gnodev), refunded to who
 
 - The claim row was measured on a local gnodev (`-simulate only`, 400-char cards, a fixed ugnot link, a keeper holding the role): 26.0M gas in a 1-link campaign, 26.6M at 500 links, 27.0M at 2,101 links.
 - The creator's costs are the gifts, the service fees, the claim fees of the claims a keeper submits (unpaid fees come back at close), and the storage deposit of links and cards (returned when the creator purges the closed campaign; the web app purges right after closing).
-- The keeper's income is the claim fee of each claim it submits, paid only while its account holds the keeper role. See "Keeper economics" in [deploy.md](deploy.md).
+- The keeper's income is the claim fee of each claim it submits, paid only while its account holds the keeper role. See "Economics" in [operations.md](operations.md).
 - On chains where storage refunds are withheld (ugnot is a restricted denom), the creator's Purge gets no deposit back. Keeper pay does not depend on storage refunds.
 - A smaller card (`SetCardLength`) lowers the creator's storage deposit per link; it does not change keeper pay.
 

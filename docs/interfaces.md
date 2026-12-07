@@ -531,7 +531,7 @@ Keeper relay status:
 Creator sign-in:
 
 - Only the campaign creator's wallet opens the manage and print pages. When the wallet signs a sign-in message (no fee, nothing is sent), they stay open for 24 hours. Right after creating a campaign, the signature of the creation tx stands in for it.
-- The session is bound to the connection of one account. Switching accounts or disconnecting ends it.
+- The session is bound to the connection of one account. Switching accounts or disconnecting ends it. Signing out ends it and also forgets the link master keys the page holds in memory.
 - It is a UX convenience. The realm decides permissions by the tx signer.
 
 Manage page features:

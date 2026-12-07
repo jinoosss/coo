@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { config } from '../config';
 import { t } from '../i18n/core';
 import { verifyArbitrary } from '../lib/arbitrary';
-import { clearCreatorSession, creatorSessionMessage, newSessionNonce, SESSION_MS, sessionValid, startSession, storedSession, subscribeSession } from '../lib/creatorSession';
+import { creatorSessionMessage, newSessionNonce, SESSION_MS, sessionValid, signOutCreator, startSession, storedSession, subscribeSession } from '../lib/creatorSession';
 import { useWallet } from './WalletContext';
 
 export interface CreatorSessionState {
@@ -12,6 +12,7 @@ export interface CreatorSessionState {
   expiresAt: number | null;
   /** Signs the sign-in message with the wallet and opens a session. */
   signIn(): Promise<void>;
+  /** Ends the session and forgets the link master keys held in memory. */
   signOut(): void;
 }
 
@@ -49,5 +50,5 @@ export function useCreatorSession(): CreatorSessionState {
     setNow(Date.now());
   }, [wallet.signer]);
 
-  return { active, expiresAt: active ? s!.expiresAt : null, signIn, signOut: clearCreatorSession };
+  return { active, expiresAt: active ? s!.expiresAt : null, signIn, signOut: signOutCreator };
 }

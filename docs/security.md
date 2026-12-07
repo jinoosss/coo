@@ -61,7 +61,7 @@ It is not a transaction and costs nothing.
 
 - The connected wallet must be the campaign's creator. A link made with another account's key could be registered but never recovered.
 - The returned signature must verify for that account over the exact message. A wallet that signs something else would derive links it cannot derive again.
-- The master key lives only in memory for the page session. It is dropped when the wallet disconnects or switches accounts, and never written to storage.
+- The master key lives only in memory for the page session. It is dropped when the wallet disconnects or switches accounts, or the creator signs out, and never written to storage.
 - The signature request never comes unannounced: creating a campaign shows every step first (interfaces.md, "Creating a campaign"), and the signature step says, before Adena opens, that it is free, not a transaction, unlocks this campaign's gift links, and should be signed only on the site it names. A creator who sees a Coo link-key request without that step on screen should refuse it.
 
 ### Pinning the site origin

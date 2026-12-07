@@ -4,8 +4,8 @@ export interface KeeperInfo {
   chainId: string;
   realm: string;
   keeper: string;
-  /** The keeper only submits claims of campaigns whose message cards are at least this long (their refund pays its gas). */
-  minCardLen: string;
+  /** The keeper only submits claims of campaigns whose claim fee (ugnot, paid to it per claim) is at least this; "0" accepts any. */
+  minClaimFee: string;
   /** Assets whose claims the keeper relays; absent means every asset. */
   assets?: string[];
   shared?: { enabled: boolean; powBits: number; captchaSiteKey?: string };
@@ -22,9 +22,15 @@ export function keeperServesAsset(info: KeeperInfo, asset: string): boolean {
   return !info.assets || info.assets.includes(asset);
 }
 
-/** Whether this keeper submits claims of a campaign: its asset is relayed and its cards repay the keeper's gas. */
-export function keeperServes(info: KeeperInfo, campaign: { cardLen: number; asset: string }): boolean {
-  return keeperServesAsset(info, campaign.asset) && campaign.cardLen >= Number(info.minCardLen ?? 0);
+/** The keeper's minimum claim fee in ugnot (0 when it names none or an unreadable one). */
+export function minClaimFee(info: Pick<KeeperInfo, 'minClaimFee'>): bigint {
+  const raw = info.minClaimFee;
+  return typeof raw === 'string' && /^\d{1,30}$/.test(raw) ? BigInt(raw) : 0n;
+}
+
+/** Whether this keeper submits claims of a campaign: its asset is relayed and its claim fee is what the keeper asks at least. */
+export function keeperServes(info: KeeperInfo, campaign: { claimFee: bigint; asset: string }): boolean {
+  return keeperServesAsset(info, campaign.asset) && campaign.claimFee >= minClaimFee(info);
 }
 
 export interface SubmittedClaim {

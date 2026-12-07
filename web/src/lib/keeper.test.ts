@@ -1,22 +1,29 @@
 import { describe, expect, it } from 'vitest';
 
 import { ChainError, describeError, KEEPER_DETAIL_MAX } from './errors';
-import { KeeperError, keeperMatches, keeperServes, keeperServesAsset, type KeeperInfo } from './keeper';
+import { KeeperError, keeperMatches, keeperServes, keeperServesAsset, minClaimFee, type KeeperInfo } from './keeper';
 
-const base: KeeperInfo = { chainId: 'dev', realm: 'gno.land/r/jinoosss/coo', keeper: 'g1keeper', minCardLen: '400' };
+const base: KeeperInfo = { chainId: 'dev', realm: 'gno.land/r/jinoosss/coo', keeper: 'g1keeper', minClaimFee: '50000' };
 const foo = 'gno.land/r/demo/defi/foo20.FOO';
 
 describe('keeperServes', () => {
   it('relays every asset when the keeper lists none', () => {
     expect(keeperServesAsset(base, foo)).toBe(true);
-    expect(keeperServes(base, { cardLen: 400, asset: foo })).toBe(true);
-    expect(keeperServes(base, { cardLen: 399, asset: 'ugnot' })).toBe(false);
+    expect(keeperServes(base, { claimFee: 50_000n, asset: foo })).toBe(true);
+    expect(keeperServes(base, { claimFee: 49_999n, asset: 'ugnot' })).toBe(false);
+  });
+
+  it('serves any claim fee when its minimum is 0 or unreadable', () => {
+    expect(keeperServes({ ...base, minClaimFee: '0' }, { claimFee: 0n, asset: 'ugnot' })).toBe(true);
+    expect(minClaimFee({ minClaimFee: 'lots' })).toBe(0n);
+    expect(minClaimFee({} as KeeperInfo)).toBe(0n);
+    expect(minClaimFee(base)).toBe(50_000n);
   });
 
   it('relays only the listed assets', () => {
     const listed = { ...base, assets: ['ugnot', foo] };
-    expect(keeperServes(listed, { cardLen: 852, asset: foo })).toBe(true);
-    expect(keeperServes(listed, { cardLen: 852, asset: 'gno.land/r/evil/token.EVIL' })).toBe(false);
+    expect(keeperServes(listed, { claimFee: 50_000n, asset: foo })).toBe(true);
+    expect(keeperServes(listed, { claimFee: 50_000n, asset: 'gno.land/r/evil/token.EVIL' })).toBe(false);
     expect(keeperServesAsset(listed, 'ugnot')).toBe(true);
   });
 });

@@ -3,7 +3,7 @@
  * make keeper). Uses the same library code as the web app.
  *
  *  1. fixed GNOT: derived links with sealed message cards → keeper-submitted claim
- *     to a never-funded address (the keeper earns the card's storage refund) →
+ *     to a never-funded address (the keeper earns the claim fee) →
  *     replay / revoked rejections → self claim → pause → third party cannot close →
  *     creator close, then purge.
  *  2. GRC20 lucky gifts: Approve + CreateCampaign in one tx, sealed random amounts,
@@ -46,12 +46,12 @@ const coo = new CooReader(rpc, REALM);
 const keeper = new KeeperClient(KEEPER);
 const signer = (n: string) => MnemonicSigner.fromMnemonic(n, acct(n).mnemonic, CHAIN, RPC);
 
-type CreateInput = Omit<CreateParams, 'claimEnd' | 'cardLen'> & { claimEnd?: number; cardLen?: number };
+type CreateInput = Omit<CreateParams, 'claimEnd' | 'cardLen' | 'claimFee'> & { claimEnd?: number; cardLen?: number; claimFee?: bigint };
 
-/** CreateCampaign as the web sends it: the realm's card size as quoted, gas sized by simulation (deposit attached). */
+/** CreateCampaign as the web sends it: the realm's card size and claim fee as quoted, gas sized by simulation (deposit attached). */
 async function create(s: MnemonicSigner, p: CreateInput): Promise<string> {
   const cfg = await coo.config();
-  const params: CreateParams = { claimEnd: cfg.now + 3600, serviceFee: serviceFee(cfg, p.maxClaims), cardLen: cfg.cardLen, ...p };
+  const params: CreateParams = { claimEnd: cfg.now + 3600, serviceFee: serviceFee(cfg, p.maxClaims), cardLen: cfg.cardLen, claimFee: cfg.claimFee, ...p };
   const tx = await sendSized(s, rpc, cooCalls.createCampaign(REALM, cfg.address, params), createGas(params));
   const id = parseTxNumber(tx.data);
   expect(id).not.toBeNull();
@@ -92,10 +92,13 @@ describe('coo v2 e2e', () => {
     // A card size other than the realm's (it changed after the creator was quoted) is refused before anything is sent.
     const cardLen = (await coo.config()).cardLen;
     await expect(create(alice, { title: 'stale quote', asset: 'ugnot', mode: 'fixed', pot: 1_000n, maxClaims: 1, cardLen: cardLen + 1 })).rejects.toThrow(/card length changed/);
+    // So is a claim fee other than the realm's.
+    const claimFee = (await coo.config()).claimFee;
+    await expect(create(alice, { title: 'stale fee', asset: 'ugnot', mode: 'fixed', pot: 1_000n, maxClaims: 1, claimFee: claimFee + 1n })).rejects.toThrow(/claim fee changed/);
 
     const id = await create(alice, { title: 'E2E <gifts> & "quotes"', asset: 'ugnot', mode: 'fixed', pot: 1_500_000n, maxClaims: 3 });
     const c = (await coo.campaign(id))!;
-    expect(c).toMatchObject({ title: 'E2E <gifts> & "quotes"', amountPerClaim: 500_000n, giftReserve: 1_500_000n });
+    expect(c).toMatchObject({ title: 'E2E <gifts> & "quotes"', amountPerClaim: 500_000n, giftReserve: 1_500_000n, claimFee, feeReserve: 3n * claimFee });
     expect(keeperServes(info, c)).toBe(true);
 
     // Links derived from alice's wallet signature: a second derivation (another device) gives the same keys.
@@ -115,13 +118,12 @@ describe('coo v2 e2e', () => {
     const recipient = freshAddress();
     expect(await rpc.getAccount(recipient)).toBeNull();
     const sig = signClaim(keys[0]!.seed, claimMessage(CHAIN, REALM, id, recipient, info.keeper));
-    const keeperBefore = await rpc.balance(info.keeper);
     const res = await keeper.claim({ campaignId: id, pubKey: keys[0]!.pubKey, recipient, signature: sig });
     expect(res).toMatchObject({ amount: '500000', asset: 'ugnot' });
     expect(await rpc.balance(recipient)).toBe(500_000n);
-    // The claim deleted the card; its storage refund more than paid the keeper's gas.
-    expect(await coo.linkCard(id, keys[0]!.pubKey)).toBe('');
-    expect(await rpc.balance(info.keeper)).toBeGreaterThan(keeperBefore);
+    // The card stays after the claim (until Purge); the keeper was paid one claim fee.
+    expect(await coo.linkCard(id, keys[0]!.pubKey)).toBe(card0);
+    expect((await coo.campaign(id))!.feeReserve).toBe(2n * claimFee);
 
     await expect(keeper.claim({ campaignId: id, pubKey: keys[0]!.pubKey, recipient, signature: sig })).rejects.toMatchObject({ code: 'already_claimed', status: 409 });
     await expect(keeper.claim({ campaignId: id, pubKey: keys[1]!.pubKey, recipient: acct('platform').address, signature: sig })).rejects.toBeInstanceOf(KeeperError);
@@ -141,9 +143,10 @@ describe('coo v2 e2e', () => {
     const sig3 = signClaim(keys[2]!.seed, claimMessage(CHAIN, REALM, id, recipient, info.keeper));
     await expect(keeper.claim({ campaignId: id, pubKey: keys[2]!.pubKey, recipient, signature: sig3 })).rejects.toMatchObject({ code: 'inactive' });
 
-    // bob self-claims link 2 (gift; his wallet gets the card's storage refund).
+    // bob self-claims link 2 (he pays the gas; no claim fee: it stays with the campaign).
     const selfSig = signClaim(keys[1]!.seed, claimMessage(CHAIN, REALM, id, bob.address, bob.address));
     expect(parseTxNumber((await bob.call(cooCalls.claim(REALM, id, keys[1]!.pubKey, bob.address, bob.address, selfSig))).data)).toBe('500000');
+    expect((await coo.campaign(id))!.feeReserve).toBe(2n * claimFee);
 
     await alice.call(cooCalls.setPaused(REALM, id, true));
     expect((await coo.campaign(id))!.status).toBe('paused');
@@ -152,7 +155,8 @@ describe('coo v2 e2e', () => {
     await expect(bob.call(cooCalls.close(REALM, id))).rejects.toThrow(/only the campaign creator can close/);
     const closed = await alice.call(cooCalls.close(REALM, id), { gasWanted: CLOSE_GAS });
     expect(parseTxNumber(closed.data)).toBe('500000'); // revoked link's gift
-    expect(await coo.campaign(id)).toMatchObject({ status: 'closed', claimed: 2, purged: false, refundedGift: 500_000n, giftReserve: 0n });
+    // The unpaid claim fees (the self-claim's and the revoked link's) come back with the gift.
+    expect(await coo.campaign(id)).toMatchObject({ status: 'closed', claimed: 2, purged: false, refundedGift: 500_000n, giftReserve: 0n, refundedFee: 2n * claimFee, feeReserve: 0n });
     await alice.call(cooCalls.purge(REALM, id), { gasWanted: PURGE_GAS });
     expect(await coo.campaign(id)).toMatchObject({ status: 'closed', purged: true });
     expect(await coo.link(id, keys[0]!.pubKey)).toBeNull();

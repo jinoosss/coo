@@ -7,13 +7,13 @@ import { TierEditor } from '../components/TierEditor';
 import { Amount, Gnot, Notice, Spinner, Steps } from '../components/ui';
 import { config } from '../config';
 import { useAsync } from '../hooks';
-import { keeperMatches, keeperServes, keeperServesAsset } from '../lib/keeper';
+import { keeperMatches, keeperServes, keeperServesAsset, minClaimFee } from '../lib/keeper';
 import { useI18n } from '../i18n/react';
 import { GNOT, parseUnits, type AssetInfo } from '../lib/amount';
 import { maxMessageBytes, messageBytes } from '../lib/card';
-import { cooCalls, createDeposit, createGas, LINKS_PER_TX, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, parseTxNumber, realmSpender, serviceFee, storagePerLink, titleBytes, type Campaign, type CampaignMode } from '../lib/coo';
+import { claimFees, cooCalls, createDeposit, createGas, formatGnot, LINKS_PER_TX, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, parseTxNumber, realmSpender, serviceFee, storagePerLink, titleBytes, type Campaign, type CampaignMode } from '../lib/coo';
 import { startSession } from '../lib/creatorSession';
-import { describeError, isCardLenChanged } from '../lib/errors';
+import { describeError, isCardLenChanged, isClaimFeeChanged } from '../lib/errors';
 import { tierTotals, toStoredTiers, TIERS_OPTION, type TierRow } from '../lib/tiers';
 import { keyNonce, keyNonceOption, newKeyNonce } from '../lib/linkKeys';
 import { LinkStore } from '../lib/linkStore';
@@ -120,7 +120,10 @@ export function CreatePage() {
   const cfg = ctx.data?.cfg;
   const cardLen = cfg?.cardLen ?? 0;
   const fee = cfg && n > 0 ? serviceFee(cfg, n) : 0n;
-  const deposit = pot !== null && n > 0 ? createDeposit({ asset, pot, serviceFee: fee }) : null;
+  // The claim fee of every gift, paid to the keeper that delivers it; Close refunds the unused ones.
+  const claimFee = cfg?.claimFee ?? 0n;
+  const claimTotal = claimFees(claimFee, n);
+  const deposit = pot !== null && n > 0 ? createDeposit({ asset, pot, serviceFee: fee, maxClaims: n, claimFee }) : null;
   const links = mode === 'shared' ? 1 : n;
   // Storage deposit for the links (a shared campaign has one: its QR), back to the creator when the storage is deleted.
   const storage = useMemo(() => (links > 0 ? storagePerLink(cardLen) * BigInt(links) : 0n), [cardLen, links]);
@@ -131,10 +134,10 @@ export function CreatePage() {
   const kp = keeperQ.data && keeperMatches(keeperQ.data, config) ? keeperQ.data : null;
   const keeperOther = !!keeperQ.data && !kp;
   const sharedOk = !!kp?.shared?.enabled;
-  // The site keeper may relay only some tokens, and only campaigns whose message
-  // cards repay its gas: other claims are made with the recipient's own wallet.
+  // The site keeper may relay only some tokens, and only campaigns whose claim
+  // fee is what it asks at least: other claims are made with the recipient's own wallet.
   const assetRelayed = !kp || keeperServesAsset(kp, asset);
-  const served = !kp || !cfg || keeperServes(kp, { cardLen, asset });
+  const served = !kp || !cfg || keeperServes(kp, { claimFee, asset });
 
   const problems: string[] = [];
   if (!title.trim()) problems.push(t('create.p.title'));
@@ -158,7 +161,7 @@ export function CreatePage() {
   if (mode === 'shared' && keeperOther) problems.push(t('create.p.keeperOther'));
   else if (mode === 'shared' && !sharedOk) problems.push(t('create.p.shared'));
   else if (mode === 'shared' && !assetRelayed) problems.push(t('create.p.sharedAsset'));
-  else if (mode === 'shared' && !served) problems.push(t('create.p.sharedCards', { cardLen, min: kp!.minCardLen }));
+  else if (mode === 'shared' && !served) problems.push(t('create.p.sharedFee', { fee: `${formatGnot(claimFee)} GNOT`, min: `${formatGnot(minClaimFee(kp!))} GNOT` }));
   if (!site.canonical) problems.push(t('site.wrongOrigin', { site: site.origin }));
   if (info && !info.native && tokenData && pot !== null && tokenData.balance < pot) problems.push(t('create.p.balance', { symbol: info.symbol }));
 
@@ -220,6 +223,8 @@ export function CreatePage() {
         serviceFee: serviceFee(ctx.data.cfg, n),
         // The card size the deposit and message limit above were computed with: the realm refuses another.
         cardLen: ctx.data.cfg.cardLen,
+        // The claim fee quoted above, deposited for every gift: the realm refuses another.
+        claimFee: ctx.data.cfg.claimFee,
       };
       const calls = cooCalls.createCampaign(config.realm, realmSpender(config.realm, ctx.data.cfg.address), params);
       // Simulated with the deposit attached (and the Approve first, for a token), so the gas fits what it stores.
@@ -239,8 +244,8 @@ export function CreatePage() {
       const message = describeError(e);
       if (running.current) report(running.current, 'failed', { error: message });
       setErr(message);
-      // The realm's card size changed: read it again, so the form quotes the new deposit and message limit.
-      if (isCardLenChanged(e)) ctx.reload();
+      // The realm's card size or claim fee changed: read them again, so the form quotes the new deposit.
+      if (isCardLenChanged(e) || isClaimFeeChanged(e)) ctx.reload();
     } finally {
       setBusy(false);
     }
@@ -388,7 +393,7 @@ export function CreatePage() {
         </fieldset>
 
         {mode !== 'shared' && (keeperOther || !assetRelayed || !served) && (
-          <Notice kind="warn">{keeperOther ? t('create.keeperOtherSelfClaim') : !assetRelayed ? t('create.assetSelfClaim') : t('create.cardsSelfClaim')}</Notice>
+          <Notice kind="warn">{keeperOther ? t('create.keeperOtherSelfClaim') : !assetRelayed ? t('create.assetSelfClaim') : t('create.feeSelfClaim')}</Notice>
         )}
         {mode === 'shared' && sharedOk && assetRelayed && served && (
           <Notice kind="info">
@@ -418,7 +423,9 @@ export function CreatePage() {
                 : mode === 'lucky'
                 ? tx('create.sum.pot', { amount: <Amount value={pot} info={info} /> })
                 : tx('create.sum.each', { n, amount: <Amount value={amountU!} info={info} /> })}
-              {fee > 0n && tx('create.sum.serviceFee', { fee: <Gnot ugnot={fee} /> })}.
+              {fee > 0n && tx('create.sum.serviceFee', { fee: <Gnot ugnot={fee} /> })}
+              {claimTotal > 0n && tx('create.sum.claimFee', { n, fee: <Gnot ugnot={claimFee} />, total: <Gnot ugnot={claimTotal} /> })}.
+              {claimTotal > 0n && t('create.sum.claimFeeWhy')}
               {!info.native && t('create.sum.approve')}
               {cardLen > 0 && tx('create.sum.storage', { storage: <Gnot ugnot={storage} /> })}
               {t('create.sum.later')}

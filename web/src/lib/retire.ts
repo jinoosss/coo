@@ -1,7 +1,7 @@
 /**
- * Ending a campaign: Close (refunds the unclaimed gifts to the creator) and
- * Purge (deletes its link storage page by page; the storage deposit goes to
- * the signer). Both are the creator's, and the web sends them together in
+ * Ending a campaign: Close (refunds the unclaimed gifts and the unpaid claim
+ * fees to the creator) and Purge (deletes its link storage page by page;
+ * the storage deposit goes to the signer). Both are the creator's, and the web sends them together in
  * as few transactions as it can: Close and every Purge page that fits under
  * the per-transaction gas cap, sized by simulation.
  *

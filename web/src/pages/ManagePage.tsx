@@ -18,7 +18,7 @@ import { useI18n } from '../i18n/react';
 import { formatUnits, parseUnits, toInputUnits } from '../lib/amount';
 import { groupAmounts, isTiers, tierTotals, toStoredTiers, type TierRow } from '../lib/tiers';
 import { maxMessageBytes, messageBytes, openCard, sealCard } from '../lib/card';
-import { activeLinks, addLinksGas, CALL_GAS, cooCalls, DENOM, storagePerLink, hasOption, realmSpender, LINKS_PER_TX, linkUrl, serviceFee, topUpDeposit, topUpGas, type Campaign, type LinkState, type RealmConfig } from '../lib/coo';
+import { activeLinks, addLinksGas, CALL_GAS, claimFees, cooCalls, DENOM, storagePerLink, hasOption, realmSpender, LINKS_PER_TX, linkUrl, serviceFee, topUpDeposit, topUpGas, type Campaign, type LinkState, type RealmConfig } from '../lib/coo';
 import { describeError } from '../lib/errors';
 import { deriveLink, isDerivedBy } from '../lib/linkKeys';
 import { download, LinkStore, toCsv, type StoredLink } from '../lib/linkStore';
@@ -165,13 +165,14 @@ export function ManagePage({ id }: { id: string }) {
     if (data.data) setLocal(store.syncRegistered(id, new Set(data.data.onChain.map((l) => l.pubKey))));
   }, [data.data, id, store]);
 
-  // Another browser: read the message back from one of our unclaimed links' cards.
+  // Another browser: read the message back from one of our links' cards.
   useEffect(() => {
     if (message || !data.data?.c.cardLen) return;
     const chainBy = new Map(data.data.onChain.map((l) => [l.pubKey, l]));
     const mine = local.find((l) => {
       const ch = chainBy.get(l.pubKey);
-      return ch && !ch.revoked && (!ch.claimed || ch.shared);
+      // A claimed link keeps its card until the campaign's storage is purged; a revoked one loses it.
+      return ch && !ch.revoked;
     });
     if (!mine) return;
     let stop = false;
@@ -577,6 +578,9 @@ export function ManagePage({ id }: { id: string }) {
           <small className="muted">
             {tx('camp.stat.claimedAmount', { amount: <Amount value={c.claimedAmount} info={info} /> })}
           </small>
+          {c.closed
+            ? c.refundedFee > 0n && <small className="muted">{tx('camp.stat.feeRefunded', { amount: <Gnot ugnot={c.refundedFee} /> })}</small>
+            : c.claimFee > 0n && <small className="muted">{tx('camp.stat.feeHeld', { amount: <Gnot ugnot={c.feeReserve} />, fee: <Gnot ugnot={c.claimFee} /> })}</small>}
         </div>
         <div className="stat">
           <span>{shared ? t('camp.stat.qrCodes') : t('camp.stat.registered')}</span>
@@ -707,6 +711,7 @@ export function ManagePage({ id }: { id: string }) {
       {c.status === 'expired' && (
         <div className="card actions">
           <Notice kind="info">{t('camp.expired')}</Notice>
+          {c.feeReserve > 0n && <p className="muted small">{tx('camp.closeFeeRefund', { amount: <Gnot ugnot={c.feeReserve} /> })}</p>}
           <div className="row gap">
             <button className="btn btn-danger" disabled={!!busy} onClick={() => void act(t('camp.closing'), retire)}>
               {t('camp.closeRefund')}
@@ -895,6 +900,7 @@ export function ManagePage({ id }: { id: string }) {
         <div className="card danger-zone">
           <h3>{t('manage.danger')}</h3>
           <p className="muted small">{t('manage.dangerBody')}</p>
+          {c.feeReserve > 0n && <p className="muted small">{tx('camp.closeFeeRefund', { amount: <Gnot ugnot={c.feeReserve} /> })}</p>}
           <p className="muted small">{t('camp.depositWarning', { date: fmtTime(c.claimEnd) })}</p>
           <button
             className="btn btn-danger"
@@ -1037,7 +1043,9 @@ function CreatorControls({
     pot = null;
   }
   const fees = n > 0 ? serviceFee(cfg, n, false) : 0n;
-  const dep = pot !== null && n >= 0 ? topUpDeposit(c, pot, fees) : null;
+  const dep = pot !== null && n >= 0 ? topUpDeposit(c, n, pot, fees) : null;
+  // The campaign's claim fee (fixed at creation) is deposited for every added gift.
+  const addedClaimFees = claimFees(c.claimFee, n);
   // Sealed mode keeps at least 1 unit per gift still to make, as on creation.
   const minPot = c.mode === 'sealed' && !tiers ? randomTopUpMinPot(c, n, openSlots, unallocated) : 0n;
   const potShort = minPot > 0n && (pot ?? 0n) < minPot;
@@ -1086,6 +1094,7 @@ function CreatorControls({
                 <>
                   {t('camp.costs')} {dep.token > 0n && <><Amount value={dep.token} info={info} /> + </>}
                   <Gnot ugnot={dep.ugnot} />
+                  {addedClaimFees > 0n && <> {tx('camp.costsClaimFee', { total: <Gnot ugnot={addedClaimFees} />, fee: <Gnot ugnot={c.claimFee} /> })}</>}
                 </>
               )}
             </span>
@@ -1128,6 +1137,7 @@ function CreatorControls({
               <>
                 {t('camp.costs')} {dep.token > 0n && <><Amount value={dep.token} info={info} /> + </>}
                 <Gnot ugnot={dep.ugnot} />
+                {addedClaimFees > 0n && <> {tx('camp.costsClaimFee', { total: <Gnot ugnot={addedClaimFees} />, fee: <Gnot ugnot={c.claimFee} /> })}</>}
               </>
             )}
           </span>

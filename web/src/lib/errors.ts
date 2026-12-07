@@ -88,11 +88,26 @@ const DEPOSIT_CAP_RE = /not enough deposit to cover the storage usage: requires 
 /** CreateCampaign's refusal when the realm's card size is not the one the creator was quoted. */
 const CARD_LEN_CHANGED_RE = /^card length changed: the realm now uses (\d+) chars per card, not (-?\d+)/;
 
+/** CreateCampaign's refusal when the realm's claim fee is not the one the creator was quoted. */
+const CLAIM_FEE_CHANGED_RE = /^claim fee changed: the realm now takes (\d+)ugnot per claim, not (-?\d+)/;
+
+/** The realm error in e (message or chain log), if any. */
+function realmErrorOf(e: Error): { code: string; detail: string } | null {
+  return parseRealmError(`${e.message}\n${e instanceof ChainError ? e.log : ''}`);
+}
+
 /** Whether e is the realm refusing a campaign because its card size changed (the quote must be refreshed). */
 export function isCardLenChanged(e: unknown): boolean {
   if (!(e instanceof Error)) return false;
-  const parsed = parseRealmError(`${e.message}\n${e instanceof ChainError ? e.log : ''}`);
+  const parsed = realmErrorOf(e);
   return parsed?.code === 'invalid_argument' && CARD_LEN_CHANGED_RE.test(parsed.detail);
+}
+
+/** Whether e is the realm refusing a campaign because its claim fee changed (the quote must be refreshed). */
+export function isClaimFeeChanged(e: unknown): boolean {
+  if (!(e instanceof Error)) return false;
+  const parsed = realmErrorOf(e);
+  return parsed?.code === 'invalid_argument' && CLAIM_FEE_CHANGED_RE.test(parsed.detail);
 }
 
 /** Human-readable message for any error thrown by the app's chain/keeper calls. */
@@ -102,9 +117,11 @@ export function describeError(e: unknown): string {
     if (keeperCode !== undefined) return describeKeeperError(keeperCode, e.message);
     const deposit = DEPOSIT_CAP_RE.exec(`${e.message}\n${e instanceof ChainError ? e.log : ''}`);
     if (deposit) return t('error.depositCap', { gnot: formatUnits(BigInt(deposit[1]!), 6) });
-    const parsed = parseRealmError(`${e.message}\n${e instanceof ChainError ? e.log : ''}`);
+    const parsed = realmErrorOf(e);
     const cardLen = parsed?.code === 'invalid_argument' ? CARD_LEN_CHANGED_RE.exec(parsed.detail) : null;
     if (cardLen) return t('error.cardLenChanged', { now: cardLen[1]!, was: cardLen[2]! });
+    const claimFee = parsed?.code === 'invalid_argument' ? CLAIM_FEE_CHANGED_RE.exec(parsed.detail) : null;
+    if (claimFee) return t('error.claimFeeChanged', { now: formatUnits(BigInt(claimFee[1]!), 6), was: formatUnits(BigInt(claimFee[2]!), 6) });
     if (parsed) {
       const base = friendly(parsed.code);
       return base && parsed.detail ? `${base} (${parsed.detail})` : (base ?? `${parsed.code}: ${parsed.detail}`);

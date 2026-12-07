@@ -1,9 +1,9 @@
 /**
  * Message cards. Every link carries the campaign's message, encrypted for
  * that link's holder and padded to the realm's fixed card size (cardLen
- * chars), so the chain sees neither the text nor its length. The card is
- * also what pays the keeper: a claim deletes it and its storage deposit is
- * refunded to whoever submits the claim.
+ * chars), so the chain sees neither the text nor its length. The card
+ * stays on chain after a claim, until the creator purges the campaign's
+ * storage (its storage deposit then goes back to the creator).
  *
  *   key      = HMAC-SHA256(link secret, "coo:card:v1|<campaignId>")
  *   body     = uint16be(len(utf8 message)) ‖ message ‖ zero padding

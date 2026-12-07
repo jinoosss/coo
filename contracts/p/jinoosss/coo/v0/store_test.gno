@@ -597,7 +597,7 @@ func TestStore_ClaimSingleUse(t *testing.T) {
 	stored := s.Link(c, testKey("a", "1"))
 	expectTrue(t, stored.Claimed && stored.Recipient == carol && stored.Keeper == bob, "claim stored")
 	expectInt(t, startTime+5, stored.ClaimedAt)
-	expectString(t, testCard, s.Card(c, stored)) // the card stays until Purge
+	expectString(t, "", s.Card(c, stored)) // the claim deleted the card
 	expectInt(t, 1, c.ClaimedCount)
 	expectInt(t, 3, c.GiftReserve)
 	expectInt(t, 3, s.Reserves().Of(campaign.NativeDenom))

@@ -51,7 +51,7 @@ Coo realm(`gno.land/r/<ns>/coo`):
 | `AddCreator(addr)` / `RemoveCreator(addr)` | admin 또는 governance | 비어 있음 | 생성자를 빼도 그 캠페인은 그대로다. |
 | `SetFees(campaignFee, linkFee)` | admin 또는 governance | `0`, `0`. 음수 불가, `campaignFee + 10,000 × linkFee`가 넘치면 안 된다 | 서비스 수수료 = `campaignFee + maxClaims × linkFee` ugnot(TopUp: `addClaims × linkFee`). |
 | `SetFeeCollector(addr)` | **admin만** | treasury realm | 앞으로의 서비스 수수료가 갈 곳을 바꾼다. Coo realm 자신은 안 된다. |
-| `SetCardLength(n)` | admin 또는 governance | `400`. `0`–`4096`(`0`: 카드 없음) | 링크당 생성자의 storage deposit을 정한다(바이트당 100 ugnot이면 글자당 약 100 ugnot). 키퍼 보수는 바뀌지 않는다. 새 캠페인에만 적용된다. |
+| `SetCardLength(n)` | admin 또는 governance | `400`. `0`–`4096`(`0`: 카드 없음) | 링크당 생성자의 storage deposit을 정한다(바이트당 100 ugnot이면 글자당 약 100 ugnot). 1회용 claim은 카드 몫을 그 claim의 서명자에게 환불한다. 새 캠페인에만 적용된다. |
 | `SetClaimFee(ugnot)` | admin 또는 governance | `50,000`. `0`–`1,000,000` | 키퍼 role을 가진 제출자에게 claim마다 준다. 캠페인은 만들 때의 수수료를 계속 쓴다. |
 | `SetSharedClaimsPerHour(n)` | admin 또는 governance | `300`. `1`–`10,000` | shared 캠페인 하나가 한 시간 구간에 받는 claim 수. 모든 shared 캠페인에 한꺼번에 적용된다. 탈취된 gatekeeper가 생성자가 캠페인을 멈추거나 옮기기 전까지 내줄 수 있는 양을 제한한다. |
 | `SetHalted(halted)` | admin 또는 governance | `false` | 비상 정지. claim, `AddLinks`, `TopUp`, `CreateCampaign`을 멈춘다. `Close`, `Purge`, `RevokeLink`, `Extend`, `SetPaused`, `SetGatekeeper`, `Sweep`은 계속 된다. |
@@ -132,12 +132,12 @@ Treasury realm(`gno.land/r/<ns>/coo/treasury`): `Withdraw(to, amount, memo)`, `W
 | 변수 | 기본값 | 의미 | 운영 |
 | ---- | ------ | ---- | ---- |
 | `COO_GAS_FEE` | `auto` | `auto`는 tx마다 체인 gas price × 1.2로 계산하고 `COO_MAX_GAS_PRICE`를 지킨다. 고정 금액(`50000ugnot`)은 gas와 상관없이 tx마다 내고, `COO_MAX_GAS_PRICE`를 보지 않으며, 가득 찬 묶음 tx에 대한 체인 최소값도 넘어야 한다. | `auto`. |
-| `COO_MAX_GAS_PRICE` | (없음: 상한 없음) | 키퍼가 보내는 최고 체인 gas price. 단위는 1000 gas당 ugnot(`3`, `2.5`). 넘으면 claim은 `unavailable`이 되고 수령인은 자기 지갑으로 받는다. | 혼자 나가는 claim(gas price × 약 27M gas)이 전달하는 캠페인의 claim 수수료보다 작게 정한다. |
+| `COO_MAX_GAS_PRICE` | (없음: 상한 없음) | 키퍼가 보내는 최고 체인 gas price. 단위는 1000 gas당 ugnot(`3`, `2.5`). 넘으면 claim은 `unavailable`이 되고 수령인은 자기 지갑으로 받는다. | 혼자 나가는 claim의 비용(gasWanted × gas price × 1.2, 1회용 ugnot claim은 약 27M gas)이 버는 돈, 즉 전달하는 캠페인의 claim 수수료와 1회용 링크의 카드 환불의 합보다 작게 정한다. |
 | `COO_MIN_CLAIM_FEE` | `0`(수수료 무관) | `claimFee`(ugnot)가 이보다 낮은 캠페인을 `fee_too_low`로 거절한다. 수령인은 자기 지갑으로 받는다. | `COO_MAX_GAS_PRICE`에서 혼자 나가는 claim을 메울 수 있는 가장 낮은 claim 수수료. |
 | `COO_ASSET_ALLOWLIST` | (없음: 모든 자산) | 이 키퍼가 전달할 GRC20 토큰 키(쉼표 구분). ugnot은 언제나 전달한다. 그 밖의 토큰은 `asset_not_served`. | 보유자에게 귀한 토큰만 넣는다. faucet이 있거나 공급이 싼 토큰은 넣지 않는다("수지" 참고). |
 | `COO_BATCH_MAX` | `8` | tx 하나에 묶는 claim 수(1–50, `1`: 묶지 않음). | 기본값. |
 | `COO_MAX_DEPOSIT` | `1000000ugnot` | claim 메시지 하나의 storage deposit 상한. | 기본값. |
-| `COO_GAS_WANTED` / `COO_GAS_WANTED_GRC20` | `40000000` / `50000000` | ugnot / GRC20 claim 하나의 gas 상한. 키퍼는 이 상한 안에서 시뮬레이션 gas + 20% + 0.5M을 요청한다. | 기본값. |
+| `COO_GAS_WANTED` / `COO_GAS_WANTED_GRC20` | `40000000` / `50000000` | ugnot / GRC20 claim 하나의 gas 상한이고, claim 비용이 아니다. 키퍼는 이 상한 안에서 시뮬레이션 gas + 20% + 0.5M을 요청하고, 체인은 실제로 쓴 양과 상관없이 요청한 gas 전체의 수수료를 받는다. | 기본값. |
 
 ### 체인 실패 예산
 
@@ -192,11 +192,13 @@ dev 체인은 이를 허용한다(일부는 경고를 남긴다). 어느 체인�
 
 ### 수지
 
-- 키퍼는 제출하는 모든 claim의 gas를 낸다. realm은 캠페인의 claim 수수료로 이를 갚는다. 생성자가 선물마다 미리 넣는 이 수수료는 키퍼 계정이 키퍼 role을 가진 동안만 지급된다.
-- 수령인이 자기 지갑으로 받으면 gas를 직접 내고 수수료는 지급되지 않는다. 생성자는 닫을 때 그 수수료를 돌려받는다.
-- 로컬 gnodev 측정([interfaces.ko.md](interfaces.ko.md) "저장 구조와 비용"): ugnot fixed claim 하나는 약 26–27M gas(1,000 gas당 1 ugnot이면 약 0.027 GNOT)를 쓰고 storage deposit 약 2,400 ugnot을 잡는다. 그래서 기본 claim 수수료 0.05 GNOT이면 키퍼는 claim당 약 +0.02 GNOT를 남긴다. 묶음 claim은 claim당 gas가 더 적다.
+- 키퍼는 제출하는 모든 claim의 gas를 낸다. realm은 캠페인의 claim 수수료로 이를 갚는다. 생성자가 선물마다 미리 넣는 이 수수료는 키퍼 계정이 키퍼 role을 가진 동안만 지급된다. 1회용 링크(fixed, sealed)의 claim은 링크의 메시지 카드도 지우고, VM이 그 storage deposit을 서명자에게 환불한다.
+- claim 비용: 키퍼는 gasWanted = 시뮬레이션 사용량 + 20% + 0.5M을 요청하고, 체인은 실제로 쓴 양과 상관없이 gasWanted 전체의 수수료를 받는다. `COO_GAS_FEE=auto`이면 수수료는 gasWanted × gas price × 1.2다. 1회용 ugnot claim은 로컬 gnodev에서 약 27M gas를 쓰므로([interfaces.ko.md](interfaces.ko.md) "저장 구조와 비용"), 1,000 gas당 1 ugnot이면 약 40,000 ugnot이 든다.
+- claim 수입: claim 수수료(기본 50,000 ugnot)와 카드 환불(카드 글자당 약 100 ugnot, 기본 400자 카드에서 37,500 ugnot 측정)이다. shared claim은 카드 환불이 없고 수령인 주소의 storage deposit(약 4,000 ugnot)을 내므로, 기본 수수료에서는 거의 남지 않는다. 묶음 claim은 claim당 gas가 더 적다.
+- 수령인이 자기 지갑으로 받으면 gas를 직접 내고 카드 환불을 받으며, 수수료는 지급되지 않는다. 생성자는 닫을 때 그 수수료를 돌려받는다.
+- storage 환불을 보류하는 체인(ugnot이 restricted denom인 체인)에서는 키퍼가 claim 수수료만 받는다.
 - 토큰을 처음 받는 주소로 가는 GRC20 선물은 토큰 realm에 약 0.17 GNOT의 storage deposit을 키퍼가 낸다. 수령인은 잔고를 비워 이를 돌려받을 수 있다. `COO_ASSET_ALLOWLIST`에는 귀한 토큰만 둔다.
-- 키퍼는 캠페인을 닫거나 purge하지 않는다. claim 수수료가 유일한 수입이다. 잔고(`COO_MIN_BALANCE`, `COO_ALERT_WEBHOOK_URL`)를 지켜보고 채운다.
+- 키퍼는 캠페인을 닫거나 purge하지 않는다. claim 수수료와 카드 환불이 유일한 수입이다. 잔고(`COO_MIN_BALANCE`, `COO_ALERT_WEBHOOK_URL`)를 지켜보고 채운다.
 
 ## 3. 웹 빌드 변수
 

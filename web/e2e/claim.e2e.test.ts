@@ -121,8 +121,8 @@ describe('coo v2 e2e', () => {
     const res = await keeper.claim({ campaignId: id, pubKey: keys[0]!.pubKey, recipient, signature: sig });
     expect(res).toMatchObject({ amount: '500000', asset: 'ugnot' });
     expect(await rpc.balance(recipient)).toBe(500_000n);
-    // The card stays after the claim (until Purge); the keeper was paid one claim fee.
-    expect(await coo.linkCard(id, keys[0]!.pubKey)).toBe(card0);
+    // The claim deleted the card (its storage refund went to the keeper); the keeper was paid one claim fee.
+    expect(await coo.linkCard(id, keys[0]!.pubKey)).toBe('');
     expect((await coo.campaign(id))!.feeReserve).toBe(2n * claimFee);
 
     await expect(keeper.claim({ campaignId: id, pubKey: keys[0]!.pubKey, recipient, signature: sig })).rejects.toMatchObject({ code: 'already_claimed', status: 409 });

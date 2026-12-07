@@ -422,7 +422,7 @@ func main(cur realm) {
 //       },
 //       {
 //         "key": "deleted",
-//         "value": "2"
+//         "value": "1"
 //       },
 //       {
 //         "key": "done",

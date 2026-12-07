@@ -3,12 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useAssetInfo } from '../assets';
 import { Letter } from '../components/Letter';
 import { Pigeon, type PigeonMood } from '../components/Pigeon';
-import { Amount, fmtTime, Notice, short, Spinner, TokenSource, TxProgress, type TxProgressState } from '../components/ui';
+import { Amount, fmtTime, Gnot, Notice, short, Spinner, TokenSource, TxProgress, type TxProgressState } from '../components/ui';
 import { config } from '../config';
 import { useAsync } from '../hooks';
 import { t as tr } from '../i18n/core';
 import { useI18n } from '../i18n/react';
-import { claimMessage, cooCalls, decodeSeed, hasOption, linkUrl, parseLinkFragment, parseTxNumber, seedToPubKey, signClaim, type LinkState } from '../lib/coo';
+import { claimMessage, cooCalls, decodeSeed, hasOption, linkUrl, parseLinkFragment, parseTxNumber, seedToPubKey, signClaim, cardRefund, type LinkState } from '../lib/coo';
 import { describeError } from '../lib/errors';
 import { isValidAddress, normalizeAddress } from '../lib/keys';
 import { PIN_DIGITS, signingSeed } from '../lib/linkKeys';
@@ -93,8 +93,8 @@ function ClaimView({ id, answer }: { id: string; answer: MobileAnswer | null }) 
     }
   }, [secret, campaign, needsPin]);
   const link = useAsync(async () => (key ? coo.link(id, key.pubKey) : null), [id, key?.pubKey]);
-  // The campaign message, sealed into this link's card. It is read once up
-  // front and kept for the delivered screen (the card stays until the campaign's storage is purged).
+  // The campaign message, sealed into this link's card. A claim deletes the
+  // card, so it is read once up front and kept for the delivered screen.
   const [message, setMessage] = useState('');
   useEffect(() => {
     if (!key || !secret) return;
@@ -583,7 +583,7 @@ function ClaimView({ id, answer }: { id: string; answer: MobileAnswer | null }) 
         <details className="advanced" open={!canUseKeeper}>
           <summary>{t('claim.self.summary')}</summary>
           <p className="muted small">
-            {t('claim.self.body')}
+            {tx('claim.self.body', { deposit: <Gnot ugnot={cardRefund(campaign.cardLen)} /> })}
           </p>
           {wallet.address ? (
             <button className="btn btn-ghost" disabled={!!busy} onClick={() => void claimSelf()}>

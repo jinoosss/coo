@@ -67,8 +67,8 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 
 - The link key signs these UTF-8 bytes with ed25519, and the result is sent as 128 hex characters.
 - The chain, realm, campaign, recipient and fee recipient (keeper) are all bound into the signature. So someone who intercepts it cannot change where the money goes.
-- The realm accepts a claim **only when the signed `keeper` is the submitter**. The submitter is the address of the realm that called the realm directly before (for a direct user call, i.e. MsgCall or MsgRun, the tx signer). The claim fee goes to the submitter (when it holds the keeper role), so this blocks a front-run that copies a keeper tx from the mempool and submits it first to take the fee: the fee always reaches the keeper the link holder chose.
-- For a direct submit (self-claim), sign with `keeper = recipient`. The recipient pays the gas and gets no claim fee (it does not hold the keeper role); the fee stays with the campaign.
+- The realm accepts a claim **only when the signed `keeper` is the submitter**. The submitter is the address of the realm that called the realm directly before (for a direct user call, i.e. MsgCall or MsgRun, the tx signer). The claim fee (when the submitter holds the keeper role) and the card storage refund of a single-use claim go to the submitter, so this blocks a front-run that copies a keeper tx from the mempool and submits it first to take them: both always reach the keeper the link holder chose.
+- For a direct submit (self-claim), sign with `keeper = recipient`. The recipient pays the gas and gets no claim fee (it does not hold the keeper role); the fee stays with the campaign. The recipient does get the message card storage refund.
 - Test vectors are in `contracts/scripts/vectors`.
 
 ## 3. Realm `gno.land/r/jinoosss/coo` (default path)
@@ -101,8 +101,9 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 - The service fee is always in ugnot and goes straight to the fee collector (the treasury address by default).
 - **Message card**: the campaign's common message, sealed per link (`cardLen` characters, fixed at creation from the `SetCardLength` value, default 400, 0–4096). The default card is 300 bytes of encrypted card in base64url: nonce 12 + tag 16 + length 2 + 270 bytes of message.
   - The creator pays the storage deposit for the card storage at `AddLinks` (about 100ugnot per character).
-  - A claim does not delete the card: the recipient can read it again (`LinkCard`), and the `Claimed` event still carries it. `RevokeLink` deletes it, and `Purge` deletes the rest after close. Only the creator calls them, so the deposit goes back to the creator.
-  - In shared mode, the one active link has one card that every recipient reads.
+  - A claim of a single-use link (fixed or sealed) deletes the card, and the VM refunds its deposit to **the signer of the claim tx**: the keeper, on top of the claim fee, or the recipient on a self-claim (measured 37,500ugnot for a 400-character card). The `Claimed` event still carries the card.
+  - In shared mode, the one active link has one card that every recipient reads, so a claim does not delete it; it stays until `Purge`.
+  - `RevokeLink` deletes a card, and `Purge` deletes the rest after close. Only the creator calls them, so that deposit goes back to the creator.
 - **Claim fee**: ugnot per gift paid to the keeper that submits a claim (`claimFee`, fixed at creation from the `SetClaimFee` value, default 50,000 = 0.05 GNOT, 0–1,000,000).
   - The creator deposits `maxClaims × claimFee` at `CreateCampaign` and `addClaims × claimFee` at `TopUp` (see "Deposits").
   - `Claim` pays the fee to the submitter (the previous realm; the tx signer for a user call) only if it holds the keeper role in the access realm. A claim sent from any other account (a recipient claiming with their own wallet) pays no fee; it stays in the campaign's `feeReserve`.
@@ -120,13 +121,13 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 | `Extend(id, newClaimEnd)` | Creator | Moves the deadline later. Can also revive an expired campaign that has not been closed yet. Works during a halt (so campaigns do not expire while halted). |
 | `SetPaused(id, paused)` | Creator | Pauses or resumes. Works during a halt. |
 | `SetGatekeeper(id, addr)` | Creator | Changes the gatekeeper of a shared campaign (for a leaked key or a departing keeper). `addr` must have the keeper role. Works during a halt; does not work on a closed campaign. |
-| `Claim(id, pubKey, recipient, keeper, signature, amount, salt) int64` | Signature. In shared mode, only a gatekeeper with the keeper role | Sends the gift to the recipient. The link card stays (until `RevokeLink` or `Purge`). If the submitter holds the keeper role and the campaign's `claimFee` is above 0, also pays it the claim fee. In shared mode, at most `sharedClaimsPerHour` claims per campaign in a one-hour window (see `SetSharedClaimsPerHour`); beyond it `rate_limited`. Returns the gift amount actually sent. `amount` and `salt` open the seal in sealed mode; other modes pass `0` and `""`. `keeper` is the submitter address bound into the signature and must equal the address of the previous realm (the tx signer for a user call) (`unauthorized`). `recipient` cannot be the coo realm address. |
+| `Claim(id, pubKey, recipient, keeper, signature, amount, salt) int64` | Signature. In shared mode, only a gatekeeper with the keeper role | Sends the gift to the recipient. A single-use link's card is deleted and its storage deposit refunded to the tx signer; a shared link keeps its card (until `Purge`). If the submitter holds the keeper role and the campaign's `claimFee` is above 0, also pays it the claim fee. In shared mode, at most `sharedClaimsPerHour` claims per campaign in a one-hour window (see `SetSharedClaimsPerHour`); beyond it `rate_limited`. Returns the gift amount actually sent. `amount` and `salt` open the seal in sealed mode; other modes pass `0` and `""`. `keeper` is the submitter address bound into the signature and must equal the address of the previous realm (the tx signer for a user call) (`unauthorized`). `recipient` cannot be the coo realm address. |
 | `Close(id) int64` | **Creator only** (any time, before or after expiry) | Refunds the remaining gifts and the unpaid claim fees **to the creator** and closes the campaign. Gas is constant regardless of campaign size (about 14M). Does not delete link, card or recipient data (`Purge`). Works during a halt. Returns the gift refund (the fee refund is `refundedFee` in the `CampaignClosed` event). Any other account (keepers included) gets `unauthorized`. **An expired campaign stays as it is until the creator closes it.** The remaining gifts stay deposited in the realm as the creator's share, so nothing is lost. The creator can close it at any time to get them back, or revive it with `Extend`. |
 | `Purge(id, maxEntries) bool` | **Creator only**, closed campaigns only | Deletes up to `maxEntries` link keys, recipients and cards per call. A `maxEntries` of 1–100 is used as is; any other value (`0`, negative, above 100) becomes 100 without an error. Returns `true` when everything is deleted, and the campaign becomes `purged`. The released storage deposit goes to the tx signer, that is **the creator** (the web app purges right after closing). This includes the deposit for the address each shared-mode claim adds to the recipient set (about 40B, paid by the gatekeeper). Any other account (keepers included) gets `unauthorized`. A campaign that is not closed gets `invalid_argument`; an already purged one gets `inactive`. Works during a halt. |
 | `AddCreator / RemoveCreator / SetOpenCreation` | admin or governance | Creation allowlist. |
 | `SetFees(campaignFee, linkFee)` | admin or governance | Service fees (ugnot). Must not overflow even at `maxClaims = 10000`. |
 | `SetFeeCollector(addr)` | **admin only** | Fee recipient address. Cannot be the realm itself. Governance cannot call it, because it redirects future fees. |
-| `SetCardLength(n)` | admin or governance | Card length for new campaigns (0–4096, default 400). It sets the creator's storage deposit per link; it does not change keeper pay. |
+| `SetCardLength(n)` | admin or governance | Card length for new campaigns (0–4096, default 400). It sets the creator's storage deposit per link and the card refund a single-use claim pays its signer. |
 | `SetClaimFee(fee)` | admin or governance | Claim fee (ugnot) of new campaigns (0–1,000,000, default 50,000). Existing campaigns keep the fee they were created with. |
 | `SetSharedClaimsPerHour(n)` | admin or governance | Claims one shared campaign takes per one-hour window (1–10,000, default 300). Applies to every shared campaign at once. It bounds what a compromised or dishonest gatekeeper can pay out before the creator pauses (`SetPaused`) or moves (`SetGatekeeper`) the campaign. |
 | `SetHalted(bool)` | admin or governance | Emergency stop. Stops claims, link registration (`AddLinks`), `TopUp` and campaign creation. Close, Purge, RevokeLink, Extend, SetPaused, SetGatekeeper and Sweep keep working. |
@@ -185,7 +186,7 @@ Only records that the keeper and the web app read through `vm/qeval` come back a
   - In sealed mode, `amount` is `"0"` before the claim and the amount actually paid after it. `sealed` is the seal of a sealed-mode link (48 hex characters), `""` in other modes.
   - Sorted by public key. Use `after` to get the next page.
 - `HasClaimed(id, addr)`: tells whether that address has already received in shared mode.
-- `LinkCard(id, pubKey)`: the sealed card of the link. It stays after a claim; `""` once the link is revoked or the campaign is purged.
+- `LinkCard(id, pubKey)`: the sealed card of the link. `""` once a single-use link is claimed, the link is revoked or the campaign is purged (a shared link keeps its card until `Purge`).
 - `IsKeeper(addr)`, `KeeperURL(addr)`: whether the address has the keeper role, and its API address.
 - `KeepersJSON(after, limit≤100)`: registered keepers (by address). Fields: address, url, registeredAt, active (whether it still has the keeper role). Pass the last address as `after` to get the next page.
 - `CanCreate(addr)`
@@ -236,7 +237,7 @@ The format is `coo: <code>: <detail>`. The codes are:
 - `Claimed`: campaignId, pubKey, asset, recipient, keeper, amount, claimed, maxClaims, shortfall, claimFee, card
   - `shortfall`: the amount paid short because the sealed amount was larger than the remaining pot. Usually `0`.
   - `claimFee`: what the submitter was paid (`0` when it does not hold the keeper role).
-  - `card`: the link's message card, which stays stored after the claim.
+  - `card`: the link's message card. A single-use claim deletes it from storage, so the event still carries it.
 - `CampaignToppedUp`: campaignId, addClaims, addPot, maxClaims, pot, serviceFee
 - `CampaignExtended`: campaignId, claimEnd
 - `CampaignPaused`: campaignId, paused
@@ -258,20 +259,20 @@ The format is `coo: <code>: <detail>`. The codes are:
     - Sealed mode: the seal (48 hex) and the paid amount (16 hex, 0 before the claim)
     - A 90-character claim record slot (recipient 40 + keeper 40 + time 10)
   - **Claim record slots are pre-created as blanks when links are registered.** So the creator pays the storage cost, and a claim only overwrites the slot.
-    - The deposit the keeper pays is close to 0 (about 24 bytes, ≈2,400 ugnot, for a fixed claim).
+    - The deposit the keeper pays is close to 0 (about 24 bytes for a fixed claim), far less than the card the same claim deletes.
     - When the creator deletes data, the only deposit it gets back is the deposit it paid itself. So the creator never takes deposit the keeper paid.
-  - A claim rewrites its whole bucket, so its gas grows with the bucket: about 7.6k gas per key on a local gnodev (22.6M for a 1-link campaign, 26.4M at 500 links when all of them shared one bucket; measured before the claim fee and before claims kept cards). So campaigns spread their links over more buckets as they grow, keeping a bucket at about 128 keys or fewer for random keys:
+  - A claim rewrites its whole bucket, so its gas grows with the bucket: about 7.6k gas per key on a local gnodev (22.6M for a 1-link campaign, 26.4M at 500 links when all of them shared one bucket; measured before the claim fee). So campaigns spread their links over more buckets as they grow, keeping a bucket at about 128 keys or fewer for random keys:
     - `maxClaims ≤ 128`: one bucket.
     - `129–2,048`: 16 buckets by the first hex character of the public key.
     - `> 2,048`: 256 buckets by the first two hex characters.
     - The campaign's `ShardDepth` (how many leading hex characters pick the bucket: 0, 1 or 2) fixes this decision. It only grows.
     - A TopUp that crosses 128 or 2,048 moves the existing links to the new buckets (crossing 128 also moves the shared-mode recipients).
-    - A claim now stays at about 26–27M gas whatever the campaign size: 26.0M in a 1-link campaign, 26.6M at 500 links, 27.0M at 2,101 links (`-simulate only` on a local gnodev, 400-character cards, a fixed ugnot link, submitted by a keeper that holds the role, so the claim fee is paid).
+    - A claim now stays at about 26–27M gas whatever the campaign size: 26.0M in a 1-link campaign, 26.6M at 500 links, 27.0M at 2,101 links (`-simulate only` on a local gnodev, 400-character cards, a fixed ugnot link, submitted by a keeper that holds the role, so the claim fee is paid; measured while claims kept their cards). A single-use claim that deletes its card uses about 27M.
   - A bucket holds at most 256 entries, revoked keys included. This stops the creator from picking keys to pile them into one bucket.
 - **Shared-mode recipient set**
   - A sorted string of addresses. A campaign with more than 128 gifts splits it into 32 by the last character of the address (one set per bech32 character).
   - The nodes (about 2KB each) are pre-created in the creator's tx when the campaign is created. A claim only adds the 40-byte address (about 4,000 ugnot of storage deposit, paid by the gatekeeper).
-- **Message cards**: stored 16 per node. A claim leaves the card in place; `RevokeLink` and `Purge` delete it. A shared campaign stores no per-gift data (no claim slots), whatever its size.
+- **Message cards**: stored 16 per node. A single-use claim deletes its card; a shared link's card stays until `Purge`. `RevokeLink` and `Purge` delete the rest. A shared campaign stores no per-gift data (no claim slots), whatever its size.
 - Coins attached to a call with no deposit (Claim, AddLinks, Close, etc.) are rejected by the chain: a call that never reads its attached coins fails ("coins were sent but the called function never read them").
 - Deposits are taken only in a direct MsgCall: coins attached to a transaction go to the realm it calls first, so a deposit through another realm or `MsgRun` is refused with `payment`.
 - Service fees go straight to the fee collector at creation (and TopUp), so Close does not return them.
@@ -282,7 +283,7 @@ The format is `coo: <code>: <detail>`. The codes are:
 | Operation                                               | storage deposit                         | gas                 |
 | ------------------------------------------------------- | --------------------------------------- | ------------------- |
 | Register 200 links (fixed)                              | 31–34KB / about 3.1–3.4 GNOT            | 430–457M            |
-| 1 claim in a 1 / 500 / 2,101-link campaign (ugnot, fixed) | about 24B (≈2,400 ugnot)              | about 26.0M / 26.6M / 27.0M |
+| 1 claim in a 1 / 500 / 2,101-link campaign (ugnot, fixed) | the card is freed: its refund (≈37,500 ugnot for a 400-character card) goes to the signer | about 26.0M / 26.6M / 27.0M with kept cards; about 27M with the card deleted |
 | 1 sealed claim (ugnot)                         | 0–24B                                   | about 16.3M         |
 | 8 sealed claims in one tx (keeper batching)    | 0–24B each                              | 58.4M, 7.3M per claim |
 | 1 shared claim                                          | about 40B (≈4,000 ugnot) for the claimant address | about 27M (as of gno 4c8ca191a) |
@@ -290,13 +291,13 @@ The format is `coo: <code>: <detail>`. The codes are:
 | Close (independent of campaign size)                    | 0. But in a GRC20 campaign, if the creator's token balance slot is missing (for example, it was deleted when the balance reached 0), the refund transfer creates that slot again (about 2KB, 0.2 GNOT), and the creator who closes pays for it | about 14M |
 | Delete data (1 Purge, 2000-link campaign)               | Refunded to the creator (the Purge signer) (up to about 48 GNOT for 25 entries) | about 24M for 10, about 37M for 25, about 59M for 50, about 101M for 100 |
 
-- The fixed claim row was measured after the claim fee and kept cards, with 400-character cards. The other rows were measured earlier (before the current bucket layout, the card check, the claim fee or kept cards, depending on the row), so their gas is not directly comparable; registering links now also pays the card check (see AddLinks below).
+- The fixed claim row was measured after the claim fee, with 400-character cards (the per-size gas while claims kept their cards). The other rows were measured earlier (before the current bucket layout, the card check or the claim fee, depending on the row), so their gas is not directly comparable; registering links now also pays the card check (see AddLinks below).
 
-- The VM refunds a deposit to the caller of the tx that deleted the storage. A claim deletes nothing (the card stays), and only the creator can `RevokeLink` and `Purge`, so the creator receives the deposit back for cards, link keys and recipients. In shared mode, the gatekeeper pays the deposit for the address a claim adds to the recipient set (about 40B per claim), but that refund also goes to the creator who purges.
-- However, on chains where ugnot is a restricted denom (transfers locked), the VM withholds this refund instead of giving it to the signer (`StorageUnlockEvent.refund_withheld`). On such chains the creator's Purge does not get the deposit back. Keeper pay does not depend on refunds: it is the claim fee.
+- The VM refunds a deposit to the caller of the tx that deleted the storage. So the claim of a single-use link gives the card refund to its signer: the keeper, on top of the claim fee, or the recipient on a self-claim. Only the creator can `RevokeLink` and `Purge`, so the creator receives the deposit back for the remaining cards, link keys and recipients. In shared mode, the gatekeeper pays the deposit for the address a claim adds to the recipient set (about 40B per claim), but that refund also goes to the creator who purges.
+- However, on chains where ugnot is a restricted denom (transfers locked), the VM withholds this refund instead of giving it to the signer (`StorageUnlockEvent.refund_withheld`). On such chains a claim's signer gets no card refund and the creator's Purge does not get the deposit back; the keeper then earns only the claim fee.
 - Link registration cost (measured on gnodev with the earlier 852-character card): 3 links 0.86 GNOT, 10 links 1.69 GNOT.
-- Keeper P/L per claim: a fixed ugnot claim uses about 26–27M gas (about 0.027 GNOT at 1 ugnot per 1,000 gas) and locks about 2,400 ugnot of storage deposit; with the default claim fee of 0.05 GNOT the keeper nets about +0.02 GNOT. A claim by an address receiving the GRC20 token for the first time also costs the keeper about 0.17 GNOT of storage deposit in the token realm.
-- The keeper's only income is the claim fee of the claims it submits, paid only while its account holds the keeper role. The keeper does not close or purge campaigns.
+- Keeper P/L per claim: the keeper asks for gasWanted = the simulated usage + 20% + 500k and the chain charges the fee for all of gasWanted, used or not (`COO_GAS_FEE=auto`: gasWanted × gas price × 1.2). A ugnot claim of a single-use link uses about 27M gas, so it costs about 40,000 ugnot at 1 ugnot per 1,000 gas, and earns the claim fee (50,000 ugnot by default) plus the card refund (about 37,500 ugnot for a 400-character card). A shared claim earns no card refund and pays the deposit of the claimant entry, so it nets close to nothing at the default fee. A claim by an address receiving the GRC20 token for the first time also costs the keeper about 0.17 GNOT of storage deposit in the token realm.
+- The keeper's income is the claim fee of the claims it submits, paid only while its account holds the keeper role, and the card refund of single-use claims. The keeper does not close or purge campaigns.
 - The keeper does not weigh profit or loss per claim; it refuses only campaigns whose claim fee is below `COO_MIN_CLAIM_FEE`. If GRC20 losses grow, the operator can limit the tokens it relays with `COO_ASSET_ALLOWLIST`.
 - Creator transactions, measured with `.app/simulate` on a local gnodev (built from gno 71169cb6e, 852-character cards, before the claim fee); gas also moves with the realm's state and the gno version:
 
@@ -383,7 +384,7 @@ A claim tx has a fixed cost unrelated to its messages (signature check, account 
 | 4             | 32.8M      | 8.2M          | −51%       |
 | 8             | 54.7–58.4M | 6.8–7.3M      | −55~59%    |
 
-(Measured on gnodev, before the current bucket layout, the claim fee and kept cards: the rows show what batching saves, not current totals. A lone fixed claim now measures about 26–27M, see "Storage layout and costs". The larger values in the 8 row are sealed claims, which cost about 0.5M more per claim for the seal check.)
+(Measured on gnodev, before the current bucket layout and the claim fee: the rows show what batching saves, not current totals. A lone fixed claim now measures about 27M, see "Storage layout and costs". The larger values in the 8 row are sealed claims, which cost about 0.5M more per claim for the seal check.)
 
 ### On-chain failure budget
 
@@ -494,6 +495,7 @@ Claim page behavior:
 - The Turnstile script is loaded only there, on demand. Claim pages (`/c/*`) are served with a Content-Security-Policy of their own that allows Turnstile; every other page allows no third-party script, and the app moves onto or off a claim page with a full page load, so a page that reads link secrets never runs a script a claim page loaded.
 - Keeper errors are shown in the app's own words for the codes in "Errors" below, and a generic message for any other code. The keeper's text is shown only for `chain_error` and `unavailable`, on one line, without control or bidirectional characters, and at most 160 characters.
 - gasWanted for a direct claim (self-claim) is the simulation usage plus 25% and 2M. Without simulation (for example, the first tx of an account with no public key on chain), it uses fixed values: 40M for ugnot fixed, 50M for lucky, 60M for GRC20 fixed and 70M for GRC20 lucky. If the realm rejects the claim in simulation, the tx is not sent.
+- The self-claim option names the card storage refund the recipient's wallet gets back (about 100ugnot per card character). A claim deletes a single-use link's card, so the page reads the message once before the claim and keeps it for the done screen.
 - Adena mobile: when sending a request, the web app keeps a random request id, the purpose and the link fragment in localStorage for 30 minutes (if the app opens the callback in a new tab, sessionStorage is empty). The callback URL does not carry the link secret. The returned `?response=` is accepted only when it matches that id, and is deleted once accepted. The address the app reports is saved only after the user confirms it. The text of a failure response is not shown; only whether it was rejected and a simple error code are shown. The kept request (which holds the link fragment) is also deleted once that link's gift is claimed, and at the next app start after it expires.
 
 ### Web environment variables

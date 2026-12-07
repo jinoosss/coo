@@ -165,14 +165,14 @@ export function ManagePage({ id }: { id: string }) {
     if (data.data) setLocal(store.syncRegistered(id, new Set(data.data.onChain.map((l) => l.pubKey))));
   }, [data.data, id, store]);
 
-  // Another browser: read the message back from one of our links' cards.
+  // Another browser: read the message back from one of our unclaimed links' cards.
   useEffect(() => {
     if (message || !data.data?.c.cardLen) return;
     const chainBy = new Map(data.data.onChain.map((l) => [l.pubKey, l]));
     const mine = local.find((l) => {
       const ch = chainBy.get(l.pubKey);
-      // A claimed link keeps its card until the campaign's storage is purged; a revoked one loses it.
-      return ch && !ch.revoked;
+      // A claim deletes a single-use link's card (a shared link keeps its one card); revoking deletes it too.
+      return ch && !ch.revoked && (!ch.claimed || ch.shared);
     });
     if (!mine) return;
     let stop = false;

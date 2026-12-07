@@ -66,7 +66,7 @@ func main(cur realm) {
 	testing.SetRealm(testing.NewUserRealm(keeper))
 	coo.Claim(cross(cur), id, link1, bob, keeper, "92c78b74124fd24773d500cc2b58c317d9ca4f20336068b8806363189668eb8a7b2ca154ee11dac7c131344d43d382ac0140cfe8219d74bc8da3200f1d01a201", 0, "")
 	println("bob +", bal(bob)-before, "keeper +", bal(keeper)-beforeKeeper)
-	println("card kept after the claim:", coo.LinkCard(id, link1) == card)
+	println("card deleted by the claim:", coo.LinkCard(id, link1) == "")
 
 	beforeCarol := bal(carol)
 	testing.SetRealm(testing.NewUserRealm(carol))
@@ -89,7 +89,7 @@ func main(cur realm) {
 // Output:
 // created 1 links 3
 // bob + 1000 keeper + 50000
-// card kept after the claim: true
+// card deleted by the claim: true
 // carol + 1000
 // {"pubKey":"2e18c3a488268dc655ce7efcfcdd78ef29fd4bcadfe6f5bf741228dac2e19811","amount":"1000","sealed":"","claimed":true,"revoked":false,"shared":false,"recipient":"g1xhfpu0kgcqf549pufg9r6apx5fxyzmjrkp7mgq","keeper":"g1umae3nc8r70qgvu9s4f2p7uexezhpxqtmfsxnx","claimedAt":"1234567890"}
 // {"id":"1","creator":"g1g5x3w5gkkt8tuhuv4s9cqhwdwz9yrk95zedvjh","title":"Meetup gifts","asset":"ugnot","mode":"fixed","options":"","gatekeeper":"","pot":"3000","amountPerClaim":"1000","maxClaims":"3","linkCount":"3","revoked":"0","claimed":"2","claimedAmount":"2000","giftReserve":"1000","refundedGift":"0","claimFee":"50000","feeReserve":"100000","refundedFee":"0","windowStart":"0","windowClaims":"0","cardLen":"400","createdAt":"1234567890","claimEnd":"1234571490","closedAt":"0","paused":false,"closed":false,"purged":false,"status":"active"}

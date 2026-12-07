@@ -72,8 +72,6 @@ func TestWithdraw(cur realm, t *testing.T) {
 	uassert.AbortsContains(t, cur, "treasury: invalid_argument: recipient address must be lowercase", func() {
 		Withdraw(cross(cur), upperAlice, 1, "")
 	})
-	testing.SetRealm(userSending(deployer, chain.Coins{ugnot(1)}))
-	uassert.AbortsContains(t, cur, "takes no coins", func() { Withdraw(cross(cur), alice, 1, "") })
 	uassert.Equal(t, balance, Balance())
 
 	testing.SetRealm(user(deployer))
@@ -146,8 +144,6 @@ func TestWithdrawToken(cur realm, t *testing.T) {
 	uassert.AbortsContains(t, cur, "treasury: insufficient_balance", func() {
 		WithdrawToken(cross(cur), fooKey, bob, balance+1, "")
 	})
-	testing.SetRealm(userSending(deployer, chain.Coins{ugnot(1)}))
-	uassert.AbortsContains(t, cur, "takes no coins", func() { WithdrawToken(cross(cur), fooKey, bob, 1, "") })
 
 	testing.SetRealm(user(deployer))
 

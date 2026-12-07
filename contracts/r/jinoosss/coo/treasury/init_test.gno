@@ -11,7 +11,7 @@ import (
 
 // deployer is the access admin in tests: the access realm's own address,
 // since the test runner loads it without a creator.
-var deployer = access.Admin()
+var deployer = access.Address()
 
 const (
 	alice = address("g1g5x3w5gkkt8tuhuv4s9cqhwdwz9yrk95zedvjh")
@@ -70,6 +70,6 @@ func setManager(cur realm, account address, on bool) {
 }
 
 func TestInit_NoManagerByDefault(t *testing.T) {
-	uassert.Equal(t, deployer, access.Admin())
+	uassert.True(t, access.IsAdmin(deployer))
 	uassert.False(t, access.HasRole(access.RoleTreasuryManager, deployer), "the deployer must be granted the role")
 }

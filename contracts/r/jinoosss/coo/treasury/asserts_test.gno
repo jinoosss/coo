@@ -1,7 +1,6 @@
 package treasury
 
 import (
-	"chain"
 	"strings"
 	"testing"
 
@@ -37,22 +36,6 @@ func TestAssertManager(cur realm, t *testing.T) {
 	uassert.PanicsWithMessage(t, cur, "treasury: unauthorized: treasury manager only", func() { assertManager("") })
 	setManager(cur, alice, false)
 	uassert.PanicsContains(t, cur, "treasury: unauthorized", func() { assertManager(alice) })
-}
-
-func TestAssertNoCoins(cur realm, t *testing.T) {
-	// A user call with coins is refused: they would be absorbed silently.
-	testing.SetRealm(userSending(alice, chain.Coins{ugnot(1)}))
-	uassert.AbortsContains(t, cur, "treasury: invalid_argument: this call takes no coins", func() {
-		Withdraw(cross(cur), alice, 1, "")
-	})
-
-	// Zero-amount coins count as none.
-	testing.SetRealm(userSending(alice, chain.Coins{ugnot(0)}))
-	uassert.AbortsContains(t, cur, "treasury: unauthorized", func() { Withdraw(cross(cur), alice, 1, "") })
-
-	// A realm caller never attaches the user's coins to this call.
-	testing.SetRealm(codeRealmSending(callerRealmPath, chain.Coins{ugnot(1)}))
-	uassert.AbortsContains(t, cur, "treasury: unauthorized", func() { Withdraw(cross(cur), alice, 1, "") })
 }
 
 func TestCheckMemo(cur realm, t *testing.T) {

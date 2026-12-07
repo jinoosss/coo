@@ -31,8 +31,6 @@ func Deposit(cur realm, memo string) {
 // Withdraw sends amount ugnot from the treasury to `to`.
 // RoleTreasuryManager only.
 func Withdraw(cur realm, to address, amount int64, memo string) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	assertManager(caller)
 	checkWithdrawal(to, amount, memo)
@@ -49,8 +47,6 @@ func Withdraw(cur realm, to address, amount int64, memo string) {
 // tokenKey is the registry key, such as "gno.land/r/demo/defi/foo20.FOO".
 // RoleTreasuryManager only.
 func WithdrawToken(cur realm, tokenKey string, to address, amount int64, memo string) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	assertManager(caller)
 	checkWithdrawal(to, amount, memo)

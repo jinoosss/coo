@@ -56,10 +56,12 @@ type Config struct {
 	// AssetAllowlist lists the GRC20 tokens whose claims this keeper relays;
 	// empty means every asset. Native ugnot is always relayed.
 	AssetAllowlist []string
-	MaxDeposit     string
-	BatchMax       int // Claim messages per transaction (group commit)
-	RateLimit      int
-	RateWindow     time.Duration
+	// MaxDeposit caps the storage deposit of each Claim message
+	// ("1000000ugnot"); empty names no cap, so the chain's default applies.
+	MaxDeposit string
+	BatchMax   int // Claim messages per transaction (group commit)
+	RateLimit  int
+	RateWindow time.Duration
 	// ReadRateLimit bounds event reads and stream connects per client IP
 	// and RateWindow (0 disables it).
 	ReadRateLimit int
@@ -256,8 +258,11 @@ func loadGas(c *Config) error {
 	// A GRC20 gift to an address new to the token locks a ~2KB balance
 	// entry (~0.2 GNOT) paid by the keeper; the recipient gets it back by
 	// emptying the balance (see COO_ASSET_ALLOWLIST). A shared claim adds
-	// the recipient to the campaign's claimants (~4,000 ugnot).
-	c.MaxDeposit = env("COO_MAX_DEPOSIT", "1000000ugnot")
+	// the recipient to the campaign's claimants (~4,000 ugnot). Unset, a
+	// Claim message names no cap and the chain's default applies.
+	if c.MaxDeposit, err = depositEnv("COO_MAX_DEPOSIT"); err != nil {
+		return err
+	}
 	// Tokens to relay; any other token's recipients claim with their own
 	// wallet. Unset: every asset.
 	c.AssetAllowlist = split(os.Getenv("COO_ASSET_ALLOWLIST"))
@@ -611,6 +616,25 @@ func devAccount(m string) string {
 	}
 
 	return ""
+}
+
+// depositEnv reads an optional storage deposit cap: a positive amount of
+// ugnot ("1000000ugnot"), returned normalized; "" when unset.
+func depositEnv(k string) (string, error) {
+	v := strings.TrimSpace(os.Getenv(k))
+	if v == "" {
+		return "", nil
+	}
+
+	digits, ok := strings.CutSuffix(v, "ugnot")
+
+	n, err := strconv.ParseInt(digits, 10, 64)
+	if !ok || err != nil || n <= 0 || digits[0] == '+' {
+		return "", fmt.Errorf("%s: %q is not a positive amount of ugnot (e.g. 1000000ugnot); "+
+			"leave it unset to use the chain's default", k, v)
+	}
+
+	return strconv.FormatInt(n, 10) + "ugnot", nil
 }
 
 // ratEnv parses a non-negative decimal or fraction ("2.5", "1/3"); unset,

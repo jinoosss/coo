@@ -210,6 +210,37 @@ func TestSubmitter_GroupCommit(t *testing.T) {
 	}
 }
 
+// Without a configured cap a Claim message names no storage deposit, so the
+// chain's default applies; with one, every message carries it.
+func TestSubmitter_MaxDepositIsOptional(t *testing.T) {
+	for _, tc := range []struct {
+		cap  string
+		want string
+	}{{"", ""}, {"250000ugnot", "250000ugnot"}} {
+		s, err := newSubmitter(&fakeIO{}, testKeeper, SubmitterOptions{
+			Realm: "gno.land/r/jinoosss/coo", GasWanted: 25_000_000, MaxDeposit: tc.cap,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		msgs, _ := s.msgs([]*job{{req: claimReq("a")}, {req: claimReq("b")}})
+		for _, m := range msgs {
+			if m.MaxDeposit.String() != tc.want || (tc.cap == "" && m.MaxDeposit != nil) {
+				t.Fatalf("cap %q: message deposit %q", tc.cap, m.MaxDeposit)
+			}
+
+			if err := m.ValidateBasic(); err != nil {
+				t.Fatalf("cap %q: %v", tc.cap, err)
+			}
+		}
+	}
+
+	if _, err := newSubmitter(&fakeIO{}, testKeeper, SubmitterOptions{MaxDeposit: "lots"}); err == nil {
+		t.Fatal("a malformed cap was accepted")
+	}
+}
+
 // One bad claim does not sink the batch: it is answered alone and the rest
 // go out together again.
 func TestSubmitter_BadClaimIsDroppedFromTheBatch(t *testing.T) {

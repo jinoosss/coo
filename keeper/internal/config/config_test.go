@@ -98,6 +98,29 @@ func TestLoad_AssetAllowlistAndGasPriceCap(t *testing.T) {
 	}
 }
 
+// COO_MAX_DEPOSIT has no default: unset, Claim messages carry no cap. When
+// set it must be a positive amount of ugnot.
+func TestLoad_MaxDeposit(t *testing.T) {
+	c, err := Load()
+	if err != nil || c.MaxDeposit != "" {
+		t.Fatalf("unset: %q %v", c.MaxDeposit, err)
+	}
+
+	t.Setenv("COO_MAX_DEPOSIT", " 0250000ugnot ")
+
+	if c, err = Load(); err != nil || c.MaxDeposit != "250000ugnot" {
+		t.Fatalf("set: %q %v", c.MaxDeposit, err)
+	}
+
+	for _, bad := range []string{"0ugnot", "0", "-5ugnot", "+5ugnot", "5000", "5000uatom", "1.5ugnot", "ugnot", "5 ugnot"} {
+		t.Setenv("COO_MAX_DEPOSIT", bad)
+
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "COO_MAX_DEPOSIT") {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+}
+
 // The refused keys follow config/dev-accounts.json.
 // A fixed fee is checked at load: a malformed one would fail every claim,
 // and one above COO_MIN_CLAIM_FEE loses money on each claim sent alone for

@@ -487,6 +487,7 @@ export const en = {
   'error.keeperOther': 'The Coo keeper refused this claim ({code}). Claim with your own wallet, or try again later.',
   'error.depositCap': 'This transaction would lock {gnot} GNOT of storage deposit, more than the chain lets one transaction lock. Nothing was sent.',
   'error.gasPriceHigh': "The chain's gas price ({price} ugnot per 1,000 gas) is above this site's limit ({max}). Nothing was sent: try again later.",
+  'error.simOutOfGas': "This transaction needs more gas than one transaction may use ({cap} gas). Nothing was sent.",
   'creator.signTitle': 'This wallet has campaigns',
   'creator.signBody': 'To see and manage them, confirm this wallet is yours. It is only a signature: no fee, nothing is sent. It lasts 24 hours on this browser.',
   'creator.signButton': 'Sign and manage',

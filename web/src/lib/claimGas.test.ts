@@ -17,6 +17,11 @@ describe('self-claim gas', () => {
     await expect(selfClaimGas(sim, call, fixed)).rejects.toThrow(/already_claimed/);
   });
 
+  it('refuses a claim that runs out of gas in simulation instead of falling back', async () => {
+    const sim = async (): Promise<SimResult> => ({ ok: false, gasUsed: 200_000_000, error: 'out of gas', type: '/std.OutOfGasError', log: '', failedMsg: null });
+    await expect(selfClaimGas(sim, call, fixed)).rejects.toThrow(/more gas than one transaction may use/);
+  });
+
   it('falls back to fixed limits with headroom when it cannot simulate', async () => {
     const noKey = async (): Promise<SimResult> => ({ ok: false, gasUsed: 0, error: 'PubKey not found', type: '/std.InvalidPubKeyError', log: '', failedMsg: null });
     expect(await selfClaimGas(noKey, call, fixed)).toEqual({ gasWanted: 40_000_000, simulated: false });

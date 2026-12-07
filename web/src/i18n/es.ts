@@ -489,6 +489,7 @@ export const es: Messages = {
   'error.keeperOther': 'El keeper de Coo rechazó este cobro ({code}). Cóbralo con tu propia billetera o inténtalo más tarde.',
   'error.depositCap': 'Esta transacción bloquearía {gnot} GNOT de depósito de almacenamiento, más de lo que la cadena permite a una transacción. No se envió nada.',
   'error.gasPriceHigh': 'El precio del gas de la cadena ({price} ugnot por 1.000 gas) supera el límite de este sitio ({max}). No se envió nada: inténtalo más tarde.',
+  'error.simOutOfGas': "Esta transacción necesita más gas del que puede usar una transacción ({cap} de gas). No se envió nada.",
   'creator.signTitle': 'Esta billetera tiene campañas',
   'creator.signBody': 'Para verlas y gestionarlas, confirma que esta billetera es tuya. Solo es una firma: sin comisión y sin enviar nada. Dura 24 horas en este navegador.',
   'creator.signButton': 'Firmar y gestionar',

@@ -488,6 +488,7 @@ export const ko: Messages = {
   'error.keeperOther': 'Coo 키퍼가 이 claim을 거절했습니다({code}). 내 지갑으로 직접 받거나 잠시 뒤 다시 시도하세요.',
   'error.depositCap': '이 트랜잭션은 storage deposit {gnot} GNOT을 잠그게 되는데, 체인이 트랜잭션 하나에 허용하는 양보다 많습니다. 아무것도 보내지 않았습니다.',
   'error.gasPriceHigh': '체인의 gas 가격({price} ugnot / 1,000 gas)이 이 사이트의 한도({max})보다 높습니다. 아무것도 보내지 않았습니다. 잠시 뒤 다시 시도하세요.',
+  'error.simOutOfGas': "이 트랜잭션은 트랜잭션 하나가 쓸 수 있는 gas({cap})보다 많은 gas가 필요합니다. 아무것도 보내지 않았습니다.",
   'creator.signTitle': '이 지갑으로 만든 캠페인이 있어요',
   'creator.signBody': '보고 관리하려면 이 지갑의 주인인지 확인해 주세요. 서명만 하고 수수료나 전송은 없어요. 이 브라우저에서 24시간 동안 유지돼요.',
   'creator.signButton': '서명하고 관리하기',

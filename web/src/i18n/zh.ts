@@ -489,6 +489,7 @@ export const zh: Messages = {
   'error.keeperOther': 'Coo keeper 拒绝了此次领取（{code}）。请用自己的钱包领取，或稍后再试。',
   'error.depositCap': '这笔交易需要锁定 {gnot} GNOT 存储押金，超过链对一笔交易允许的数额。未发送任何内容。',
   'error.gasPriceHigh': '链上 gas 价格（{price} ugnot / 1,000 gas）高于本网站的上限（{max}）。未发送任何内容：请稍后再试。',
+  'error.simOutOfGas': "此交易需要的 gas 超过单笔交易可用的上限（{cap} gas）。未发送任何内容。",
   'creator.signTitle': '这个钱包创建过活动',
   'creator.signBody': '要查看和管理，请确认这个钱包属于你。只需签名，不收手续费，也不会转账。在此浏览器中保持 24 小时。',
   'creator.signButton': '签名并管理',

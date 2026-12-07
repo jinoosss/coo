@@ -14,13 +14,14 @@ import { fromHex, toHex, utf8Encode } from './bytes';
 import { packageAddress } from './keys';
 import type { RpcClient } from './rpc';
 import type { ContractCall } from './signer';
+import { withMargin } from './simulate';
 import { cleanLine } from './text';
 import { t } from '../i18n/core';
 
 export const CLAIM_MESSAGE_VERSION = 'coo:claim:v1';
 /** Realm limit per AddLinks call. */
 export const MAX_LINKS_PER_CALL = 200;
-/** Links per AddLinks transaction sent by this app: each carries a message card (400 chars by default). */
+/** Links per AddLinks transaction sent by this app at most: each carries a message card (400 chars by default). See linksPerTx. */
 export const LINKS_PER_TX = 100;
 export const MAX_LINKS_PER_CAMPAIGN = 10_000;
 /** Realm limit on a campaign title, in UTF-8 bytes (most non-Latin letters take 3). */
@@ -517,6 +518,19 @@ export const cooCalls = {
  */
 export function addLinksGas(count: number, cardLen: number): number {
   return 40_000_000 + (2_500_000 + 3_000 * cardLen) * count;
+}
+
+/**
+ * Links per AddLinks transaction for a campaign with cardLen-character
+ * cards under a per-transaction gas cap: the largest count (at most
+ * LINKS_PER_TX, at least 1) whose estimate (addLinksGas) still fits the cap
+ * with the simulation margin. Long cards cost gas per character, so a
+ * campaign with large cards registers fewer links per transaction.
+ */
+export function linksPerTx(cardLen: number, cap: number): number {
+  let n = LINKS_PER_TX;
+  while (n > 1 && withMargin(addLinksGas(n, cardLen)) > cap) n--;
+  return n;
 }
 
 /** A small creator call (RevokeLink, SetPaused, Extend, SetGatekeeper: 10-19M measured). */

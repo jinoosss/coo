@@ -11,7 +11,7 @@ import { keeperMatches, keeperServes, keeperServesAsset, minClaimFee } from '../
 import { useI18n } from '../i18n/react';
 import { GNOT, parseUnits, type AssetInfo } from '../lib/amount';
 import { maxMessageBytes, messageBytes } from '../lib/card';
-import { claimFees, cooCalls, createDeposit, createGas, formatGnot, LINKS_PER_TX, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, parseTxNumber, realmSpender, serviceFee, storagePerLink, titleBytes, type Campaign, type CampaignMode } from '../lib/coo';
+import { claimFees, cooCalls, createDeposit, createGas, formatGnot, linksPerTx, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, parseTxNumber, realmSpender, serviceFee, storagePerLink, titleBytes, type Campaign, type CampaignMode } from '../lib/coo';
 import { startSession } from '../lib/creatorSession';
 import { describeError, isCardLenChanged, isClaimFeeChanged } from '../lib/errors';
 import { tierTotals, toStoredTiers, TIERS_OPTION, type TierRow } from '../lib/tiers';
@@ -20,6 +20,7 @@ import { LinkStore } from '../lib/linkStore';
 import { linkOrigin } from '../lib/siteOrigin';
 import { navigate } from '../router';
 import { planFlow, setStep, walletApprovals, withLive, type FlowStep } from '../lib/flowSteps';
+import { DEFAULT_TX_GAS_CAP, txGasCap } from '../lib/simulate';
 import { sendSized, type TxPhase } from '../lib/txGas';
 import type { TxResult } from '../lib/signer';
 import { coo, keeper, rpc } from '../services';
@@ -101,6 +102,8 @@ export function CreatePage() {
     return { allowed, cfg };
   }, [wallet.address]);
   const keeperQ = useAsync(() => keeper.info().catch(() => null), []);
+  // The per-transaction gas cap: the steps plan as many registrations as the links need at it.
+  const gasCap = useAsync(() => txGasCap(rpc), []);
   const asset = assetKind === 'gnot' ? GNOT.asset : tokenKey.trim();
   const token = useAsync(
     async () => (assetKind === 'token' && asset && wallet.address ? coo.tokenInfo(asset, wallet.address) : null),
@@ -128,7 +131,7 @@ export function CreatePage() {
   // Storage deposit for the links (a shared campaign has one: its QR), back to the creator when the storage is deleted.
   const storage = useMemo(() => (links > 0 ? storagePerLink(cardLen) * BigInt(links) : 0n), [cardLen, links]);
   const site = linkOrigin(config.siteOrigin, location.origin);
-  const steps = withLive(planFlow({ created: false, gifts: n, signed: false, links, linksPerTx: LINKS_PER_TX, shared: mode === 'shared' }), live);
+  const steps = withLive(planFlow({ created: false, gifts: n, signed: false, links, linksPerTx: linksPerTx(cardLen, gasCap.data ?? DEFAULT_TX_GAS_CAP), shared: mode === 'shared' }), live);
   const approvals = walletApprovals(steps);
   // The site's keeper, if it serves this site's chain and realm (else it can neither deliver nor gate claims).
   const kp = keeperQ.data && keeperMatches(keeperQ.data, config) ? keeperQ.data : null;

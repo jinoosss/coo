@@ -14,6 +14,8 @@ import {
   formatGnot,
   generateLinkKey,
   linkUrl,
+  linksPerTx,
+  LINKS_PER_TX,
   parseGnot,
   parseLinkFragment,
   serviceFee,
@@ -141,6 +143,20 @@ describe('amounts', () => {
     above(addLinksGas(200, 852), 307_462_009);
     above(addLinksGas(100, 852), 377_097_936); // with the card check, deepest shards
     above(CALL_GAS, 19_017_469);
+  });
+
+  it('registers as many links per transaction as fit the gas cap with a margin', () => {
+    const fits = (n: number, cardLen: number, cap: number) => Math.ceil(addLinksGas(n, cardLen) * 1.25) + 2_000_000 <= cap;
+    expect(linksPerTx(400, 1_500_000_000)).toBe(LINKS_PER_TX);
+    expect(linksPerTx(0, 1_500_000_000)).toBe(LINKS_PER_TX);
+    // The longest cards fit fewer links per transaction.
+    const big = linksPerTx(4096, 1_500_000_000);
+    expect(big).toBeLessThan(LINKS_PER_TX);
+    expect(fits(big, 4096, 1_500_000_000)).toBe(true);
+    expect(fits(big + 1, 4096, 1_500_000_000)).toBe(false);
+    // A small cap: fewer links, never none.
+    expect(linksPerTx(400, 200_000_000)).toBeLessThan(LINKS_PER_TX);
+    expect(linksPerTx(4096, 10_000_000)).toBe(1);
   });
 });
 

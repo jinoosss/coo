@@ -18,7 +18,7 @@ import { useI18n } from '../i18n/react';
 import { formatUnits, parseUnits, toInputUnits } from '../lib/amount';
 import { groupAmounts, isTiers, tierTotals, toStoredTiers, type TierRow } from '../lib/tiers';
 import { maxMessageBytes, messageBytes, openCard, sealCard } from '../lib/card';
-import { activeLinks, addLinksGas, CALL_GAS, claimFees, cooCalls, DENOM, storagePerLink, hasOption, realmSpender, LINKS_PER_TX, linkUrl, serviceFee, topUpDeposit, topUpGas, type Campaign, type LinkState, type RealmConfig } from '../lib/coo';
+import { activeLinks, addLinksGas, CALL_GAS, claimFees, cooCalls, DENOM, storagePerLink, hasOption, realmSpender, linksPerTx, linkUrl, serviceFee, topUpDeposit, topUpGas, type Campaign, type LinkState, type RealmConfig } from '../lib/coo';
 import { describeError } from '../lib/errors';
 import { deriveLink, isDerivedBy } from '../lib/linkKeys';
 import { download, LinkStore, toCsv, type StoredLink } from '../lib/linkStore';
@@ -27,8 +27,8 @@ import { planFlow, setStep, walletApprovals, withLive, currentStep, type FlowSte
 import { keeperMatches, type CooEvent } from '../lib/keeper';
 import { MAX_RETIRE_TXS, planRetire } from '../lib/retire';
 import { openSeal, sealAmount } from '../lib/seal';
-import { simulate, txGasCap } from '../lib/simulate';
-import { announce, sendSized, waitForHeight } from '../lib/txGas';
+import { DEFAULT_TX_GAS_CAP, simulate, txGasCap } from '../lib/simulate';
+import { announce, sendChunk, sendSized, waitForHeight } from '../lib/txGas';
 import { linkOrigin } from '../lib/siteOrigin';
 import { randomSplit, randomTopUpMinPot } from '../lib/split';
 import { Link } from '../router';
@@ -88,6 +88,8 @@ export function ManagePage({ id }: { id: string }) {
     return c ? { c, cfg, onChain: await coo.allLinks(id) } : null;
   }, [id]);
   const c = data.data?.c;
+  // The per-transaction gas cap: the setup steps plan as many registrations as the links need at it.
+  const gasCap = useAsync(() => txGasCap(rpc), []);
   // ?tab=… (home to-dos, the public page): scroll there once the page is drawn.
   const scrolled = useRef(false);
   useEffect(() => {
@@ -206,7 +208,7 @@ export function ManagePage({ id }: { id: string }) {
   const setupLinkCount = shared ? 1 : pending.length > 0 ? pending.length : remaining;
   const keysReady = !!c && !!wallet.address && hasMaster(config.chainId, config.realm, site.origin, wallet.address, c);
   const setupSteps = withLive(
-    planFlow({ created: true, signed: keysReady, links: needsLinks ? setupLinkCount : 0, linksPerTx: LINKS_PER_TX, shared: !!shared }),
+    planFlow({ created: true, signed: keysReady, links: needsLinks ? setupLinkCount : 0, linksPerTx: linksPerTx(c?.cardLen ?? 0, gasCap.data ?? DEFAULT_TX_GAS_CAP), shared: !!shared }),
     flowLive,
   );
   const setupFailed = currentStep(setupSteps)?.state === 'failed';
@@ -365,25 +367,39 @@ export function ManagePage({ id }: { id: string }) {
       if (messageBytes(message) > maxMessageBytes(c!.cardLen)) throw new Error(t('msg.tooLong', { max: maxMessageBytes(c!.cardLen) }));
       store.saveMessage(id, message);
     }
-    for (let i = 0; i < todo.length; i += LINKS_PER_TX) {
-      const chunk = todo.slice(i, i + LINKS_PER_TX);
+    // Links per transaction from the card size and the chain's gas cap; a
+    // transaction that still runs out of gas in simulation is split in halves.
+    const per = linksPerTx(c!.cardLen, await txGasCap(rpc));
+    for (let i = 0; i < todo.length; i += per) {
+      const chunk = todo.slice(i, i + per);
       const entries = chunk.map((l) => {
         let e = l.pubKey;
         if (c!.mode === 'sealed') e += `:${sealAmount(id, l.pubKey, l.seed, BigInt(l.amount!))}`;
         if (c!.cardLen > 0) e += `:${sealCard(id, l.seed, message, c!.cardLen)}`;
         return e;
       });
-      setBusy(t('camp.registeringRange', { from: i + 1, to: i + chunk.length, total: todo.length }));
-      setProgress({ phase: 'send', done: i, total: todo.length });
-      const calls = [...(i === 0 ? extraFirst : []), cooCalls.addLinks(config.realm, id, entries)];
-      const sid = `register-${i / LINKS_PER_TX}`;
-      const sent = await sendSized(wallet.signer!, rpc, calls, addLinksGas(chunk.length, c!.cardLen) + 20_000_000 * (calls.length - 1), (phase, tx) =>
-        flowReport(sid, phase, tx ? { txHash: tx.hash } : {}),
-      );
-      flowReport(sid, 'done', { txHash: sent.hash });
+      const sid = `register-${i / per}`;
+      let last = '';
+      for (let j = 0; j < chunk.length; ) {
+        setBusy(t('camp.registeringRange', { from: i + j + 1, to: i + chunk.length, total: todo.length }));
+        setProgress({ phase: 'send', done: i + j, total: todo.length });
+        const first = i === 0 && j === 0 ? extraFirst : [];
+        const from = j;
+        const sent = await sendChunk(
+          wallet.signer!,
+          rpc,
+          (k) => [...first, cooCalls.addLinks(config.realm, id, entries.slice(from, from + k))],
+          chunk.length - j,
+          (k) => addLinksGas(k, c!.cardLen) + 20_000_000 * first.length,
+          (phase, tx) => flowReport(sid, phase, tx ? { txHash: tx.hash } : {}),
+        );
+        last = sent.tx.hash;
+        setLocal(store.markRegistered(id, chunk.slice(from, from + sent.count).map((l) => l.pubKey)));
+        j += sent.count;
+      }
+      flowReport(sid, 'done', { txHash: last });
       // The wallet answers once the transaction is in a block.
       setProgress({ phase: i + chunk.length >= todo.length ? 'block' : 'send', done: i + chunk.length, total: todo.length });
-      setLocal(store.markRegistered(id, chunk.map((l) => l.pubKey)));
     }
     if (dropped) throw new Error(t('camp.droppedForeign', { n: dropped }));
   };

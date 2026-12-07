@@ -45,10 +45,10 @@ describe('Adena mobile deep links', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('builds a v1 connect request and keeps it, with the link, until answered', () => {
-    const url = connectRequest('dev.gnoswap', FROM);
+    const url = connectRequest('test-1', FROM);
     expect(url.startsWith('adena://request?payload=')).toBe(true);
     const p = payloadOf(url);
-    expect(p).toMatchObject({ version: 1, method: 'connect', callback: FROM.callback, chainId: 'dev.gnoswap', dapp: { name: 'Coo', url: 'https://coo.example' } });
+    expect(p).toMatchObject({ version: 1, method: 'connect', callback: FROM.callback, chainId: 'test-1', dapp: { name: 'Coo', url: 'https://coo.example' } });
     // The callback carries no link secret; the kept request does.
     expect(JSON.stringify(p)).not.toContain('secret');
     expect(pendingRequest()).toMatchObject({ id: p.id, action: { kind: 'connect' }, campaignId: '7', link: '#k=secret' });
@@ -57,7 +57,7 @@ describe('Adena mobile deep links', () => {
 
   it('builds a sign-and-broadcast with an m_call, an expiry, and the recipient kept', () => {
     const url = broadcastRequest({
-      chainId: 'dev.gnoswap',
+      chainId: 'test-1',
       from: FROM,
       caller: ME,
       calls: [{ pkgPath: 'gno.land/r/jinoosss/coo', func: 'Claim', args: ['7'] }],
@@ -76,7 +76,7 @@ describe('Adena mobile deep links', () => {
 
   it('uses an intent URL with a Play Store fallback on Android', () => {
     stubPage('Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile');
-    const url = connectRequest('dev.gnoswap', FROM);
+    const url = connectRequest('test-1', FROM);
     expect(url.startsWith('intent://request?payload=')).toBe(true);
     expect(url).toContain(';scheme=adena;package=app.adena;');
     expect(url).toContain('S.browser_fallback_url=' + encodeURIComponent('https://play.google.com/store/apps/details?id=app.adena'));
@@ -84,7 +84,7 @@ describe('Adena mobile deep links', () => {
   });
 
   it('takes the answer to its own request once, out of the address bar', () => {
-    const id = payloadOf(connectRequest('dev.gnoswap', FROM)).id;
+    const id = payloadOf(connectRequest('test-1', FROM)).id;
     const answer = { requestId: id, status: 'success', data: { address: ME } };
     const replaced = stubPage('iPhone', `?response=${encode(answer)}`);
     const got = takeMobileResponse();
@@ -98,7 +98,7 @@ describe('Adena mobile deep links', () => {
   });
 
   it('ignores an answer to a request it did not send, keeping its own', () => {
-    const id = payloadOf(connectRequest('dev.gnoswap', FROM)).id;
+    const id = payloadOf(connectRequest('test-1', FROM)).id;
     const forged = { requestId: 'coo.connect.abc', status: 'success', data: { address: EVE } };
     const replaced = stubPage('iPhone', `?response=${encode(forged)}`, '#k=secret');
     expect(takeMobileResponse()).toBeNull();
@@ -111,7 +111,7 @@ describe('Adena mobile deep links', () => {
   });
 
   it('forgets a request once it expires', () => {
-    const id = payloadOf(connectRequest('dev.gnoswap', FROM)).id;
+    const id = payloadOf(connectRequest('test-1', FROM)).id;
     expect(pendingRequest(Date.now() + REQUEST_TTL_MS + 1)).toBeNull();
     expect(localStorage.getItem(PENDING_KEY)).toBeNull();
     stubPage('iPhone', `?response=${encode({ requestId: id, status: 'success', data: { address: ME } })}`);
@@ -123,14 +123,14 @@ describe('Adena mobile deep links', () => {
     expect(splitResponse('?a=1&response=Q', '#k=abc')).toEqual({ raw: 'Q', search: '?a=1', hash: '#k=abc' });
     expect(splitResponse('', '#k=abc&response=XYZ&x=1')).toEqual({ raw: 'XYZ', search: '', hash: '#k=abc&x=1' });
     expect(splitResponse('', '#k=abc')).toEqual({ raw: null, search: '', hash: '#k=abc' });
-    const id = payloadOf(connectRequest('dev.gnoswap', FROM)).id;
+    const id = payloadOf(connectRequest('test-1', FROM)).id;
     const replaced = stubPage('iPhone', '', `#k=secret?response=${encode({ requestId: id, status: 'success', data: { address: ME } })}`);
     expect(takeMobileResponse()?.response.data?.address).toBe(ME);
     expect(replaced).toEqual(['/c/7#k=secret']);
   });
 
   it('drops an expired request (and the link it holds) without waiting for a claim page', () => {
-    connectRequest('dev.gnoswap', FROM);
+    connectRequest('test-1', FROM);
     dropExpiredRequest(Date.now() + 1000);
     expect(localStorage.getItem(PENDING_KEY)).not.toBeNull();
     dropExpiredRequest(Date.now() + REQUEST_TTL_MS + 1);
@@ -138,7 +138,7 @@ describe('Adena mobile deep links', () => {
   });
 
   it('forgets the request of a link once its gift is claimed, not another link\'s', () => {
-    connectRequest('dev.gnoswap', FROM);
+    connectRequest('test-1', FROM);
     forgetRequestFor('7', '#k=other');
     forgetRequestFor('8', FROM.link);
     expect(pendingRequest()).not.toBeNull();

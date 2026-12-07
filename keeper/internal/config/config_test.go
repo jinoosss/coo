@@ -20,7 +20,7 @@ func TestLoad_IndexSource(t *testing.T) {
 		t.Fatalf("missing url: %v", err)
 	}
 
-	t.Setenv("COO_TX_INDEXER_URL", "https://dev.indexer.gnoswap.io")
+	t.Setenv("COO_TX_INDEXER_URL", "https://indexer.example.org")
 
 	if c, err := Load(); err != nil || c.IndexSource != IndexSourceTxIndexer || c.TxIndexerURL == "" {
 		t.Fatalf("%+v %v", c, err)
@@ -34,7 +34,7 @@ func TestLoad_IndexSource(t *testing.T) {
 }
 
 func TestLoad_MnemonicGuard(t *testing.T) {
-	t.Setenv("COO_CHAIN_ID", "dev.gnoswap")
+	t.Setenv("COO_CHAIN_ID", "test-1")
 	t.Setenv("COO_SHARED", "false")
 
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "required") {

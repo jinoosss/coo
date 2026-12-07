@@ -14,7 +14,7 @@ import (
 // TestLive is a read-only sanity check against a real tx-indexer, skipped
 // unless COO_LIVE_TX_INDEXER_URL is set:
 //
-//	COO_LIVE_TX_INDEXER_URL=https://dev.indexer.gnoswap.io COO_LIVE_CHAIN_ID=dev.gnoswap \
+//	COO_LIVE_TX_INDEXER_URL=https://indexer.example.org COO_LIVE_CHAIN_ID=<chain id> \
 //	  go test ./internal/adapter/txindexer -run TestLive -v
 //
 // COO_LIVE_REALM (default COO_REALM, then config.DefaultRealm) and COO_LIVE_BACKFILL

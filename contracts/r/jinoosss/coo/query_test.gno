@@ -98,7 +98,7 @@ func TestIsSolvent_WithHeldReserves(cur realm, t *testing.T) {
 	testing.SetRealm(user(platform))
 	foo20.Faucet(cross(cur))
 	foo20.Approve(cross(cur), Address(), 10)
-	CreateCampaign(cross(cur), "Tokens", fooKey, modeFixed, 10, 1, deadline(), "", "", config.cardLength)
+	CreateCampaign(cross(cur), "Tokens", fooKey, modeFixed, 10, 1, deadline(), "", "", config.cardLength, config.claimFee)
 	uassert.True(t, IsSolvent())
 }
 

@@ -96,7 +96,7 @@ func TestCheckDeposit_Bounds(cur realm, t *testing.T) {
 	SetFees(cross(cur), 1, 0)
 	// The sum is checked before the attachment is read.
 	uassert.AbortsContains(t, cur, "coo: invalid_argument: deposit overflows", func() {
-		CreateCampaign(cross(cur), "Gifts", Denom, modeFixed, maxInt64, 1, deadline(), "", "", config.cardLength)
+		CreateCampaign(cross(cur), "Gifts", Denom, modeFixed, maxInt64, 1, deadline(), "", "", config.cardLength, config.claimFee)
 	})
 }
 
@@ -105,7 +105,7 @@ func TestCheckDeposit_ExactNativeAttachment(cur realm, t *testing.T) {
 	testing.SetRealm(user(platform))
 
 	create := func() {
-		CreateCampaign(cross(cur), "Gifts", Denom, modeFixed, 100, 2, deadline(), "", "", config.cardLength)
+		CreateCampaign(cross(cur), "Gifts", Denom, modeFixed, 100, 2, deadline(), "", "", config.cardLength, config.claimFee)
 	}
 
 	detachCoins()
@@ -135,7 +135,7 @@ func TestCheckDeposit_TokensArePulled(cur realm, t *testing.T) {
 	foo20.Faucet(cross(cur))
 
 	create := func() {
-		CreateCampaign(cross(cur), "Tokens", fooKey, modeFixed, 100, 2, deadline(), "", "", config.cardLength)
+		CreateCampaign(cross(cur), "Tokens", fooKey, modeFixed, 100, 2, deadline(), "", "", config.cardLength, config.claimFee)
 	}
 
 	// Without service fees a token campaign takes no ugnot.
@@ -174,7 +174,7 @@ func TestCheckDeposit_OnlyDirectCalls(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewCodeRealm("gno.land/r/demo/proxy"))
 	attachUgnot(100)
 	uassert.AbortsContains(t, cur, "coo: payment: deposits must be made by a direct MsgCall", func() {
-		CreateCampaign(cross(cur), "Gifts", Denom, modeFixed, 100, 2, deadline(), "", "", config.cardLength)
+		CreateCampaign(cross(cur), "Gifts", Denom, modeFixed, 100, 2, deadline(), "", "", config.cardLength, config.claimFee)
 	})
 	// Calls that take no deposit ignore the send of a MsgCall to another realm.
 	uassert.AbortsContains(t, cur, "coo: not_found: campaign 1", func() { Close(cross(cur), 1) })

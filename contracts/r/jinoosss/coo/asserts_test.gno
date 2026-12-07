@@ -129,7 +129,7 @@ func TestAddressArguments_MustBeLowercase(cur realm, t *testing.T) {
 
 	attachUgnot(2)
 	refused("gatekeeper", func() {
-		CreateCampaign(cross(cur), "Booth", Denom, modeShared, 2, 2, deadline(), upperKeeper, "", config.cardLength)
+		CreateCampaign(cross(cur), "Booth", Denom, modeShared, 2, 2, deadline(), upperKeeper, "", config.cardLength, config.claimFee)
 	})
 	detachCoins()
 

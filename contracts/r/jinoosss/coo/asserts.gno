@@ -55,6 +55,14 @@ func assertCardLength(expected int) {
 	}
 }
 
+// assertClaimFee fails unless expected is the claim fee new campaigns get now.
+func assertClaimFee(expected int64) {
+	if expected != config.claimFee {
+		fault.Fail(fault.CodeInvalidArgument, "claim fee changed: the realm now takes "+
+			strconv.FormatInt(config.claimFee, 10)+Denom+" per claim, not "+strconv.FormatInt(expected, 10))
+	}
+}
+
 // assertNotHalted fails while the admin has halted the realm.
 func assertNotHalted() {
 	if config.halted {

@@ -117,9 +117,21 @@ func payoutOf(gift giftAsset, to address, amount int64) (payout, bool) {
 	return payout{to: to, amount: amount, token: tokenKeyOf(gift)}, true
 }
 
+// addFees adds the service fee and the claim fee deposit of a call.
+// Both are bounded far below the int64 range, but the sum is checked anyway.
+func addFees(serviceFee, claimFees int64) int64 {
+	fault.Invariant(serviceFee >= 0 && claimFees >= 0, "negative fee")
+
+	if claimFees > math.MaxInt64-serviceFee {
+		fault.Fail(fault.CodeInvalidArgument, "fees overflow")
+	}
+
+	return serviceFee + claimFees
+}
+
 // checkDeposit checks the ugnot attached to a deposit-taking call
 // and returns the gift tokens still to pull from the caller.
-// The deposit is fee ugnot plus pot gifts:
+// The deposit is fee ugnot (service fee and claim fees) plus pot gifts:
 // native gifts arrive attached with the fee (nothing to pull),
 // tokens are pulled by the crossing function with
 // grc20reg.TransferFrom(0, cur, tokenKeyOf(gift), caller, Address(), pulled),

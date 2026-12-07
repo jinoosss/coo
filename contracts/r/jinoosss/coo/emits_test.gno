@@ -31,7 +31,7 @@ func TestEmitters_AcceptBoundaryValues(cur realm, t *testing.T) {
 		emitCampaignCreated(target, maxInt64)
 		emitLinksAdded(target, 0)
 		emitLinkRevoked(target, link1)
-		emitClaimed(target, link, maxInt64, maxInt64, "")
+		emitClaimed(target, link, maxInt64, maxInt64, maxInt64, "")
 		emitToppedUp(target, 0, 0, 0)
 		emitExtended(target)
 		emitPaused(target)

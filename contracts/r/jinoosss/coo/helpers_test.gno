@@ -81,6 +81,7 @@ func resetRealm() {
 	initialize()
 
 	config.cardLength = 0
+	config.claimFee = 0
 }
 
 // resetAccess clears what the tests change in the access realm:
@@ -161,10 +162,10 @@ func ugnotBalance(account address) int64 {
 // paying the current service fee.
 func createFixed(cur realm, creator address, amountEach, maxClaims int64) uint64 {
 	testing.SetRealm(user(creator))
-	attachUgnot(amountEach*maxClaims + serviceFee(maxClaims))
+	attachUgnot(amountEach*maxClaims + serviceFee(maxClaims) + config.claimFee*maxClaims)
 
 	pot := amountEach * maxClaims
-	created := CreateCampaign(cross(cur), "Gifts", Denom, modeFixed, pot, maxClaims, deadline(), "", "", config.cardLength)
+	created := CreateCampaign(cross(cur), "Gifts", Denom, modeFixed, pot, maxClaims, deadline(), "", "", config.cardLength, config.claimFee)
 
 	detachCoins()
 
@@ -176,10 +177,10 @@ func createSealed(cur realm, pot int64) uint64 {
 	const maxClaims = 3
 
 	testing.SetRealm(user(platform))
-	attachUgnot(pot + serviceFee(maxClaims))
+	attachUgnot(pot + serviceFee(maxClaims) + config.claimFee*maxClaims)
 
 	created := CreateCampaign(cross(cur), "Sealed", Denom, modeSealed, pot, maxClaims, deadline(), "", "pin",
-		config.cardLength)
+		config.cardLength, config.claimFee)
 
 	detachCoins()
 
@@ -191,11 +192,11 @@ func createSealed(cur realm, pot int64) uint64 {
 func createShared(cur realm, amountEach, maxClaims int64) uint64 {
 	grantKeeper(cur, keeper)
 	testing.SetRealm(user(platform))
-	attachUgnot(amountEach*maxClaims + serviceFee(maxClaims))
+	attachUgnot(amountEach*maxClaims + serviceFee(maxClaims) + config.claimFee*maxClaims)
 
 	pot := amountEach * maxClaims
 	created := CreateCampaign(cross(cur), "Booth", Denom, modeShared, pot, maxClaims, deadline(), keeper, "",
-		config.cardLength)
+		config.cardLength, config.claimFee)
 
 	detachCoins()
 

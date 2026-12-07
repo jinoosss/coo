@@ -35,6 +35,9 @@ func initialize() {
 		openCreation: true,
 		cardLength:   campaign.DefaultCardLength,
 		feeCollector: treasury.Address(),
+
+		claimFee:            DefaultClaimFee,
+		sharedClaimsPerHour: DefaultSharedClaimsPerHour,
 	}
 	creators = bptree.NewBPTree32()
 	keepers = bptree.NewBPTree32()

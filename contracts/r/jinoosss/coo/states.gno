@@ -48,7 +48,20 @@ type settings struct {
 	fees         campaign.Fees // service fees, paid to feeCollector
 	cardLength   int           // message card size of new campaigns
 	feeCollector address
+	// claimFee is the ugnot new campaigns pay per claim to the keeper that submits it.
+	claimFee int64
+	// sharedClaimsPerHour caps the claims one shared campaign takes per hour.
+	sharedClaimsPerHour int64
 }
+
+// Defaults of a fresh deployment.
+const (
+	// DefaultClaimFee is the default claim fee: 0.05 GNOT,
+	// above the gas of a claim (about 24M gas, 0.024 GNOT at 1 ugnot per 1000 gas).
+	DefaultClaimFee int64 = 50_000
+	// DefaultSharedClaimsPerHour is the default hourly claim cap of a shared campaign.
+	DefaultSharedClaimsPerHour int64 = 300
+)
 
 var (
 	// realmPath and self are this realm's package path and address, read from its own frame at init.

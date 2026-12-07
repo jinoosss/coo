@@ -24,10 +24,14 @@ import (
 //     The campaign takes the realm's current card size, which sets the storage deposit of every link,
 //     so a change made after the creator read it (e.g. by governance) fails the call
 //     instead of silently raising the creator's link costs.
+//   - expectedClaimFee: the claim fee (ugnot) the creator expects, from ConfigJSON's claimFee,
+//     checked the same way. The campaign keeps it for its whole life.
 //
-// Attach exactly ServiceFee(maxClaims) ugnot, plus pot when the asset is ugnot;
-// the service fee goes to the fee collector.
-// Shared mode also stores one claim slot per gift (paid as storage deposit).
+// Attach exactly the service fee (campaignFee + maxClaims * linkFee) plus maxClaims * claimFee ugnot,
+// plus pot when the asset is ugnot.
+// The service fee goes to the fee collector.
+// The claim fees stay with the campaign: each claim pays one to the keeper that submits it,
+// and Close refunds the rest.
 // The call must be a direct MsgCall.
 func CreateCampaign(
 	cur realm,
@@ -36,6 +40,7 @@ func CreateCampaign(
 	gatekeeper address,
 	options string,
 	expectedCardLen int,
+	expectedClaimFee int64,
 ) uint64 {
 	assertNotHalted()
 
@@ -45,6 +50,7 @@ func CreateCampaign(
 	}
 
 	assertCardLength(expectedCardLen)
+	assertClaimFee(expectedClaimFee)
 
 	created, err := campaign.New(campaign.Params{
 		Creator:    caller,
@@ -57,6 +63,7 @@ func CreateCampaign(
 		MaxClaims:  maxClaims,
 		ClaimEnd:   claimEnd,
 		CardLength: config.cardLength,
+		ClaimFee:   config.claimFee,
 	}, blockTime())
 	must(err)
 
@@ -68,7 +75,8 @@ func CreateCampaign(
 	fee, err := config.fees.CreationFee(maxClaims)
 	must(err)
 
-	if pulled := checkDeposit(cur.Previous().IsUserCall(), gift, fee, pot); pulled > 0 {
+	attachedFees := addFees(fee, created.FeeReserve)
+	if pulled := checkDeposit(cur.Previous().IsUserCall(), gift, attachedFees, pot); pulled > 0 {
 		grc20reg.TransferFrom(0, cur, tokenKeyOf(gift), caller, Address(), pulled)
 	}
 	store.Open(created)
@@ -87,7 +95,8 @@ func CreateCampaign(
 // TopUp adds addedClaims more gifts to an open campaign and returns its new MaxClaims.
 // Fixed and shared modes need addedPot = addedClaims * AmountPerClaim;
 // sealed mode takes any extra amount for links added later.
-// Deposits work as in CreateCampaign, with link fees only. Creator only.
+// Deposits work as in CreateCampaign: link fees only, plus addedClaims * the campaign's claim fee.
+// Creator only.
 func TopUp(cur realm, campaignID uint64, addedClaims, addedPot int64) int64 {
 	assertNotHalted()
 
@@ -100,7 +109,8 @@ func TopUp(cur realm, campaignID uint64, addedClaims, addedPot int64) int64 {
 	fee, err := config.fees.TopUpFee(addedClaims)
 	must(err)
 
-	if pulled := checkDeposit(cur.Previous().IsUserCall(), gift, fee, addedPot); pulled > 0 {
+	attachedFees := addFees(fee, toppedUp.ClaimFees(addedClaims))
+	if pulled := checkDeposit(cur.Previous().IsUserCall(), gift, attachedFees, addedPot); pulled > 0 {
 		grc20reg.TransferFrom(0, cur, tokenKeyOf(gift), caller, Address(), pulled)
 	}
 	store.TopUp(toppedUp, addedClaims, addedPot, now)
@@ -202,7 +212,8 @@ func SetGatekeeper(cur realm, campaignID uint64, gatekeeper address) {
 	}
 }
 
-// Close ends a campaign, refunds the unclaimed gifts to the creator and returns the refund.
+// Close ends a campaign, refunds the unclaimed gifts and the unpaid claim fees to the creator
+// and returns the gift refund (the fee refund is in the CampaignClosed event).
 // Only the creator may close, at any time;
 // an expired campaign stays open (its reserve held for the creator) until the creator closes it.
 // Its cost does not grow with the campaign, so the refund always fits in one transaction.
@@ -228,6 +239,10 @@ func Close(cur realm, campaignID uint64) int64 {
 		}
 	}
 
+	if pay, ok := payoutOf(nativeAsset{}, closed.Creator, closed.RefundedFee); ok {
+		banker.NewBanker(banker.BankerTypeRealmSend, cur).SendCoins(Address(), pay.to, pay.coins())
+	}
+
 	emitClosed(closed, caller)
 
 	return refund
@@ -237,11 +252,11 @@ func Close(cur realm, campaignID uint64) int64 {
 const MaxPurgePerCall = 100
 
 // Purge deletes up to maxEntries storage entries of a closed campaign
-// (link keys, claimants, message cards, claim slots) and reports whether none are left.
+// (link keys, claimants, message cards) and reports whether none are left.
 // Call it until it returns true.
 // maxEntries outside 1..MaxPurgePerCall (0, negative or larger) means MaxPurgePerCall.
 // Only the campaign's creator may purge, so the storage deposit of what it deletes
-// (unclaimed cards and link keys, shared-mode claimant entries) is refunded to the creator.
+// (cards and link keys, shared-mode claimant entries) is refunded to the creator.
 // It works while halted.
 func Purge(cur realm, campaignID uint64, maxEntries int) bool {
 	caller := cur.Previous().Address()

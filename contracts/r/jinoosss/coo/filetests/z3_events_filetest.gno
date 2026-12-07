@@ -43,12 +43,14 @@ var platform = access.Address()
 
 func main(cur realm) {
 	testing.SetRealm(testing.NewUserRealm(platform))
+	// Claim fees are covered in z1; these flows run without them.
+	coo.SetClaimFee(cross(cur), 0)
 	coo.SetCardLength(cross(cur), len(card))
 	coo.SetFees(cross(cur), 5, 1)
 	// 2 gifts + service fee 5 + 2*1 (sent on to the treasury).
 	testing.IssueCoins(coo.Address(), chain.Coins{{"ugnot", 2007}})
 	testing.SetOriginSend(chain.Coins{{"ugnot", 2007}})
-	id := coo.CreateCampaign(cross(cur), "Events", "ugnot", "fixed", 2000, 2, time.Now().Unix()+3600, "", "pin", len(card))
+	id := coo.CreateCampaign(cross(cur), "Events", "ugnot", "fixed", 2000, 2, time.Now().Unix()+3600, "", "pin", len(card), 0)
 	testing.SetOriginSend(chain.Coins{})
 	coo.AddLinks(cross(cur), id, cards(link1+","+link2))
 
@@ -90,7 +92,53 @@ func main(cur realm) {
 //       },
 //       {
 //         "key": "cardLen",
+//         "value": "400"
+//       },
+//       {
+//         "key": "claimFee",
+//         "value": "0"
+//       },
+//       {
+//         "key": "sharedClaimsPerHour",
+//         "value": "300"
+//       },
+//       {
+//         "key": "feeCollector",
+//         "value": "g1xnw4l0zfvmunfmvc4wwlalkylcnzf704g6q3zp"
+//       }
+//     ],
+//     "pkg_path": "gno.land/r/jinoosss/coo"
+//   },
+//   {
+//     "type": "ConfigChanged",
+//     "attrs": [
+//       {
+//         "key": "halted",
+//         "value": "false"
+//       },
+//       {
+//         "key": "openCreation",
+//         "value": "true"
+//       },
+//       {
+//         "key": "campaignFee",
+//         "value": "0"
+//       },
+//       {
+//         "key": "linkFee",
+//         "value": "0"
+//       },
+//       {
+//         "key": "cardLen",
 //         "value": "8"
+//       },
+//       {
+//         "key": "claimFee",
+//         "value": "0"
+//       },
+//       {
+//         "key": "sharedClaimsPerHour",
+//         "value": "300"
 //       },
 //       {
 //         "key": "feeCollector",
@@ -121,6 +169,14 @@ func main(cur realm) {
 //       {
 //         "key": "cardLen",
 //         "value": "8"
+//       },
+//       {
+//         "key": "claimFee",
+//         "value": "0"
+//       },
+//       {
+//         "key": "sharedClaimsPerHour",
+//         "value": "300"
 //       },
 //       {
 //         "key": "feeCollector",
@@ -171,6 +227,10 @@ func main(cur realm) {
 //       {
 //         "key": "cardLen",
 //         "value": "8"
+//       },
+//       {
+//         "key": "claimFee",
+//         "value": "0"
 //       },
 //       {
 //         "key": "serviceFee",
@@ -234,6 +294,10 @@ func main(cur realm) {
 //       },
 //       {
 //         "key": "shortfall",
+//         "value": "0"
+//       },
+//       {
+//         "key": "claimFee",
 //         "value": "0"
 //       },
 //       {
@@ -335,6 +399,10 @@ func main(cur realm) {
 //         "value": "2000"
 //       },
 //       {
+//         "key": "refundedFee",
+//         "value": "0"
+//       },
+//       {
 //         "key": "claimed",
 //         "value": "1"
 //       }
@@ -354,7 +422,7 @@ func main(cur realm) {
 //       },
 //       {
 //         "key": "deleted",
-//         "value": "1"
+//         "value": "2"
 //       },
 //       {
 //         "key": "done",

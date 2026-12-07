@@ -114,7 +114,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 			MinClaimFee: cfg.MinClaimFee, Assets: cfg.AssetAllowlist, Failures: failures, Relay: relay,
 			LookupTTL: lookupTTL,
 		}, reader, sub, guard, nil),
-		Health: monitor, Log: log, CORSOrigins: cfg.CORSOrigins, ClaimTimeout: cfg.ClaimTimeout,
+		Health: monitor, Relay: relay, Log: log, CORSOrigins: cfg.CORSOrigins, ClaimTimeout: cfg.ClaimTimeout,
 		MaxStreams: cfg.MaxStreams, MaxStreamsPerIP: cfg.MaxStreamsPerIP, WideFactor: cfg.IPv6WideFactor,
 		Limiter:     httpapi.NewRateLimiter(cfg.RateLimit, cfg.RateWindow, cfg.IPv6WideFactor),
 		ReadLimiter: httpapi.NewRateLimiter(cfg.ReadRateLimit, cfg.RateWindow, cfg.IPv6WideFactor),

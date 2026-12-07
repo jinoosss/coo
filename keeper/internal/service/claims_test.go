@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"math/big"
 	"strings"
 	"sync"
 	"testing"
@@ -296,6 +297,38 @@ func reasonOf(err error) string {
 	}
 
 	return de.Reason
+}
+
+// Without the keeper role, or above the gas price cap, a new claim is
+// refused with relay_paused and the reason before any chain read.
+func TestSubmit_RelayHeldRefusesNewClaims(t *testing.T) {
+	roles, gas := &fakeRoles{has: true}, &fakeGas{}
+	relay := NewRelay(RelayOptions{Roles: roles, Gas: gas, MaxGasPrice: big.NewRat(5, 1)})
+	chain := activeChain()
+	chain.err = errChainTouched
+	sub := &fakeSubmitter{}
+	svc := NewClaims(Options{ChainID: chainID, Realm: realm, Relay: relay}, chain, sub, nil, nil)
+
+	gas.set("6")
+	relay.CheckGas(context.Background())
+
+	if _, err := svc.Submit(context.Background(), req(), noProof); reasonOf(err) != domain.ReasonGasPriceHigh {
+		t.Fatalf("gas price: %v", err)
+	}
+
+	gas.set("5")
+	relay.CheckGas(context.Background())
+	roles.set(false, nil)
+	relay.CheckRole(context.Background())
+
+	if _, err := svc.Submit(context.Background(), req(), noProof); reasonOf(err) != domain.ReasonNoKeeperRole ||
+		domain.CodeOf(err) != domain.CodeRelayPaused {
+		t.Fatalf("keeper role: %v", err)
+	}
+
+	if sub.calls != 0 {
+		t.Fatalf("%d submissions", sub.calls)
+	}
 }
 
 // A campaign whose claim period ends within the margin is refused before

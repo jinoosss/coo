@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -101,6 +102,73 @@ func TestConfig(t *testing.T) {
 
 	if !strings.Contains(w.Body.String(), `"assets":["ugnot","gno.land/r/demo/defi/foo20.FOO"]`) {
 		t.Fatalf("allowlist: %s", w.Body)
+	}
+}
+
+type fakeRelay struct{ st service.RelayStatus }
+
+func (f fakeRelay) Status() service.RelayStatus { return f.st }
+
+// GET /v1/config carries the relay state, and GET /v1/status serves it
+// alone, cacheable for a few seconds, with the same CORS headers.
+func TestRelayStatus(t *testing.T) {
+	const (
+		paused = `{"ready":false,"reason":"gas_price_high","keeperRole":true,"roleCheckedAt":"1800000000",` +
+			`"gasPrice":"5.5","maxGasPrice":"5","gasCheckedAt":"1800000010"}`
+		unknown = `{"ready":true,"reason":"","keeperRole":false,"roleCheckedAt":"0",` +
+			`"gasPrice":"0","maxGasPrice":"0","gasCheckedAt":"0"}`
+	)
+
+	relay := fakeRelay{st: service.RelayStatus{
+		Ready: false, Reason: domain.ReasonGasPriceHigh, KeeperRole: true, RoleCheckedAt: time.Unix(1_800_000_000, 0),
+		GasPrice: big.NewRat(11, 2), MaxGasPrice: big.NewRat(5, 1), GasCheckedAt: time.Unix(1_800_000_010, 0),
+	}}
+	h := NewHandler(Deps{Claims: &fakeClaims{}, Relay: relay, CORSOrigins: []string{"https://coo.example"}})
+	origin := map[string]string{"Origin": "https://coo.example"}
+
+	w := do(h, "GET", "/v1/status", "", origin)
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != paused ||
+		w.Header().Get("Cache-Control") != "public, max-age=5" ||
+		w.Header().Get("Access-Control-Allow-Origin") != "https://coo.example" ||
+		w.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("status: %d %v %s", w.Code, w.Header(), w.Body)
+	}
+
+	w = do(h, "GET", "/v1/config", "", origin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"relay":`+paused+`}`) ||
+		w.Header().Get("Access-Control-Allow-Origin") != "https://coo.example" {
+		t.Fatalf("config: %d %s", w.Code, w.Body)
+	}
+
+	// Without a relay (nothing checked): ready, every value "0".
+	w = do(NewHandler(Deps{Claims: &fakeClaims{}}), "GET", "/v1/status", "", nil)
+	if strings.TrimSpace(w.Body.String()) != unknown {
+		t.Fatalf("no relay: %s", w.Body)
+	}
+}
+
+// A claim refused while relaying is paused answers 503 relay_paused with
+// the reason in the error body.
+func TestClaim_RelayPausedCarriesTheReason(t *testing.T) {
+	for _, reason := range []string{
+		domain.ReasonNoKeeperRole, domain.ReasonGasPriceHigh, domain.ReasonLowBalance, domain.ReasonPaused,
+	} {
+		h := NewHandler(Deps{Claims: &fakeClaims{err: domain.RelayPaused(reason, "not now")}})
+
+		w := do(h, "POST", "/v1/claims", `{"campaignId":"1","pubKey":"ab","recipient":"g1x","signature":"cd"}`, nil)
+
+		want := `{"error":{"code":"relay_paused","message":"not now","reason":"` + reason + `"}}`
+		if w.Code != http.StatusServiceUnavailable || strings.TrimSpace(w.Body.String()) != want {
+			t.Fatalf("%s: %d %s", reason, w.Code, w.Body)
+		}
+	}
+
+	// Other errors carry no reason.
+	h := NewHandler(Deps{Claims: &fakeClaims{err: domain.Errorf(domain.CodeInactive, "ended")}})
+
+	w := do(h, "POST", "/v1/claims", `{"campaignId":"1","pubKey":"ab","recipient":"g1x","signature":"cd"}`, nil)
+	if strings.Contains(w.Body.String(), "reason") {
+		t.Fatalf("reason on another error: %s", w.Body)
 	}
 }
 

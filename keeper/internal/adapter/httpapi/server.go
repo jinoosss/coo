@@ -35,6 +35,11 @@ type Health interface {
 	Status() service.BalanceStatus
 }
 
+// Relay reports whether claims are relayed right now (nil: always).
+type Relay interface {
+	Status() service.RelayStatus
+}
+
 // Events serves indexed realm events (nil disables the endpoints).
 type Events interface {
 	Since(campaignID, after uint64, limit int) []service.Event
@@ -46,6 +51,7 @@ type Events interface {
 type Deps struct {
 	Claims Claims
 	Health Health
+	Relay  Relay
 	Events Events
 	Log    *slog.Logger
 	// Limiter throttles claims and challenges per client IP (nil disables
@@ -111,6 +117,7 @@ func NewHandler(d Deps) http.Handler {
 	r.Get("/healthz", h.healthz)
 	r.Get("/readyz", h.readyz)
 	r.Get("/v1/config", h.config)
+	r.Get("/v1/status", h.status)
 	r.Get("/v1/challenge", h.challenge)
 	r.Post("/v1/claims", h.claim)
 	r.Get("/v1/campaigns/{id}/events", h.events)
@@ -203,6 +210,54 @@ type ConfigResponse struct {
 	Assets   []string       `json:"assets,omitempty"`
 	Shared   SharedConfig   `json:"shared"`
 	Features FeaturesConfig `json:"features"`
+	// Relay says whether claims are relayed right now (also GET /v1/status).
+	Relay RelayStatus `json:"relay"`
+}
+
+// RelayStatus is GET /v1/status and the relay of GET /v1/config. Times are
+// unix seconds and prices ugnot per 1000 gas, as decimal strings; "0" when
+// unknown (maxGasPrice: no cap).
+type RelayStatus struct {
+	Ready bool `json:"ready"`
+	// Reason is "" when Ready, else no_keeper_role, gas_price_high,
+	// low_balance or paused: the reason a claim sent now gets with
+	// relay_paused.
+	Reason        string `json:"reason"`
+	KeeperRole    bool   `json:"keeperRole"`
+	RoleCheckedAt string `json:"roleCheckedAt"`
+	GasPrice      string `json:"gasPrice"`
+	MaxGasPrice   string `json:"maxGasPrice"`
+	GasCheckedAt  string `json:"gasCheckedAt"`
+}
+
+// relayStatus reads the relay state (always ready without a Relay).
+func (h *handlers) relayStatus() RelayStatus {
+	st := service.RelayStatus{Ready: true}
+	if h.d.Relay != nil {
+		st = h.d.Relay.Status()
+	}
+
+	return RelayStatus{
+		Ready: st.Ready, Reason: st.Reason, KeeperRole: st.KeeperRole, RoleCheckedAt: unixString(st.RoleCheckedAt),
+		GasPrice: service.Decimal(st.GasPrice), MaxGasPrice: service.Decimal(st.MaxGasPrice),
+		GasCheckedAt: unixString(st.GasCheckedAt),
+	}
+}
+
+// unixString is t in unix seconds, "0" for the zero time.
+func unixString(t time.Time) string {
+	if t.IsZero() {
+		return "0"
+	}
+
+	return strconv.FormatInt(t.Unix(), 10)
+}
+
+// status serves the relay state alone: cheap to poll, and cacheable for a
+// few seconds (the checks behind it run every few seconds anyway).
+func (h *handlers) status(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "public, max-age=5")
+	writeJSONWith(w, http.StatusOK, h.relayStatus())
 }
 
 // SharedConfig tells clients how to pass the shared-link bot checks.
@@ -227,6 +282,7 @@ func (h *handlers) config(w http.ResponseWriter, _ *http.Request) {
 			Enabled: i.Shared.Enabled, PowBits: i.Shared.PowBits, CaptchaSiteKey: i.Shared.CaptchaSiteKey,
 		},
 		Features: FeaturesConfig{Events: h.d.Events != nil},
+		Relay:    h.relayStatus(),
 	})
 }
 
@@ -438,8 +494,13 @@ func writeErr(w http.ResponseWriter, err error) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	writeJSONWith(w, status, v)
+}
+
+// writeJSONWith writes v with the Cache-Control already set by the caller.
+func writeJSONWith(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	// The status is already sent: a failed write means the client is gone.
 	json.NewEncoder(w).Encode(v) //nolint:errcheck // nothing left to report the error to

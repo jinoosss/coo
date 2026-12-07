@@ -75,6 +75,9 @@ type Config struct {
 	ClientIPHeader string
 	CORSOrigins    []string
 	ClaimTimeout   time.Duration
+	// ClaimEndMargin refuses the claims of a campaign whose claim period
+	// ends within it, on arrival and again as they leave the queue.
+	ClaimEndMargin time.Duration
 	// MaxStreams and MaxStreamsPerIP bound the live event streams (SSE),
 	// in total and per client.
 	MaxStreams      int
@@ -357,7 +360,11 @@ func loadLimits(c *Config) error {
 		return fmt.Errorf("COO_CLAIM_TIMEOUT must be positive")
 	}
 
-	return nil
+	// A claim sent just before its campaign's claim end passes simulation
+	// and can still reach a block after it, paying its fee for nothing.
+	c.ClaimEndMargin, err = durEnv("COO_CLAIM_END_MARGIN", "30s")
+
+	return err
 }
 
 // loadFailures reads the failure budget of claims that fail on chain.

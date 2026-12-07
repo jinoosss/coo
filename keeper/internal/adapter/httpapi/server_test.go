@@ -139,7 +139,6 @@ func TestClaim_ErrorMapping(t *testing.T) {
 		domain.CodeUnavailable:    503,
 		domain.CodeUnauthorized:   403,
 		domain.CodeChallenge:      403,
-		domain.CodeLowBalance:     503,
 		domain.CodeRelayPaused:    503,
 		domain.CodeRateLimited:    429,
 	}

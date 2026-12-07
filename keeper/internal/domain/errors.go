@@ -24,20 +24,34 @@ const (
 	CodeInternal       Code = "internal"
 	CodeUnauthorized   Code = "unauthorized"
 	CodeChallenge      Code = "challenge_failed"
-	CodeLowBalance     Code = "keeper_low_balance"
 	// CodeAssetNotServed: the keeper does not relay claims of this asset
 	// (COO_ASSET_ALLOWLIST); the recipient claims with their own wallet.
 	CodeAssetNotServed Code = "asset_not_served"
-	// CodeRelayPaused: too many claims failed on chain (for one campaign,
-	// one creator, or overall), so the keeper relays none of them for a
-	// while; the recipient claims with their own wallet or tries later.
+	// CodeRelayPaused: the keeper relays no claims right now, or none of
+	// this campaign; Error.Reason says why (a Reason* value). The
+	// recipient claims with their own wallet or tries later.
 	CodeRelayPaused Code = "relay_paused"
+)
+
+// Reasons of a relay_paused error and of a relay that is not ready.
+const (
+	// ReasonNoKeeperRole: the keeper account does not hold the keeper role.
+	ReasonNoKeeperRole = "no_keeper_role"
+	// ReasonGasPriceHigh: the chain gas price is above the keeper's cap.
+	ReasonGasPriceHigh = "gas_price_high"
+	// ReasonLowBalance: the keeper balance is below its minimum.
+	ReasonLowBalance = "low_balance"
+	// ReasonPaused: claims failed on chain too often (overall, or for this
+	// campaign or creator), so relaying is paused for a while.
+	ReasonPaused = "paused"
 )
 
 // Error is a coded error.
 type Error struct {
 	Code    Code
 	Message string
+	// Reason details a relay_paused error (a Reason* value); "" otherwise.
+	Reason string
 }
 
 func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
@@ -45,6 +59,11 @@ func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
 // Errorf builds a coded error.
 func Errorf(code Code, format string, args ...any) *Error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// RelayPaused builds a relay_paused error with its reason.
+func RelayPaused(reason, format string, args ...any) *Error {
+	return &Error{Code: CodeRelayPaused, Message: fmt.Sprintf(format, args...), Reason: reason}
 }
 
 // CodeOf returns the code of err (CodeInternal for uncoded errors).

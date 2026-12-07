@@ -1,5 +1,7 @@
 package domain
 
+import "time"
+
 // Campaign is the subset of coo.CampaignJSON the keeper needs.
 type Campaign struct {
 	ID             uint64
@@ -50,6 +52,29 @@ func (c *Campaign) CheckClaimWindow(now, limit int64) error {
 
 	return Errorf(CodeRateLimited, "this shared link took its %d claims of the hour; try again after %d",
 		limit, c.WindowStart+ClaimWindowSeconds)
+}
+
+// CheckClaimEnd fails with inactive when a campaign whose claims end at
+// claimEnd (unix seconds; the realm refuses claims from then on) ends
+// within margin of now: a claim sent that late could pass simulation and
+// still reach a block after the end, paying its fee for nothing. A
+// claimEnd <= 0 has no end.
+func CheckClaimEnd(claimEnd int64, now time.Time, margin time.Duration) error {
+	if claimEnd <= 0 {
+		return nil
+	}
+
+	left := time.Unix(claimEnd, 0).Sub(now)
+	if left > margin {
+		return nil
+	}
+
+	if left <= 0 {
+		return Errorf(CodeInactive, "the claim period of this campaign has ended")
+	}
+
+	return Errorf(CodeInactive, "the claim period of this campaign ends in %d seconds, too soon for this keeper "+
+		"to relay the claim; claim with your own wallet instead", int64(left.Seconds())+1)
 }
 
 // RealmConfig is the subset of coo.ConfigJSON the keeper needs.

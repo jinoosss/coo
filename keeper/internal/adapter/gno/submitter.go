@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,6 +75,7 @@ type Submitter struct {
 	timeout    time.Duration
 	log        *slog.Logger
 	outcomes   port.ClaimOutcomes // nil: outcomes are not reported
+	gate       port.RelayGate     // nil: nothing is held or re-checked
 
 	// cooldown holds back a link (shared: a recipient) whose claim failed
 	// on chain or has an unknown outcome; soloFor sends a failed claim's
@@ -127,7 +129,11 @@ type SubmitterOptions struct {
 	// Outcomes hears what happened on chain to each claim (the failure
 	// budget); nil: nothing is reported.
 	Outcomes port.ClaimOutcomes
-	Log      *slog.Logger
+	// Gate holds the queue while no claim may be sent and re-checks each
+	// claim as it leaves the queue; nil sends whatever is queued. Call
+	// Wake when it stops holding.
+	Gate port.RelayGate
+	Log  *slog.Logger
 }
 
 // KeeperAddress is the address of the keeper key NewSubmitter derives from
@@ -199,6 +205,7 @@ func newSubmitter(io chainIO, addr string, o SubmitterOptions) (*Submitter, erro
 		io: io, addr: addr, caller: caller, realm: o.Realm,
 		gasWanted: o.GasWanted, gasToken: max(o.GasWantedToken, o.GasWanted),
 		maxDeposit: maxDeposit, maxBatch: o.MaxBatch, timeout: 60 * time.Second, log: o.Log, outcomes: o.Outcomes,
+		gate:     o.Gate,
 		wake:     make(chan struct{}, 1),
 		cooldown: time.Minute, soloFor: 10 * time.Minute, now: time.Now,
 		cool: map[string]hold{}, solo: map[uint64]time.Time{},
@@ -216,6 +223,9 @@ type job struct {
 	req    domain.ClaimRequest
 	budget port.ClaimBudget
 	done   chan result
+	// left is set (under Submitter.mu) once the job left the queue: taken
+	// by the worker, or withdrawn by its requester.
+	left bool
 }
 
 type result struct {
@@ -429,19 +439,59 @@ func (s *Submitter) enqueue(ctx context.Context, j *job) result {
 	s.queue = append(s.queue, j)
 	s.mu.Unlock()
 
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
+	s.Wake()
 
 	// The worker answers every job it takes within a few transaction
 	// timeouts; ctx bounds the wait in the queue.
 	select {
 	case <-ctx.Done():
-		// The tx may still land; the caller sees it via LinkJSON.
-		return result{err: ctx.Err()}
+		return s.withdraw(j, ctx.Err())
 	case r := <-j.done:
 		return r
+	}
+}
+
+// withdraw ends the wait of a job whose requester gave up (err). A job
+// still queued is taken out, so it is definitely not sent: it gets the
+// gate's hold error when the queue is held, else unavailable. A job the
+// worker already took may still land: err tells the caller the outcome is
+// unknown (it sees the claim via LinkJSON), unless its answer is ready.
+func (s *Submitter) withdraw(j *job, err error) result {
+	s.mu.Lock()
+
+	if j.left {
+		s.mu.Unlock()
+
+		select {
+		case r := <-j.done:
+			return r
+		default:
+			return result{err: err}
+		}
+	}
+
+	j.left = true
+	if i := slices.Index(s.queue, j); i >= 0 {
+		s.queue = slices.Delete(s.queue, i, i+1)
+	}
+
+	s.mu.Unlock()
+
+	if s.gate != nil {
+		if holdErr := s.gate.Hold(); holdErr != nil {
+			return result{err: holdErr}
+		}
+	}
+
+	return result{err: domain.Errorf(domain.CodeUnavailable, "request cancelled before broadcast")}
+}
+
+// Wake makes the worker look at the queue again (the gate stopped holding
+// it, or a claim arrived).
+func (s *Submitter) Wake() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -460,11 +510,16 @@ func (s *Submitter) run() {
 
 // take removes the next transaction's jobs from the queue, dropping
 // cancelled ones and answering those whose link or recipient got held back
-// while they waited: up to maxBatch claims, or one claim that goes alone
-// (its campaign is held back from batching).
+// while they waited, or that the gate no longer admits: up to maxBatch
+// claims, or one claim that goes alone (its campaign is held back from
+// batching). While the gate holds, it takes nothing.
 func (s *Submitter) take() []*job {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if s.gate != nil && s.gate.Hold() != nil {
+		return nil
+	}
 
 	var out []*job
 	for len(s.queue) > 0 && len(out) < s.maxBatch {
@@ -476,6 +531,7 @@ func (s *Submitter) take() []*job {
 		}
 
 		s.queue = s.queue[1:]
+		j.left = true
 
 		if gone(j) {
 			continue
@@ -485,6 +541,14 @@ func (s *Submitter) take() []*job {
 			j.done <- result{err: err}
 
 			continue
+		}
+
+		if s.gate != nil {
+			if err := s.gate.Admit(j.budget); err != nil {
+				j.done <- result{err: err}
+
+				continue
+			}
 		}
 
 		out = append(out, j)

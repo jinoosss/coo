@@ -626,6 +626,215 @@ func TestSubmitter_FallbackSkipsGoneRequesters(t *testing.T) {
 	}
 }
 
+// fakeGate is a port.RelayGate whose answers the test sets.
+type fakeGate struct {
+	mu     sync.Mutex
+	hold   error
+	refuse map[uint64]error // campaign -> Admit error
+	admits int
+}
+
+func (g *fakeGate) Hold() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	return g.hold
+}
+
+func (g *fakeGate) Admit(b port.ClaimBudget) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.admits++
+
+	return g.refuse[b.Campaign.ID]
+}
+
+func (g *fakeGate) set(hold error, refuse map[uint64]error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.hold, g.refuse = hold, refuse
+}
+
+func newGatedSubmitter(t *testing.T, io chainIO, gate port.RelayGate) *Submitter {
+	t.Helper()
+
+	s, err := newSubmitter(io, testKeeper, SubmitterOptions{
+		Realm: "gno.land/r/jinoosss/coo", GasWanted: 25_000_000, Gate: gate,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return s
+}
+
+// A claim queued behind a transaction is checked again as it leaves the
+// queue: one whose campaign got paused meanwhile is answered unsent.
+func TestSubmitter_GateAdmitsAsClaimsLeaveTheQueue(t *testing.T) {
+	io := &fakeIO{release: make(chan struct{}), started: make(chan struct{}, 10)}
+	gate := &fakeGate{}
+	s := newGatedSubmitter(t, io, gate)
+	errs := map[string]chan error{}
+
+	submit := func(id uint64, pk string) {
+		errc := make(chan error, 1)
+		errs[pk] = errc
+
+		go func() {
+			_, err := s.Claim(context.Background(), reqOf(id, pk), budgetOf(id, "g1c"))
+			errc <- err
+		}()
+	}
+
+	submit(1, "first")
+	<-io.started
+
+	submit(2, "paused")
+	waitQueued(t, s, 1)
+	submit(3, "fine")
+	waitQueued(t, s, 2)
+
+	// Campaign 2 is refused while its claim waits.
+	gate.set(nil, map[uint64]error{2: domain.RelayPaused(domain.ReasonPaused, "campaign 2 failed too often")})
+	close(io.release)
+
+	if err := <-errs["paused"]; domain.CodeOf(err) != domain.CodeRelayPaused {
+		t.Fatalf("paused: %v", err)
+	}
+
+	for _, pk := range []string{"first", "fine"} {
+		if err := <-errs[pk]; err != nil {
+			t.Fatalf("%s: %v", pk, err)
+		}
+	}
+
+	io.mu.Lock()
+	defer io.mu.Unlock()
+
+	for _, b := range io.batches {
+		for _, pk := range b {
+			if pk == "paused" {
+				t.Fatalf("the refused claim was sent: %v", io.batches)
+			}
+		}
+	}
+}
+
+// While the gate holds, queued claims are neither sent nor answered; they
+// go out once it clears and the submitter is woken. A requester that gives
+// up meanwhile gets the hold's error and its claim is never sent.
+func TestSubmitter_GateHoldsTheQueue(t *testing.T) {
+	io := &fakeIO{}
+	paused := domain.RelayPaused(domain.ReasonGasPriceHigh, "the gas price is above the cap")
+	gate := &fakeGate{hold: paused}
+	s := newGatedSubmitter(t, io, gate)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	leaver, stayer := make(chan error, 1), make(chan error, 1)
+
+	go func() {
+		_, err := s.Claim(ctx, claimReq("leaver"), port.ClaimBudget{})
+		leaver <- err
+	}()
+
+	waitQueued(t, s, 1)
+
+	go func() {
+		_, err := s.Claim(context.Background(), claimReq("stayer"), port.ClaimBudget{})
+		stayer <- err
+	}()
+
+	waitQueued(t, s, 2)
+	time.Sleep(50 * time.Millisecond) // the worker had its chance to take them
+
+	cancel()
+
+	if err := <-leaver; domain.CodeOf(err) != domain.CodeRelayPaused || reasonOf(err) != domain.ReasonGasPriceHigh {
+		t.Fatalf("leaver: %v", err)
+	}
+
+	io.mu.Lock()
+	sims := io.sims
+	io.mu.Unlock()
+
+	if sims != 0 {
+		t.Fatalf("%d simulations while held", sims)
+	}
+
+	select {
+	case err := <-stayer:
+		t.Fatalf("answered while held: %v", err)
+	default:
+	}
+
+	gate.set(nil, nil)
+	s.Wake()
+
+	if err := <-stayer; err != nil {
+		t.Fatalf("stayer: %v", err)
+	}
+
+	io.mu.Lock()
+	defer io.mu.Unlock()
+
+	if len(io.batches) != 1 || len(io.batches[0]) != 1 || io.batches[0][0] != "stayer" {
+		t.Fatalf("broadcasts %v", io.batches)
+	}
+}
+
+// A queued claim whose requester gives up, with nothing held, is taken out
+// of the queue and answered as definitely not sent.
+func TestSubmitter_WithdrawnClaimIsNotSent(t *testing.T) {
+	io := &fakeIO{release: make(chan struct{}), started: make(chan struct{}, 10)}
+	s := newTestSubmitter(t, io, 2)
+	ctx, cancel := context.WithCancel(context.Background())
+	first, queued := make(chan error, 1), make(chan error, 1)
+
+	go func() {
+		_, err := s.Claim(context.Background(), claimReq("first"), port.ClaimBudget{})
+		first <- err
+	}()
+
+	<-io.started
+
+	go func() {
+		_, err := s.Claim(ctx, claimReq("queued"), port.ClaimBudget{})
+		queued <- err
+	}()
+
+	waitQueued(t, s, 1)
+	cancel()
+
+	if err := <-queued; domain.CodeOf(err) != domain.CodeUnavailable {
+		t.Fatalf("queued: %v", err)
+	}
+
+	s.mu.Lock()
+	left := len(s.queue)
+	s.mu.Unlock()
+
+	if left != 0 {
+		t.Fatalf("%d claims still queued", left)
+	}
+
+	close(io.release)
+
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func reasonOf(err error) string {
+	var de *domain.Error
+	if !errors.As(err, &de) {
+		return ""
+	}
+
+	return de.Reason
+}
+
 func TestReadEvents_OnlyTheRealm(t *testing.T) {
 	const coo = "gno.land/r/jinoosss/coo"
 

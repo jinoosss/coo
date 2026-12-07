@@ -43,11 +43,22 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		Alerter: alerter(cfg.AlertWebhookURL), Address: keeperAddr, Label: cfg.ChainID, Log: log,
 	})
 
+	monitor := service.NewBalanceMonitor(reader, service.MonitorOptions{
+		Address: keeperAddr, MinBalance: cfg.MinBalance, Interval: cfg.BalanceInterval,
+		Label: cfg.ChainID, Log: log, Alerter: alerter(cfg.AlertWebhookURL),
+	})
+
+	// New claims ask the relay on arrival, and the submitter asks it again
+	// as each claim leaves the queue.
+	relay := service.NewRelay(service.RelayOptions{
+		Balance: monitor, Failures: failures, ClaimEndMargin: cfg.ClaimEndMargin,
+	})
+
 	sub, err := gno.NewSubmitter(gno.SubmitterOptions{
 		RPCURL: cfg.RPCURL, ChainID: cfg.ChainID, Mnemonic: cfg.Mnemonic, Realm: cfg.Realm,
 		GasWanted: cfg.GasWanted, GasWantedToken: cfg.GasWantedGRC,
 		GasFee: cfg.GasFee, MaxGasPrice: cfg.MaxGasPrice, MaxDeposit: cfg.MaxDeposit,
-		MaxBatch: cfg.BatchMax, Outcomes: failures, Log: log,
+		MaxBatch: cfg.BatchMax, Outcomes: failures, Gate: relay, Log: log,
 	})
 	if err != nil {
 		return fmt.Errorf("keeper key: %w", err)
@@ -81,10 +92,6 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 
-	monitor := service.NewBalanceMonitor(reader, service.MonitorOptions{
-		Address: sub.Address(), MinBalance: cfg.MinBalance, Interval: cfg.BalanceInterval,
-		Label: cfg.ChainID, Log: log, Alerter: alerter(cfg.AlertWebhookURL),
-	})
 	go monitor.Run(ctx)
 
 	guard, err := newGuard(cfg, db)
@@ -95,8 +102,9 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	deps := httpapi.Deps{
 		Claims: service.NewClaims(service.Options{
 			ChainID: cfg.ChainID, Realm: cfg.Realm, RealmAddress: gno.RealmAddress(cfg.Realm),
-			MinClaimFee: cfg.MinClaimFee, Assets: cfg.AssetAllowlist, Failures: failures, LookupTTL: lookupTTL,
-		}, reader, sub, guard, monitor),
+			MinClaimFee: cfg.MinClaimFee, Assets: cfg.AssetAllowlist, Failures: failures, Relay: relay,
+			LookupTTL: lookupTTL,
+		}, reader, sub, guard, nil),
 		Health: monitor, Log: log, CORSOrigins: cfg.CORSOrigins, ClaimTimeout: cfg.ClaimTimeout,
 		MaxStreams: cfg.MaxStreams, MaxStreamsPerIP: cfg.MaxStreamsPerIP, WideFactor: cfg.IPv6WideFactor,
 		Limiter:     httpapi.NewRateLimiter(cfg.RateLimit, cfg.RateWindow, cfg.IPv6WideFactor),

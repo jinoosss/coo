@@ -121,6 +121,27 @@ func TestLoad_MaxDeposit(t *testing.T) {
 	}
 }
 
+// Claims of a campaign ending within 30s are refused by default.
+func TestLoad_ClaimEndMargin(t *testing.T) {
+	if c, err := Load(); err != nil || c.ClaimEndMargin != 30*time.Second {
+		t.Fatalf("default: %v %v", c.ClaimEndMargin, err)
+	}
+
+	t.Setenv("COO_CLAIM_END_MARGIN", "0s")
+
+	if c, err := Load(); err != nil || c.ClaimEndMargin != 0 {
+		t.Fatalf("off: %v %v", c.ClaimEndMargin, err)
+	}
+
+	for _, bad := range []string{"-1s", "soon"} {
+		t.Setenv("COO_CLAIM_END_MARGIN", bad)
+
+		if _, err := Load(); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+}
+
 // At most two claims per transaction by default; 1..50 when set.
 func TestLoad_BatchMax(t *testing.T) {
 	if c, err := Load(); err != nil || c.BatchMax != 2 {

@@ -398,6 +398,8 @@ type errBody struct {
 type errDetail struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Reason says why relaying is paused (relay_paused only).
+	Reason string `json:"reason,omitempty"`
 }
 
 // StatusOf maps an error code to its HTTP status.
@@ -419,7 +421,7 @@ func StatusOf(c domain.Code) int {
 		return http.StatusBadGateway
 	case domain.CodeUnauthorized, domain.CodeChallenge:
 		return http.StatusForbidden
-	case domain.CodeHalted, domain.CodeUnavailable, domain.CodeLowBalance, domain.CodeRelayPaused:
+	case domain.CodeHalted, domain.CodeUnavailable, domain.CodeRelayPaused:
 		return http.StatusServiceUnavailable
 	}
 
@@ -432,7 +434,7 @@ func writeErr(w http.ResponseWriter, err error) {
 		de = domain.Errorf(domain.CodeInternal, "internal error")
 	}
 
-	writeJSON(w, StatusOf(de.Code), errBody{Error: errDetail{Code: string(de.Code), Message: de.Message}})
+	writeJSON(w, StatusOf(de.Code), errBody{Error: errDetail{Code: string(de.Code), Message: de.Message, Reason: de.Reason}})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

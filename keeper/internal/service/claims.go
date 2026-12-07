@@ -39,6 +39,10 @@ type Options struct {
 	// whose claims keep failing on chain; nil: no limit. It is fed by the
 	// submitter (SubmitterOptions.Outcomes), not by this service.
 	Failures *FailureBudget
+	// Relay says whether this keeper relays claims right now (balance,
+	// failure budget, claim end margin, and what the submitter's gate
+	// holds); nil builds one from the balance gate and Failures.
+	Relay *Relay
 	// Now is the clock of the hourly limit of shared claims (nil:
 	// time.Now).
 	Now func() time.Time
@@ -62,11 +66,11 @@ type BalanceGate interface {
 
 // Claims submits link claims on the recipient's behalf.
 type Claims struct {
-	opts    Options
-	chain   port.ChainReader
-	submit  port.Submitter
-	guard   *SharedGuard // nil: shared campaigns are refused
-	balance BalanceGate  // nil: no balance check
+	opts   Options
+	chain  port.ChainReader
+	submit port.Submitter
+	guard  *SharedGuard // nil: shared campaigns are refused
+	relay  *Relay
 
 	assets map[string]bool // nil: every asset
 	cache  *lookups        // nil: no cache
@@ -75,7 +79,8 @@ type Claims struct {
 	inFlight map[string]struct{}
 }
 
-// NewClaims wires the service. guard and balance may be nil.
+// NewClaims wires the service. guard and balance may be nil; balance is
+// used only when opts.Relay is nil.
 func NewClaims(
 	opts Options, chain port.ChainReader, submit port.Submitter, guard *SharedGuard, balance BalanceGate,
 ) *Claims {
@@ -83,6 +88,11 @@ func NewClaims(
 
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+
+	relay := opts.Relay
+	if relay == nil {
+		relay = NewRelay(RelayOptions{Balance: balance, Failures: opts.Failures, Now: opts.Now})
 	}
 
 	if len(opts.Assets) > 0 {
@@ -93,7 +103,7 @@ func NewClaims(
 	}
 
 	return &Claims{
-		opts: opts, chain: chain, submit: submit, guard: guard, balance: balance, assets: assets,
+		opts: opts, chain: chain, submit: submit, guard: guard, relay: relay, assets: assets,
 		cache: newLookups(opts.LookupTTL, nil), inFlight: map[string]struct{}{},
 	}
 }
@@ -138,12 +148,7 @@ func (s *Claims) Submit(
 		return domain.ClaimResult{}, err
 	}
 
-	if s.balance != nil && s.balance.Low() {
-		return domain.ClaimResult{}, domain.Errorf(domain.CodeLowBalance,
-			"the keeper is out of gas money right now; try again later or claim with your own wallet")
-	}
-
-	if err := s.opts.Failures.CheckRelay(); err != nil {
+	if err := s.relay.Check(); err != nil {
 		return domain.ClaimResult{}, err
 	}
 
@@ -176,6 +181,10 @@ func (s *Claims) Submit(
 
 	if failErr := s.opts.Failures.CheckCampaign(c); failErr != nil {
 		return domain.ClaimResult{}, failErr
+	}
+
+	if endErr := s.relay.CheckClaimEnd(c.ClaimEnd); endErr != nil {
+		return domain.ClaimResult{}, endErr
 	}
 	// The shared link's secret is public: anyone can sign a claim with it,
 	// so the bot checks come before any further chain query.
@@ -228,7 +237,7 @@ func (s *Claims) Submit(
 	// before the result cannot keep its failures off the budget.
 	budget := port.ClaimBudget{
 		TokenGift: c.Asset != "" && c.Asset != domain.AssetNative, Shared: c.Shared(),
-		Campaign: port.CampaignRef{ID: c.ID, Creator: c.Creator},
+		Campaign: port.CampaignRef{ID: c.ID, Creator: c.Creator}, ClaimEnd: c.ClaimEnd,
 	}
 
 	tx, err := s.submit.Claim(ctx, req, budget)

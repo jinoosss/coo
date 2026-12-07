@@ -112,7 +112,7 @@ func (b *FailureBudget) CheckRelay() error {
 	defer b.mu.Unlock()
 
 	if wait := b.paused.Sub(b.o.Now()); wait > 0 {
-		return domain.Errorf(domain.CodeRelayPaused,
+		return domain.RelayPaused(domain.ReasonPaused,
 			"many claims failed on chain lately, so this keeper paused relaying for %s; "+
 				"try again later or claim with your own wallet", minutes(wait))
 	}
@@ -120,10 +120,28 @@ func (b *FailureBudget) CheckRelay() error {
 	return nil
 }
 
+// Paused reports whether the breaker holds every claim right now.
+func (b *FailureBudget) Paused() bool {
+	if b == nil {
+		return false
+	}
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.paused.After(b.o.Now())
+}
+
 // CheckCampaign refuses the claims of a campaign (or of its creator's
 // campaigns) that failed on chain too often. A shared campaign cannot be
 // claimed with one's own wallet: its recipients are told to wait.
 func (b *FailureBudget) CheckCampaign(c *domain.Campaign) error {
+	return b.CheckRef(port.CampaignRef{ID: c.ID, Creator: c.Creator}, c.Shared())
+}
+
+// CheckRef is CheckCampaign for a campaign known by its reference; shared
+// tells whether it is a shared campaign.
+func (b *FailureBudget) CheckRef(c port.CampaignRef, shared bool) error {
 	if b == nil {
 		return nil
 	}
@@ -142,13 +160,13 @@ func (b *FailureBudget) CheckCampaign(c *domain.Campaign) error {
 		return nil
 	}
 
-	if c.Shared() {
-		return domain.Errorf(domain.CodeRelayPaused,
+	if shared {
+		return domain.RelayPaused(domain.ReasonPaused,
 			"claims of this campaign failed on chain too often; this keeper relays none for %s, try again later",
 			minutes(wait))
 	}
 
-	return domain.Errorf(domain.CodeRelayPaused,
+	return domain.RelayPaused(domain.ReasonPaused,
 		"claims of this campaign failed on chain too often; this keeper relays none for %s, "+
 			"claim with your own wallet instead", minutes(wait))
 }

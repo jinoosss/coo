@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { describeError } from './lib/errors';
+import { per1000, readGasPrice } from './lib/fee';
 import type { CooEvent } from './lib/keeper';
-import { keeper, rpc } from './services';
+import { parseRelayStatus, relayView, type OwnRelayCheck, type RelayStatus, type RelayView } from './lib/relay';
+import { coo, keeper, rpc } from './services';
 
 export interface Async<T> {
   data: T | undefined;
@@ -120,4 +122,62 @@ export function useBlockBeat(everyMs = 2000): number | null {
     };
   }, [everyMs]);
   return height;
+}
+
+/** How often a page waiting on the keeper checks its relay status again. */
+export const RELAY_POLL_MS = 10_000;
+
+export interface RelayWatch {
+  /** null when there is no keeper to check. */
+  view: RelayView | null;
+  /** Checks again now (e.g. after the keeper refused a claim). */
+  refresh(): void;
+}
+
+/**
+ * Whether the keeper at keeperAddr relays claims (lib/relay.ts): its own
+ * status (initial: the "relay" of its /v1/config, then GET /v1/status),
+ * with the web's own checks of its keeper role (IsKeeper) and of the
+ * chain's gas price against its limit. With poll, it checks again every
+ * RELAY_POLL_MS while the tab is visible.
+ */
+export function useRelayStatus(keeperAddr: string | null, initial: unknown, poll: boolean): RelayWatch {
+  const [status, setStatus] = useState<RelayStatus | null>(() => parseRelayStatus(initial));
+  // The web's own checks, and the keeper they were made for.
+  const [own, setOwn] = useState<OwnRelayCheck & { of: string }>({ of: '', keeperRole: null, gasPrice: null });
+  const [tick, setTick] = useState(0);
+  useEffect(() => setStatus(parseRelayStatus(initial)), [initial]);
+  useEffect(() => {
+    if (!keeperAddr) return;
+    let live = true;
+    const check = async (first: boolean) => {
+      if (!first && document.visibilityState !== 'visible') return;
+      const [st, role, gp] = await Promise.allSettled([keeper.status(), coo.isKeeper(keeperAddr), readGasPrice(rpc)]);
+      if (!live) return;
+      // An unreachable keeper keeps the last status it gave; one without /v1/status gives none.
+      if (st.status === 'fulfilled') setStatus(st.value);
+      const price = gp.status === 'fulfilled' ? gp.value : null;
+      setOwn({
+        of: keeperAddr,
+        keeperRole: role.status === 'fulfilled' ? role.value : null,
+        gasPrice: price && price.denom === 'ugnot' ? per1000(price) : null,
+      });
+    };
+    void check(true);
+    if (!poll) {
+      return () => {
+        live = false;
+      };
+    }
+    const id = setInterval(() => void check(false), RELAY_POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, [keeperAddr, poll, tick]);
+  const view = useMemo(
+    () => (keeperAddr ? relayView(status, own.of === keeperAddr ? own : { keeperRole: null, gasPrice: null }) : null),
+    [keeperAddr, status, own],
+  );
+  return { view, refresh: () => setTick((n) => n + 1) };
 }

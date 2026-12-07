@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { chainFee, feeFor, GasPriceTooHigh, parseGasPrice, priceWithin } from './fee';
+import { chainFee, feeFor, GasPriceTooHigh, parseGasPrice, per1000, priceWithin, readGasPrice } from './fee';
 import { parseMaxGasPrice, validMaxGasPrice } from './maxGasPrice';
 import type { RpcClient } from './rpc';
 
@@ -50,5 +50,13 @@ describe('gas price limit', () => {
     await expect(chainFee(rpc, 1_000_000n, 3_000_000n)).rejects.toThrow(/\(5 ugnot per 1,000 gas\).*\(3\)/);
     expect((await chainFee(rpc, 1_000_000n, 5_000_000n)).amount).toBe(6_000n);
     expect((await chainFee(rpc, 1_000_000n, null)).amount).toBe(6_000n);
+  });
+
+  it("reads the chain's price in the unit of the keeper's limit", async () => {
+    const rpc = (json: string) => ({ abciQuery: async () => ({ data: new TextEncoder().encode(json), value: null, error: null, log: '' }) }) as unknown as RpcClient;
+    const gp = await readGasPrice(rpc('{"gas":1000,"price":"5ugnot"}'));
+    expect(gp && per1000(gp)).toBe(5_000_000n);
+    expect(per1000({ gas: 400n, amount: 1n, denom: 'ugnot' })).toBe(2_500_000n);
+    expect(await readGasPrice(rpc('nope'))).toBeNull();
   });
 });

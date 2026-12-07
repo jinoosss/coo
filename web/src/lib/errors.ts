@@ -2,8 +2,9 @@
  * Coo realm errors look like `coo: <code>: <detail>` and may be embedded in a
  * longer VM log (quoted or followed by a stack).
  */
-import { getLang, has, t } from '../i18n/core';
+import { getLang, has, t, type MessageKey } from '../i18n/core';
 import { formatUnits } from './amount';
+import { RELAY_REASONS, type RelayReason } from './relay';
 import { cleanLine } from './text';
 
 const REALM_ERROR_RE = /coo: ([a-z][a-z0-9_]*)(?::[ \t]*([^\n"\\]*))?/;
@@ -35,6 +36,24 @@ function friendly(code: string): string | undefined {
 /** Keeper errors carry a code; KeeperError lives in keeper.ts (kept import-free here). */
 function codeOf(e: Error): string | undefined {
   return e.name === 'KeeperError' ? (e as Error & { code?: string }).code : undefined;
+}
+
+/** relay_paused: why the keeper is not relaying, when it says. */
+function reasonOf(e: Error): string {
+  const r = (e as Error & { reason?: unknown }).reason;
+  return typeof r === 'string' ? r : '';
+}
+
+const RELAY_REASON_TEXT: Record<RelayReason, MessageKey> = {
+  no_keeper_role: 'relay.reason.no_keeper_role',
+  paused: 'relay.reason.paused',
+  low_balance: 'relay.reason.low_balance',
+  gas_price_high: 'relay.reason.gas_price_high',
+};
+
+/** Why a keeper is not relaying claims, in plain words. */
+export function relayReasonText(reason: RelayReason): string {
+  return t(RELAY_REASON_TEXT[reason]);
 }
 
 /** The keeper API's error codes the app has words for (keeper interface, "Errors"). */
@@ -89,7 +108,9 @@ function keeperDetail(text: string): string {
  * short; every other code gets the app's own words, and a code the app does
  * not know gets a generic message.
  */
-function describeKeeperError(code: string, message: string): string {
+function describeKeeperError(code: string, message: string, reason = ''): string {
+  // Relaying is off for the whole keeper (no role, gas price, funds, paused), not just this campaign.
+  if (code === 'relay_paused' && (RELAY_REASONS as readonly string[]).includes(reason)) return t('error.relayPausedReason', { why: relayReasonText(reason as RelayReason) });
   if (code === 'rate_limited' && HOURLY_RE.test(message)) return hourlyLimit(message);
   if (code === 'chain_error' || code === 'unavailable') {
     const realm = parseRealmError(message);
@@ -137,7 +158,7 @@ export function isClaimFeeChanged(e: unknown): boolean {
 export function describeError(e: unknown): string {
   if (e instanceof Error) {
     const keeperCode = codeOf(e);
-    if (keeperCode !== undefined) return describeKeeperError(keeperCode, e.message);
+    if (keeperCode !== undefined) return describeKeeperError(keeperCode, e.message, reasonOf(e));
     const deposit = DEPOSIT_CAP_RE.exec(`${e.message}\n${e instanceof ChainError ? e.log : ''}`);
     if (deposit) return t('error.depositCap', { gnot: formatUnits(BigInt(deposit[1]!), 6) });
     const parsed = realmErrorOf(e);

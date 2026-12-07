@@ -1,4 +1,5 @@
-/** Client of the Coo keeper (keeper/): claims, shared-link challenges, live events. */
+/** Client of the Coo keeper (keeper/): claims, shared-link challenges, relay status, live events. */
+import { parseRelayStatus, type RelayStatus } from './relay';
 
 export interface KeeperInfo {
   chainId: string;
@@ -10,6 +11,8 @@ export interface KeeperInfo {
   assets?: string[];
   shared?: { enabled: boolean; powBits: number; captchaSiteKey?: string };
   features?: { events: boolean };
+  /** Whether it relays claims now, and why not (lib/relay.ts parseRelayStatus); absent from older keepers. */
+  relay?: unknown;
 }
 
 /** Whether this keeper serves the site's chain and realm: a keeper of another realm signs claims the realm refuses (bad_signature). */
@@ -84,6 +87,8 @@ export class KeeperError extends Error {
     readonly code: string,
     message: string,
     readonly status: number,
+    /** relay_paused: why the keeper is not relaying (lib/relay.ts RelayReason), when it says. */
+    readonly reason = '',
   ) {
     super(message);
     this.name = 'KeeperError';
@@ -103,10 +108,11 @@ export class KeeperClient {
     } catch (e) {
       throw new KeeperError('unavailable', `The Coo keeper is not reachable (${(e as Error).message}).`, 0);
     }
-    const body = (await res.json().catch(() => null)) as (T & { error?: { code: string; message: string } }) | null;
+    const body = (await res.json().catch(() => null)) as (T & { error?: { code: string; message: string; reason?: unknown }; reason?: unknown }) | null;
     if ((!res.ok && !okStatuses.includes(res.status)) || !body) {
       const err = body?.error;
-      throw new KeeperError(err?.code ?? 'unavailable', err?.message ?? `keeper HTTP ${res.status}`, res.status);
+      const reason = err?.reason ?? body?.reason;
+      throw new KeeperError(err?.code ?? 'unavailable', err?.message ?? `keeper HTTP ${res.status}`, res.status, typeof reason === 'string' ? reason : '');
     }
     return body;
   }
@@ -118,6 +124,19 @@ export class KeeperClient {
   /** 503 with status "low_balance" is returned as data, not thrown. */
   health(): Promise<KeeperHealth> {
     return this.request<KeeperHealth>('/healthz', undefined, [503]);
+  }
+
+  /**
+   * Whether the keeper relays claims now (GET /v1/status). null when the
+   * keeper does not publish it (an older keeper: ready as far as is known).
+   */
+  async status(): Promise<RelayStatus | null> {
+    try {
+      return parseRelayStatus(await this.request<unknown>('/v1/status'));
+    } catch (e) {
+      if (e instanceof KeeperError && e.status === 404) return null;
+      throw e;
+    }
   }
 
   challenge(campaignId: string): Promise<Challenge> {

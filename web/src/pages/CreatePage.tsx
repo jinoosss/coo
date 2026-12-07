@@ -3,10 +3,11 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { AmountInput } from '../components/AmountInput';
 import { FlowSteps } from '../components/FlowSteps';
 import { Pigeon } from '../components/Pigeon';
+import { RelayNotice } from '../components/RelayNotice';
 import { TierEditor } from '../components/TierEditor';
 import { Amount, Gnot, Notice, Spinner, Steps } from '../components/ui';
 import { config } from '../config';
-import { useAsync } from '../hooks';
+import { useAsync, useRelayStatus } from '../hooks';
 import { keeperMatches, keeperServes, keeperServesAsset, minClaimFee } from '../lib/keeper';
 import { useI18n } from '../i18n/react';
 import { GNOT, parseUnits, type AssetInfo } from '../lib/amount';
@@ -141,6 +142,11 @@ export function CreatePage() {
   // fee is what it asks at least: other claims are made with the recipient's own wallet.
   const assetRelayed = !kp || keeperServesAsset(kp, asset);
   const served = !kp || !cfg || keeperServes(kp, { claimFee, asset });
+  // A shared QR's gatekeeper must be relaying: checked while the form is on a shared QR (lib/relay.ts).
+  // Only a keeper without the keeper role blocks creating (the realm refuses it as gatekeeper);
+  // a keeper paused for gas, funds or by its operator gets a warning.
+  const relay = useRelayStatus(mode === 'shared' && kp ? kp.keeper : null, kp?.relay, mode === 'shared');
+  const noKeeperRole = relay.view?.ready === false && relay.view.reason === 'no_keeper_role';
 
   const problems: string[] = [];
   if (!title.trim()) problems.push(t('create.p.title'));
@@ -167,6 +173,7 @@ export function CreatePage() {
   else if (mode === 'shared' && !sharedOk) problems.push(t('create.p.shared'));
   else if (mode === 'shared' && !assetRelayed) problems.push(t('create.p.sharedAsset'));
   else if (mode === 'shared' && !served) problems.push(t('create.p.sharedFee', { fee: `${formatGnot(claimFee)} GNOT`, min: `${formatGnot(minClaimFee(kp!))} GNOT` }));
+  else if (mode === 'shared' && noKeeperRole) problems.push(t('create.p.sharedNoRole'));
   if (!site.canonical) problems.push(t('site.wrongOrigin', { site: site.origin }));
   if (info && !info.native && tokenData && pot !== null && tokenData.balance < pot) problems.push(t('create.p.balance', { symbol: info.symbol }));
 
@@ -400,6 +407,7 @@ export function CreatePage() {
         {mode !== 'shared' && (keeperOther || !assetRelayed || !served) && (
           <Notice kind="warn">{keeperOther ? t('create.keeperOtherSelfClaim') : !assetRelayed ? t('create.assetSelfClaim') : t('create.feeSelfClaim')}</Notice>
         )}
+        {mode === 'shared' && sharedOk && assetRelayed && served && <RelayNotice view={relay.view} context="create" />}
         {mode === 'shared' && sharedOk && assetRelayed && served && (
           <Notice kind="info">
             {tx('create.sharedInfo', { keeper: <code>{kp!.keeper.slice(0, 10)}…</code> })}

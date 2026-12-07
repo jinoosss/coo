@@ -794,6 +794,14 @@ func (g *fakeGate) set(hold error, refuse map[uint64]error) {
 	g.hold, g.refuse = hold, refuse
 }
 
+// deny sets the campaigns Admit refuses (nil: none).
+func (g *fakeGate) deny(refuse map[uint64]error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.refuse = refuse
+}
+
 func newGatedSubmitter(t *testing.T, io chainIO, gate port.RelayGate) *Submitter {
 	t.Helper()
 
@@ -855,6 +863,146 @@ func TestSubmitter_GateAdmitsAsClaimsLeaveTheQueue(t *testing.T) {
 			if pk == "paused" {
 				t.Fatalf("the refused claim was sent: %v", io.batches)
 			}
+		}
+	}
+}
+
+// Claims that fall back to one transaction each after a failed batch meet
+// the gate again before each is sent: one the gate now refuses is answered
+// unsent.
+func TestSubmitter_FallbackMeetsTheGate(t *testing.T) {
+	io := &fakeIO{release: make(chan struct{}), started: make(chan struct{}, 10)}
+	gate := &fakeGate{}
+	s := newGatedSubmitter(t, io, gate)
+	paused := domain.RelayPaused(domain.ReasonPaused, "claims failed on chain too often")
+	errs := map[string]chan error{}
+
+	io.onSim = func(n int) {
+		if n > 1 { // the batch is simulated: campaign 1 gets refused meanwhile
+			gate.deny(map[uint64]error{1: paused})
+		}
+	}
+
+	submit := func(id uint64, pk string) {
+		errc := make(chan error, 1)
+		errs[pk] = errc
+
+		go func() {
+			_, err := s.Claim(context.Background(), reqOf(id, pk), budgetOf(id, "g1c"))
+			errc <- err
+		}()
+	}
+
+	submit(3, "first")
+	<-io.started
+
+	submit(1, "bad")
+	waitQueued(t, s, 1)
+	submit(2, "fine")
+	waitQueued(t, s, 2)
+	close(io.release)
+
+	if err := <-errs["bad"]; domain.CodeOf(err) != domain.CodeRelayPaused || reasonOf(err) != domain.ReasonPaused {
+		t.Fatalf("refused campaign: %v", err)
+	}
+
+	for _, pk := range []string{"first", "fine"} {
+		if err := <-errs[pk]; err != nil {
+			t.Fatalf("%s: %v", pk, err)
+		}
+	}
+
+	io.mu.Lock()
+	defer io.mu.Unlock()
+
+	for _, pk := range io.singles {
+		if pk == "bad" {
+			t.Fatalf("the refused claim was simulated alone: %v", io.singles)
+		}
+	}
+
+	if len(io.batches) != 2 || io.batches[1][0] != "fine" {
+		t.Fatalf("batches %v", io.batches)
+	}
+}
+
+// After a batch that failed on chain, a claim the gate now refuses is
+// still re-checked alone: blamed when it fails, held back either way.
+func TestSubmitter_RefusedFallbackAfterRevertIsRechecked(t *testing.T) {
+	io := &fakeIO{release: make(chan struct{}), started: make(chan struct{}, 10)}
+	gate := &fakeGate{}
+	out := &recOutcomes{}
+
+	s, err := newSubmitter(io, testKeeper, SubmitterOptions{
+		Realm: "gno.land/r/jinoosss/coo", GasWanted: 25_000_000, Gate: gate, Outcomes: out,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	breaker := domain.RelayPaused(domain.ReasonPaused, "breaker open")
+	io.onSim = func(n int) {
+		if n > 1 { // the batch passes simulation and then reverts; the breaker opens
+			gate.deny(map[uint64]error{1: breaker, 2: breaker})
+		}
+	}
+
+	errs := map[string]chan error{}
+	submit := func(id uint64, pk string) {
+		errc := make(chan error, 1)
+		errs[pk] = errc
+
+		go func() {
+			_, err := s.Claim(context.Background(), reqOf(id, pk), budgetOf(id, "g1c"))
+			errc <- err
+		}()
+	}
+
+	submit(3, "first")
+	<-io.started
+
+	submit(1, "late")
+	waitQueued(t, s, 1)
+	submit(2, "ok")
+	waitQueued(t, s, 2)
+	close(io.release)
+
+	for _, pk := range []string{"late", "ok"} {
+		if err := <-errs[pk]; domain.CodeOf(err) != domain.CodeRelayPaused {
+			t.Fatalf("%s: %v", pk, err)
+		}
+	}
+
+	if err := <-errs["first"]; err != nil {
+		t.Fatal(err)
+	}
+
+	// The re-checks run after the answers: wait for them.
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		out.mu.Lock()
+		done := len(out.blamed) == 1
+		out.mu.Unlock()
+
+		if done || time.Now().After(deadline) {
+			break
+		}
+	}
+
+	out.mu.Lock()
+	blamed, reverted := out.blamed, out.reverted
+	out.mu.Unlock()
+
+	if reverted != 1 || len(blamed) != 1 || blamed[0].ID != 1 {
+		t.Fatalf("reverted %d, blamed %v", reverted, blamed)
+	}
+
+	gate.deny(nil)
+
+	for _, id := range []uint64{1, 2} {
+		pk := map[uint64]string{1: "late", 2: "ok"}[id]
+		if _, err := s.Claim(context.Background(), reqOf(id, pk), budgetOf(id, "g1c")); domain.CodeOf(err) !=
+			domain.CodeRateLimited {
+			t.Fatalf("%s not held back: %v", pk, err)
 		}
 	}
 }

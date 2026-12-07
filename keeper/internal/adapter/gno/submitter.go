@@ -70,6 +70,10 @@ import (
 // without another simulation, so one failing claim cannot keep costing
 // simulations or break up batches. Failures that are not the claim's (the
 // RPC is unreachable, the keeper account cannot pay the fee) hold nothing.
+//
+// Claims that fall back to one transaction each are checked by the gate
+// again before each is sent, as when they left the queue: a failed batch
+// may have opened the breaker or exhausted a campaign's failure budget.
 type Submitter struct {
 	io         chainIO
 	addr       string
@@ -634,27 +638,60 @@ func (s *Submitter) process(batch []*job) {
 		}
 	}
 
+	// Each claim meets the gate again before its own transaction: the
+	// failed batch may have opened the breaker or used up its campaign's
+	// failure budget, or the keeper's state changed while it was in flight.
 	for _, j := range batch {
-		if !s.dropGone(j, suspect) {
-			s.send([]*job{j}, true, suspect)
+		if s.dropGone(j, suspect) {
+			continue
 		}
+
+		if err := s.admit(j); err != nil {
+			j.done <- result{err: err}
+
+			if suspect {
+				s.recheck(j)
+			}
+
+			continue
+		}
+
+		s.send([]*job{j}, true, suspect)
 	}
 }
 
+// admit asks the gate whether j may be sent now (nil without a gate).
+func (s *Submitter) admit(j *job) error {
+	if s.gate == nil {
+		return nil
+	}
+
+	if err := s.gate.Hold(); err != nil {
+		return err
+	}
+
+	return s.gate.Admit(j.budget)
+}
+
 // dropGone answers a job whose requester gave up before it was broadcast.
-// After a failed batch (suspect) the claim is still simulated alone, so a
-// failure it caused is counted (blamed), and its link is held back either
-// way: leaving does not make a claim from a failed batch free to try again
-// at once.
+// After a failed batch (suspect) the claim is still re-checked (recheck).
 func (s *Submitter) dropGone(j *job, suspect bool) bool {
 	if !gone(j) {
 		return false
 	}
 
-	if !suspect {
-		return true
+	if suspect {
+		s.recheck(j)
 	}
 
+	return true
+}
+
+// recheck settles a claim of a batch that failed on chain and that will
+// not be sent alone (its requester left, or the gate refused it): it is
+// simulated alone, so a failure it caused is counted (blamed), and its
+// link is held back either way, so it is not free to try again at once.
+func (s *Submitter) recheck(j *job) {
 	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
 	defer cancel()
 
@@ -662,12 +699,10 @@ func (s *Submitter) dropGone(j *job, suspect bool) bool {
 	if _, logs, err := s.io.Simulate(ctx, msgs, limit); err == nil && logs != "" {
 		s.blame(j)
 
-		return true
+		return
 	}
 
 	s.hold(j)
-
-	return true
 }
 
 // outcome of send.

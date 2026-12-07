@@ -24,12 +24,12 @@ export const MAX_RETIRE_TXS = 12;
 
 /**
  * Upper bound of the storage entries a campaign leaves to Purge: link
- * buckets and claimant sets (at most 17 each, unsharded plus 16 shards),
- * one card group per 16 links, and for a shared campaign one claim-slot
- * group per 16 gifts.
+ * buckets (at most 256: resharding replaces the shallower ones) and
+ * claimant sets (at most 32), one card group per 16 links, and for a
+ * shared campaign one claim-slot group per 16 gifts.
  */
 export function purgeEntriesBound(c: Pick<Campaign, 'linkCount' | 'maxClaims' | 'mode'>): number {
-  return 34 + Math.ceil(c.linkCount / 16) + (c.mode === 'shared' ? Math.ceil(c.maxClaims / 16) : 0);
+  return 288 + Math.ceil(c.linkCount / 16) + (c.mode === 'shared' ? Math.ceil(c.maxClaims / 16) : 0);
 }
 
 /**

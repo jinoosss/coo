@@ -461,9 +461,14 @@ export const cooCalls = {
  *   RevokeLink / SetPaused / Extend / SetGatekeeper   19.0M / 10.3M / 10.7M / 13.0M
  */
 
-/** Gas for AddLinks (16.6M for one link, 307M for 200 measured; 430-457M for 200 on gno 4c8ca191a). */
-export function addLinksGas(count: number): number {
-  return 40_000_000 + 2_500_000 * count;
+/**
+ * Gas for AddLinks of count links with cardLen-character cards. Measured
+ * 16.6M for one link and 307M for 200 before the realm checked card text;
+ * the check costs about 4.5K gas per card character (100 links with
+ * 852-character cards: 310-377M).
+ */
+export function addLinksGas(count: number, cardLen: number): number {
+  return 40_000_000 + (2_500_000 + 3_000 * cardLen) * count;
 }
 
 /** A small creator call (RevokeLink, SetPaused, Extend, SetGatekeeper: 10-19M measured). */
@@ -483,8 +488,17 @@ export const TOPUP_SLOT_GAS_PER_CHAR = 240;
 /** Gas per registered link (and shared claimant) moved when a campaign is re-sharded (about 47K measured). */
 const RESHARD_GAS_PER_ENTRY = 75_000;
 
-/** Above this many gifts a campaign's links are split into 16 buckets (realm shardAbove). */
-export const SHARD_ABOVE = 500;
+/**
+ * Gift counts above which the realm spreads a campaign's links over more
+ * buckets (realm shallowShardsAbove and deepShardsAbove): 16 buckets above
+ * 128 gifts, 256 above 2048. Crossing one moves every registered link.
+ */
+export const SHARD_THRESHOLDS = [128, 2048] as const;
+
+/** Whether growing a campaign from maxClaims by addClaims gifts crosses a shard threshold. */
+export function crossesShardThreshold(maxClaims: number, addClaims: number): boolean {
+  return SHARD_THRESHOLDS.some((t) => maxClaims <= t && maxClaims + addClaims > t);
+}
 
 /** Gas for CreateCampaign (with its Approve for a GRC20 gift). */
 export function createGas(p: Pick<CreateParams, 'asset' | 'mode' | 'maxClaims' | 'cardLen'>): number {
@@ -496,12 +510,12 @@ export function createGas(p: Pick<CreateParams, 'asset' | 'mode' | 'maxClaims' |
 /**
  * Gas for TopUp (with its Approve for a GRC20 gift): shared claim slots for
  * the added gifts, and re-sharding every registered link (and shared
- * claimant) when the campaign goes over SHARD_ABOVE gifts.
+ * claimant) when the campaign crosses a shard threshold.
  */
 export function topUpGas(c: Pick<Campaign, 'asset' | 'mode' | 'maxClaims' | 'cardLen' | 'linkCount' | 'claimed'>, addClaims: number): number {
   const approve = c.asset === DENOM ? 0 : APPROVE_GAS;
   const slots = c.mode === 'shared' ? addClaims * c.cardLen * TOPUP_SLOT_GAS_PER_CHAR : 0;
-  const reshard = c.maxClaims <= SHARD_ABOVE && c.maxClaims + addClaims > SHARD_ABOVE ? 10_000_000 + (c.linkCount + c.claimed) * RESHARD_GAS_PER_ENTRY : 0;
+  const reshard = crossesShardThreshold(c.maxClaims, addClaims) ? 10_000_000 + (c.linkCount + c.claimed) * RESHARD_GAS_PER_ENTRY : 0;
   return 20_000_000 + approve + slots + reshard;
 }
 

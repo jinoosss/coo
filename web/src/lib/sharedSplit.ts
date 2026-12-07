@@ -13,7 +13,7 @@
  *
  * Measured on a local gnodev (gno 71169cb6e, 852-character cards): about 935
  * bytes per gift (the card plus about 85), about 36KB for the rest of a
- * CreateCampaign, 9KB more when a TopUp first goes over 500 gifts.
+ * CreateCampaign, 9KB more when a TopUp re-shards the campaign.
  */
 import { utf8Decode } from './bytes';
 import { cooCalls, MAX_LINKS_PER_CAMPAIGN, realmSpender, serviceFee, TOPUP_SLOT_GAS_PER_CHAR, topUpGas, type CooReader } from './coo';

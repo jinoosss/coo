@@ -394,7 +394,7 @@ export function ManagePage({ id }: { id: string }) {
       setProgress({ phase: 'send', done: i, total: todo.length });
       const calls = [...(i === 0 ? extraFirst : []), cooCalls.addLinks(config.realm, id, entries)];
       const sid = `register-${i / LINKS_PER_TX}`;
-      const sent = await sendSized(wallet.signer!, rpc, calls, addLinksGas(chunk.length) + 20_000_000 * (calls.length - 1), (phase, tx) =>
+      const sent = await sendSized(wallet.signer!, rpc, calls, addLinksGas(chunk.length, c!.cardLen) + 20_000_000 * (calls.length - 1), (phase, tx) =>
         flowReport(sid, phase, tx ? { txHash: tx.hash } : {}),
       );
       flowReport(sid, 'done', { txHash: sent.hash });

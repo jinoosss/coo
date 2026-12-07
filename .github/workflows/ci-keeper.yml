@@ -1,0 +1,74 @@
+name: ci-keeper
+
+on:
+  pull_request:
+    paths:
+      - 'keeper/**'
+      - 'config/**'
+      - 'scripts/env-file.sh'
+      - '.github/workflows/ci-keeper.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'keeper/**'
+      - 'config/**'
+      - 'scripts/env-file.sh'
+      - '.github/workflows/ci-keeper.yml'
+
+concurrency:
+  group: ci-keeper-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GOLANGCI_LINT_VERSION: v2.11.3
+
+jobs:
+  keeper:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: keeper
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: keeper/go.mod
+          cache-dependency-path: keeper/go.sum
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Known vulnerabilities reachable from the keeper (govulncheck)
+        env:
+          GOVULNCHECK_VERSION: v1.10.0
+          # Reachable vulnerabilities with no fixed version, accepted until the
+          # pinned gno module drops them (re-check on every gno bump):
+          #   GO-2026-5932  golang.org/x/crypto/openpgp is deprecated; gno's
+          #                 keybase imports openpgp/armor to armor local keys.
+          ACCEPTED_VULNS: GO-2026-5932
+        run: |
+          go run golang.org/x/vuln/cmd/govulncheck@"$GOVULNCHECK_VERSION" -format json ./... >"$RUNNER_TEMP/govulncheck.json"
+          # Only findings with a call trace into the vulnerable symbol: the
+          # keeper's code reaches them.
+          found=$(jq -r 'select(.finding != null and .finding.trace[0].function != null) | .finding.osv' \
+            "$RUNNER_TEMP/govulncheck.json" | sort -u)
+          failed=0
+          for id in $found; do
+            case " $ACCEPTED_VULNS " in
+            *" $id "*) echo "accepted (no fixed version): $id" ;;
+            *) echo "::error::$id is reachable from the keeper: https://pkg.go.dev/vuln/$id"; failed=1 ;;
+            esac
+          done
+          if [ "$failed" -ne 0 ]; then
+            go run golang.org/x/vuln/cmd/govulncheck@"$GOVULNCHECK_VERSION" ./... || true
+          fi
+          exit "$failed"
+      - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8.0.0
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          working-directory: keeper
+      - name: Build deploy target (linux/arm64)
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/coo-keeper

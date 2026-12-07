@@ -1,0 +1,54 @@
+name: deploy-dispatch
+
+# A push to a chain branch asks the deployment repository to roll that chain
+# forward to the pushed commit. The deployment itself (contracts, keeper, web,
+# with their secrets) runs there; this repository holds no deploy secret.
+#
+#   chain/dev  -> dev.gnoswap
+#   chain/onyx -> onyx
+#
+# Promote a reviewed main commit with a fast-forward push, e.g.
+#   git push origin main:chain/dev
+#
+# Needs the secret DEPLOY_DISPATCH_TOKEN (a token that may send
+# repository_dispatch to the deployment repository) and the variable
+# DEPLOY_REPO (owner/name). Without them this job only logs a notice; the
+# deployment repository also polls the chain branches on a schedule.
+
+on:
+  push:
+    branches: [chain/dev, chain/onyx]
+
+concurrency:
+  group: deploy-dispatch-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send repository_dispatch
+        env:
+          TOKEN: ${{ secrets.DEPLOY_DISPATCH_TOKEN }}
+          TARGET: ${{ vars.DEPLOY_REPO }}
+          REF: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$TARGET" ]; then
+            echo "::notice::DEPLOY_DISPATCH_TOKEN or DEPLOY_REPO is not set: the deployment picks up $REF on its next scheduled check."
+            exit 0
+          fi
+          case "$REF" in
+            chain/dev) chain=dev-gnoswap ;;
+            chain/onyx) chain=onyx ;;
+            *) echo "::error::no chain for $REF"; exit 1 ;;
+          esac
+          body=$(jq -nc --arg chain "$chain" --arg sha "$SHA" --arg ref "$REF" \
+            '{event_type: "coo-deploy", client_payload: {chain: $chain, sha: $sha, ref: $ref}}')
+          curl -sSf -X POST \
+            -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$TARGET/dispatches" -d "$body"
+          echo "dispatched $chain at $SHA"

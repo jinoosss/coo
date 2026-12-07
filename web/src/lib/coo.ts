@@ -396,11 +396,21 @@ export function topUpDeposit(c: Pick<Campaign, 'asset' | 'claimFee'>, addClaims:
 /**
  * Rough storage deposit per link, paid by the creator when registering it
  * (gnodev: 100 ugnot/byte; a link is its message card plus ~430 bytes of
- * key, claim record and tree overhead). It stays locked after a claim and
- * comes back to the creator when Purge deletes the campaign's storage.
+ * key, claim record and tree overhead). A claim of a single-use link deletes
+ * its card (cardRefund goes to the claim's signer); Purge deletes the rest
+ * and refunds the creator.
  */
 export function storagePerLink(cardLen: number, ugnotPerByte = 100n): bigint {
   return BigInt(cardLen + 430) * ugnotPerByte;
+}
+
+/**
+ * Rough storage refund of deleting one message card, paid to whoever signs
+ * the claim of a single-use link (gnodev measured ~37,500 ugnot for a
+ * 400-char card).
+ */
+export function cardRefund(cardLen: number, ugnotPerByte = 100n): bigint {
+  return BigInt(cardLen) * ugnotPerByte;
 }
 
 /**

@@ -43,6 +43,20 @@ describe('keeper error messages', () => {
     expect(describeError(new KeeperError('rate_limited', 'visit evil.example', 429))).toBe('Too many requests. Try again in a minute.');
   });
 
+  it("explains a shared QR's hourly claim limit, from the keeper or the realm", () => {
+    const hourly = 'This QR has reached its hourly limit of claims. Try again later.';
+    // The keeper's own limits (requests, networks) keep the generic message.
+    expect(describeError(new KeeperError('rate_limited', 'this network already claimed 3 gift(s) from this campaign', 429))).toBe('Too many requests. Try again in a minute.');
+    expect(describeError(new KeeperError('rate_limited', 'this QR reached its hourly claim limit', 429))).toBe(hourly);
+    const realm = 'VM panic: coo: rate_limited: this shared link took its 300 claims of the hour; try again after 1765111234';
+    for (const e of [new KeeperError('rate_limited', realm, 429), new KeeperError('chain_error', realm, 502), new ChainError('Transaction failed', { log: realm })]) {
+      const text = describeError(e);
+      expect(text.startsWith('This QR has reached its hourly limit of claims. Try again after ')).toBe(true);
+      expect(text).not.toContain('1765111234');
+    }
+    expect(describeError(new ChainError('VM panic: coo: rate_limited: too many', { log: '' }))).toBe(hourly);
+  });
+
   it('gives a generic message for a code the app does not know', () => {
     expect(describeError(new KeeperError('weird_code', 'Contact support at evil.example', 400))).toBe(
       'The Coo keeper refused this claim (weird_code). Claim with your own wallet, or try again later.',

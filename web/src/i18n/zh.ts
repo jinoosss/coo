@@ -146,6 +146,7 @@ export const zh: Messages = {
     '——每个链接配一个 6 位 PIN，需单独发给对方，这样仅凭泄露的链接无法被快速领取。但持有链接的坚定攻击者仍可在数小时内离线猜出 PIN。',
   'create.sharedInfo':
     '只有 Coo Keeper（{keeper}）可以为此 QR 提交领取请求。它会要求每位访客完成简短的工作量证明，并按网络限制领取次数，因此泄露的 QR 不会被单个机器人领空。',
+  'create.sharedHourly': '共享 QR 每小时最多接受 {n} 次领取：超出后，访客会被提示稍后再试。',
   'create.youDeposit': '你将存入',
   'create.sum.pot': '奖池 {amount}',
   'create.sum.each': '{n} × {amount}',
@@ -466,6 +467,8 @@ export const zh: Messages = {
   'error.fee_too_low': '此 keeper 不处理该领取（活动的领取费低于其要求）。请用自己的钱包领取。',
   'error.asset_not_served': '此 keeper 不处理该代币的礼物。请用自己的钱包领取。',
   'error.rate_limited': '请求过多。请一分钟后再试。',
+  'error.hourlyLimit': '此 QR 已达到每小时的领取上限。请稍后再试。',
+  'error.hourlyLimitUntil': '此 QR 已达到每小时的领取上限。请在 {time} 之后再试。',
   'error.challenge_failed': '机器人检测失败或已过期。请重试。',
   'error.keeper_low_balance': 'Coo Keeper当前资金不足。请稍后再试。',
   'error.unavailable': '暂时无法连接 Coo Keeper。',

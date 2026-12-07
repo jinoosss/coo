@@ -398,6 +398,7 @@ export function CreatePage() {
         {mode === 'shared' && sharedOk && assetRelayed && served && (
           <Notice kind="info">
             {tx('create.sharedInfo', { keeper: <code>{kp!.keeper.slice(0, 10)}…</code> })}
+            {cfg && cfg.sharedClaimsPerHour > 0 && <> {t('create.sharedHourly', { n: cfg.sharedClaimsPerHour })}</>}
           </Notice>
         )}
         <div className="summary">

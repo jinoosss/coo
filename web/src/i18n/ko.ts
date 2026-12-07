@@ -145,6 +145,7 @@ export const ko: Messages = {
   'create.f.pinHint':
     '— 링크마다 6자리 PIN이 생기고 링크와 따로 전달합니다. 링크만 유출돼서는 바로 받아 갈 수 없습니다. 다만 링크를 가진 공격자가 작정하면 몇 시간 안에 PIN을 오프라인으로 맞힐 수 있습니다.',
   'create.sharedInfo': '이 QR의 받기 요청은 Coo 키퍼({keeper})만 제출할 수 있습니다. 방문자마다 짧은 작업 증명(PoW)을 요구하고 네트워크별 횟수를 제한하므로, QR이 유출돼도 봇 하나가 모두 가져갈 수 없습니다.',
+  'create.sharedHourly': '공용 QR은 한 시간에 최대 {n}번까지 받을 수 있습니다. 그 이상은 잠시 뒤 다시 시도하라는 안내가 나갑니다.',
   'create.youDeposit': '예치 금액',
   'create.sum.pot': '전체 금액 {amount}',
   'create.sum.each': '{n} × {amount}',
@@ -465,6 +466,8 @@ export const ko: Messages = {
   'error.fee_too_low': '이 키퍼는 이 받기를 처리하지 않습니다(캠페인의 받기 수수료가 키퍼가 요구하는 금액보다 낮습니다). 내 지갑으로 받으세요.',
   'error.asset_not_served': '이 키퍼는 이 토큰의 선물을 전달하지 않습니다. 내 지갑으로 받으세요.',
   'error.rate_limited': '요청이 너무 많습니다. 1분 뒤 다시 시도하세요.',
+  'error.hourlyLimit': '이 QR은 한 시간에 받을 수 있는 횟수를 모두 채웠습니다. 잠시 뒤 다시 시도하세요.',
+  'error.hourlyLimitUntil': '이 QR은 한 시간에 받을 수 있는 횟수를 모두 채웠습니다. {time} 이후에 다시 시도하세요.',
   'error.challenge_failed': '봇 확인에 실패했거나 만료됐습니다. 다시 시도하세요.',
   'error.keeper_low_balance': '지금 Coo 키퍼 잔고가 부족합니다. 나중에 다시 시도하세요.',
   'error.unavailable': '지금 Coo 키퍼에 연결할 수 없습니다.',

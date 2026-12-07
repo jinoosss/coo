@@ -146,6 +146,7 @@ export const es: Messages = {
     '— cada enlace recibe un PIN de 6 dígitos que entregas por separado, así un enlace filtrado por sí solo no se puede reclamar de inmediato. Un atacante decidido con el enlace aún puede adivinar el PIN sin conexión en horas.',
   'create.sharedInfo':
     'Solo el keeper de Coo ({keeper}) puede enviar reclamos para este QR. Pide a cada visitante una breve prueba de trabajo y limita los reclamos por red, para que un bot no pueda vaciar un QR filtrado.',
+  'create.sharedHourly': 'Un QR compartido acepta como máximo {n} reclamos por hora: después, se pide a los visitantes que lo intenten más tarde.',
   'create.youDeposit': 'Depositas',
   'create.sum.pot': 'un bote de {amount}',
   'create.sum.each': '{n} × {amount}',
@@ -466,6 +467,8 @@ export const es: Messages = {
   'error.fee_too_low': 'Este keeper no entrega este reclamo (la comisión de reclamo de la campaña es menor que la que pide). Reclama con tu propia billetera.',
   'error.asset_not_served': 'Este keeper no entrega regalos de este token. Reclama con tu propia billetera.',
   'error.rate_limited': 'Demasiadas solicitudes. Inténtalo de nuevo en un minuto.',
+  'error.hourlyLimit': 'Este QR alcanzó su límite de reclamos por hora. Inténtalo más tarde.',
+  'error.hourlyLimitUntil': 'Este QR alcanzó su límite de reclamos por hora. Inténtalo después de las {time}.',
   'error.challenge_failed': 'La verificación anti-bots falló o expiró. Inténtalo de nuevo.',
   'error.keeper_low_balance': 'El keeper de Coo se quedó sin fondos por ahora. Inténtalo más tarde.',
   'error.unavailable': 'No se puede acceder al keeper de Coo en este momento.',

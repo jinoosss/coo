@@ -146,6 +146,7 @@ export const ja: Messages = {
     '— 各リンクに6桁の PIN が付き、別途配布します。リンクが漏れても、すぐには受け取られません。ただしリンクを入手した執念深い攻撃者は、オフラインで数時間のうちに PIN を推測できます。',
   'create.sharedInfo':
     'このQRの受取は Coo キーパー ({keeper}) だけが送信できます。訪問者ごとに簡単なプルーフ・オブ・ワークを求め、ネットワークごとに受取回数を制限するため、漏れたQRが1つのボットに使い尽くされることはありません。',
+  'create.sharedHourly': '共有 QR の受け取りは 1 時間あたり最大 {n} 件です。それを超えると、しばらくしてから再度試すよう案内されます。',
   'create.youDeposit': '入金額',
   'create.sum.pot': 'ポット {amount}',
   'create.sum.each': '{n} × {amount}',
@@ -466,6 +467,8 @@ export const ja: Messages = {
   'error.fee_too_low': 'このキーパーはこの受け取りを扱いません（キャンペーンの受け取り手数料がキーパーの求める額より低いため）。自分のウォレットで受け取ってください。',
   'error.asset_not_served': 'このキーパーはこのトークンのギフトを扱いません。自分のウォレットで受け取ってください。',
   'error.rate_limited': 'リクエストが多すぎます。1分後にもう一度お試しください。',
+  'error.hourlyLimit': 'この QR は 1 時間あたりの受け取り上限に達しました。しばらくしてからもう一度お試しください。',
+  'error.hourlyLimitUntil': 'この QR は 1 時間あたりの受け取り上限に達しました。{time} 以降にもう一度お試しください。',
   'error.challenge_failed': 'ボット判定に失敗したか、期限切れです。もう一度お試しください。',
   'error.keeper_low_balance': '現在 Coo キーパーの資金が不足しています。後でもう一度お試しください。',
   'error.unavailable': '現在 Coo キーパーに接続できません。',

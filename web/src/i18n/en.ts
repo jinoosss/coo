@@ -144,6 +144,7 @@ export const en = {
     '— each link gets a 6-digit PIN you hand out separately, so a leaked link alone cannot be claimed in a hurry. A determined attacker with the link can still guess the PIN offline in hours.',
   'create.sharedInfo':
     'Only the Coo keeper ({keeper}) can submit claims for this QR. It asks each visitor for a short proof of work and limits claims per network, so a leaked QR cannot be drained by one bot.',
+  'create.sharedHourly': 'A shared QR takes at most {n} claims an hour: beyond that, visitors are asked to try again later.',
   'create.youDeposit': 'You deposit',
   'create.sum.pot': 'a pot of {amount}',
   'create.sum.each': '{n} × {amount}',
@@ -464,6 +465,8 @@ export const en = {
   'error.fee_too_low': "This keeper does not deliver this claim (the campaign's claim fee is below what it asks). Claim with your own wallet.",
   'error.asset_not_served': 'This keeper does not deliver gifts of this token. Claim with your own wallet.',
   'error.rate_limited': 'Too many requests. Try again in a minute.',
+  'error.hourlyLimit': 'This QR has reached its hourly limit of claims. Try again later.',
+  'error.hourlyLimitUntil': 'This QR has reached its hourly limit of claims. Try again after {time}.',
   'error.challenge_failed': 'The bot check failed or expired. Try again.',
   'error.keeper_low_balance': 'The Coo keeper is out of funds right now. Try again later.',
   'error.unavailable': 'The Coo keeper is not reachable right now.',

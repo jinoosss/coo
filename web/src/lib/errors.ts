@@ -2,7 +2,7 @@
  * Coo realm errors look like `coo: <code>: <detail>` and may be embedded in a
  * longer VM log (quoted or followed by a stack).
  */
-import { has, t } from '../i18n/core';
+import { getLang, has, t } from '../i18n/core';
 import { formatUnits } from './amount';
 import { cleanLine } from './text';
 
@@ -55,6 +55,24 @@ const KEEPER_CODES = new Set([
   'relay_paused',
 ]);
 
+/**
+ * A shared QR that took its claims of the hour (realm sharedClaimsPerHour):
+ * the realm says `rate_limited: this shared link took its N claims of the
+ * hour; try again after <unix seconds>`. The keeper also uses rate_limited
+ * for its own request and per-network limits, whose text never names the
+ * hour.
+ */
+const HOURLY_RE = /\bhour/i;
+const RETRY_AFTER_RE = /try again after (\d{9,12})\b/;
+
+/** The hourly-limit message, with the time claims open again when the text gives it. */
+function hourlyLimit(text: string): string {
+  const after = RETRY_AFTER_RE.exec(text);
+  if (!after) return t('error.hourlyLimit');
+  const time = new Date(Number(after[1]) * 1000).toLocaleTimeString(getLang(), { hour: '2-digit', minute: '2-digit' });
+  return t('error.hourlyLimitUntil', { time });
+}
+
 /** Longest piece of keeper text shown (chain_error and unavailable only). */
 export const KEEPER_DETAIL_MAX = 160;
 
@@ -72,8 +90,10 @@ function keeperDetail(text: string): string {
  * not know gets a generic message.
  */
 function describeKeeperError(code: string, message: string): string {
+  if (code === 'rate_limited' && HOURLY_RE.test(message)) return hourlyLimit(message);
   if (code === 'chain_error' || code === 'unavailable') {
     const realm = parseRealmError(message);
+    if (realm?.code === 'rate_limited') return hourlyLimit(realm.detail);
     const base = (realm && KEEPER_CODES.has(realm.code) ? friendly(realm.code) : undefined) ?? t(code === 'chain_error' ? 'error.chain_error' : 'error.unavailable');
     const detail = keeperDetail(message);
     return detail ? `${base} (${detail})` : base;
@@ -122,6 +142,8 @@ export function describeError(e: unknown): string {
     if (cardLen) return t('error.cardLenChanged', { now: cardLen[1]!, was: cardLen[2]! });
     const claimFee = parsed?.code === 'invalid_argument' ? CLAIM_FEE_CHANGED_RE.exec(parsed.detail) : null;
     if (claimFee) return t('error.claimFeeChanged', { now: formatUnits(BigInt(claimFee[1]!), 6), was: formatUnits(BigInt(claimFee[2]!), 6) });
+    // The realm's only rate_limited refusal: a shared QR's claims of the hour.
+    if (parsed?.code === 'rate_limited') return hourlyLimit(parsed.detail);
     if (parsed) {
       const base = friendly(parsed.code);
       return base && parsed.detail ? `${base} (${parsed.detail})` : (base ?? `${parsed.code}: ${parsed.detail}`);

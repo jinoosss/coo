@@ -7,6 +7,7 @@ import {
   claimFees,
   claimMessage,
   cooCalls,
+  createCost,
   createDeposit,
   addLinksGas,
   CALL_GAS,
@@ -91,6 +92,31 @@ describe('amounts', () => {
     expect(createDeposit({ asset: FOO, pot: 1000n, serviceFee: 35n, maxClaims: 3, claimFee: 0n })).toEqual({ ugnot: 35n, token: 1000n });
     expect(topUpDeposit({ asset: FOO, claimFee: 0n }, 2, 500n, 20n)).toEqual({ ugnot: 20n, token: 500n });
     expect(storagePerLink(400)).toBe(83_000n);
+  });
+
+  it('splits the cost of creating into gifts, total fees and fee per link', () => {
+    // 10 × 1 GNOT with the default 0.05 GNOT claim fee and no service fee.
+    const plain = { campaignFee: 0n, linkFee: 0n, claimFee: 50_000n };
+    expect(createCost(plain, { asset: 'ugnot', pot: 10_000_000n, maxClaims: 10 })).toEqual({
+      gifts: 10_000_000n,
+      fees: 500_000n,
+      feePerLink: 50_000n,
+      total: { ugnot: 10_500_000n, token: 0n },
+    });
+    // Service fees count as fees: campaign fee once, link fee per gift.
+    const fees = { campaignFee: 1_000_000n, linkFee: 10_000n, claimFee: 50_000n };
+    const c = createCost(fees, { asset: 'ugnot', pot: 3_000_000n, maxClaims: 3 });
+    expect(c).toMatchObject({ fees: 1_000_000n + 3n * 10_000n + 3n * 50_000n, feePerLink: 60_000n });
+    expect(c.total.ugnot).toBe(c.gifts + c.fees);
+    // The total is exactly what CreateCampaign attaches.
+    expect(c.total).toEqual(createDeposit({ asset: 'ugnot', pot: 3_000_000n, serviceFee: serviceFee(fees, 3), maxClaims: 3, claimFee: 50_000n }));
+    // A token's gifts stay apart from the GNOT fees.
+    const t = createCost(fees, { asset: FOO, pot: 1_000n, maxClaims: 3 });
+    expect(t.total).toEqual({ ugnot: t.fees, token: 1_000n });
+    expect(t.gifts).toBe(1_000n);
+    // Exact for large numbers.
+    const big = createCost({ campaignFee: 0n, linkFee: 1n, claimFee: 1_000_000n }, { asset: 'ugnot', pot: 10n ** 20n + 1n, maxClaims: 10_000 });
+    expect(big.total.ugnot).toBe(10n ** 20n + 1n + 10_000n * 1_000_001n);
   });
 
   it('deposits the claim fee of every gift in ugnot', () => {

@@ -388,6 +388,29 @@ export function createDeposit(p: Pick<CreateParams, 'asset' | 'pot' | 'serviceFe
   return p.asset === DENOM ? { ugnot: p.pot + fees, token: 0n } : { ugnot: fees, token: p.pot };
 }
 
+/** What creating a campaign costs, as the create form shows it. */
+export interface CreateCost {
+  /** The gifts (asset units: ugnot for GNOT, token units for a GRC20). */
+  gifts: bigint;
+  /** Every fee, in ugnot: the claim fee of each gift plus the service fee (campaign fee and link fee per gift). */
+  fees: bigint;
+  /** ugnot per gift: its claim fee plus its link fee. */
+  feePerLink: bigint;
+  /** What CreateCampaign takes: ugnot attached (GNOT gifts included) and token units pulled. */
+  total: Deposit;
+}
+
+/** The cost of creating a campaign of maxClaims gifts and pot (CreateCampaign's deposit, split for display). */
+export function createCost(cfg: Pick<RealmConfig, 'campaignFee' | 'linkFee' | 'claimFee'>, p: Pick<CreateParams, 'asset' | 'pot' | 'maxClaims'>): CreateCost {
+  const service = serviceFee(cfg, p.maxClaims);
+  return {
+    gifts: p.pot,
+    fees: service + claimFees(cfg.claimFee, p.maxClaims),
+    feePerLink: cfg.claimFee + cfg.linkFee,
+    total: createDeposit({ asset: p.asset, pot: p.pot, serviceFee: service, maxClaims: p.maxClaims, claimFee: cfg.claimFee }),
+  };
+}
+
 /** TopUp's deposit: addPot, fees (serviceFee(cfg, addClaims, false)) and the campaign's claim fee of every added gift. */
 export function topUpDeposit(c: Pick<Campaign, 'asset' | 'claimFee'>, addClaims: number, addPot: bigint, fees: bigint): Deposit {
   const ugnot = fees + claimFees(c.claimFee, addClaims);

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 
 import { AmountInput } from '../components/AmountInput';
 import { FlowSteps } from '../components/FlowSteps';
@@ -12,7 +12,7 @@ import { keeperMatches, keeperServes, keeperServesAsset, minClaimFee } from '../
 import { useI18n } from '../i18n/react';
 import { GNOT, parseUnits, type AssetInfo } from '../lib/amount';
 import { MAX_CARD_LEN, maxMessageBytes, messageBytes, MIN_CARD_LEN, validCardLen } from '../lib/card';
-import { claimFees, cooCalls, createDeposit, createGas, formatGnot, linksPerTx, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, parseTxNumber, realmSpender, serviceFee, storagePerLink, titleBytes, type Campaign, type CampaignMode } from '../lib/coo';
+import { claimFees, cooCalls, createCost, createGas, formatGnot, linksPerTx, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, parseTxNumber, realmSpender, serviceFee, titleBytes, type Campaign, type CampaignMode } from '../lib/coo';
 import { startSession } from '../lib/creatorSession';
 import { describeError, isCardLenChanged, isClaimFeeChanged } from '../lib/errors';
 import { tierTotals, toStoredTiers, TIERS_OPTION, type TierRow } from '../lib/tiers';
@@ -123,14 +123,11 @@ export function CreatePage() {
   const d = Number(days);
   const cfg = ctx.data?.cfg;
   const cardLen = cfg?.cardLen ?? 0;
-  const fee = cfg && n > 0 ? serviceFee(cfg, n) : 0n;
   // The claim fee of every gift, paid to the keeper that delivers it; Close refunds the unused ones.
   const claimFee = cfg?.claimFee ?? 0n;
-  const claimTotal = claimFees(claimFee, n);
-  const deposit = pot !== null && n > 0 ? createDeposit({ asset, pot, serviceFee: fee, maxClaims: n, claimFee }) : null;
+  // What creating costs: the gifts, every fee, the fee per link, and the total CreateCampaign takes.
+  const cost = cfg && pot !== null && n > 0 ? createCost(cfg, { asset, pot, maxClaims: n }) : null;
   const links = mode === 'shared' ? 1 : n;
-  // Storage deposit for the links (a shared campaign has one: its QR), back to the creator when the storage is deleted.
-  const storage = useMemo(() => (links > 0 ? storagePerLink(cardLen) * BigInt(links) : 0n), [cardLen, links]);
   const site = linkOrigin(config.siteOrigin, location.origin);
   const steps = withLive(planFlow({ created: false, gifts: n, signed: false, links, linksPerTx: linksPerTx(cardLen, gasCap.data ?? DEFAULT_TX_GAS_CAP), shared: mode === 'shared' }), live);
   const approvals = walletApprovals(steps);
@@ -184,26 +181,19 @@ export function CreatePage() {
   };
   const phases = (id: string) => (phase: TxPhase, sent?: TxResult) => report(id, phase, sent ? { txHash: sent.hash } : {});
 
-  /** What a step costs, as the form quotes it. */
-  const stepCost = (step: FlowStep): ReactNode => {
-    if (!cfg || !info || amountU === null) return null;
-    const amountOf = (d: { ugnot: bigint; token: bigint }) => (
+  /** The total cost: GNOT gifts and fees in one figure; a token's gifts apart from the GNOT fees (never mixed units). */
+  const totalOf = (d: { ugnot: bigint; token: bigint }): ReactNode =>
+    info && d.token > 0n ? (
       <>
-        {d.token > 0n && (
-          <>
-            <Amount value={d.token} info={info} /> +{' '}
-          </>
-        )}
-        <Gnot ugnot={d.ugnot} />
+        <Amount value={d.token} info={info} /> + <Gnot ugnot={d.ugnot} />
       </>
+    ) : (
+      <Gnot ugnot={d.ugnot} />
     );
-    if (step.kind === 'create' && deposit) return <p className="small">{tx('flow.cost', { amount: amountOf(deposit) })}</p>;
-    if (step.kind === 'register' && step.links && cardLen > 0) {
-      const count = step.links.to - step.links.from + 1;
-      return <p className="muted small">{tx('flow.deposit', { amount: <Gnot ugnot={storagePerLink(cardLen) * BigInt(count)} /> })}</p>;
-    }
-    return null;
-  };
+
+  /** What a step costs, as the form quotes it: only the step that takes the gifts and fees. */
+  const stepCost = (step: FlowStep): ReactNode =>
+    step.kind === 'create' && cost && info ? <p className="small">{tx('flow.cost', { amount: totalOf(cost.total) })}</p> : null;
 
   /**
    * Runs the step this page owns: create the campaign. The step says what
@@ -414,37 +404,40 @@ export function CreatePage() {
             {cfg && cfg.sharedClaimsPerHour > 0 && <> {t('create.sharedHourly', { n: cfg.sharedClaimsPerHour })}</>}
           </Notice>
         )}
-        <div className="summary">
-          <span>{t('create.youDeposit')}</span>
-          <strong>
-            {deposit && info ? (
+        <div className="summary cost-summary">
+          <dl className="cost-list">
+            <div className="cost-total">
+              <dt>{t('create.cost.total')}</dt>
+              <dd>{cost && info ? totalOf(cost.total) : '—'}</dd>
+            </div>
+            {cost && info && (
               <>
-                {deposit.token > 0n && (
-                  <>
-                    <Amount value={deposit.token} info={info} /> +{' '}
-                  </>
-                )}
-                <Gnot ugnot={deposit.ugnot} />
+                <div>
+                  <dt>{t('create.cost.gifts')}</dt>
+                  <dd>
+                    {mode === 'tiers'
+                      ? tx('create.sum.tiers', { n, amount: <Amount value={cost.gifts} info={info} /> })
+                      : mode === 'lucky'
+                        ? <Amount value={cost.gifts} info={info} />
+                        : tx('create.cost.giftsEach', { n, amount: <Amount value={amountU!} info={info} />, total: <Amount value={cost.gifts} info={info} /> })}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t('create.cost.fees')}</dt>
+                  <dd>
+                    <Gnot ugnot={cost.fees} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>{mode === 'shared' ? t('create.cost.feePerClaim') : t('create.cost.feePerLink')}</dt>
+                  <dd>
+                    <Gnot ugnot={cost.feePerLink} />
+                  </dd>
+                </div>
               </>
-            ) : (
-              '—'
             )}
-          </strong>
-          {deposit && info && pot !== null && (
-            <small className="muted">
-              {mode === 'tiers'
-                ? tx('create.sum.tiers', { n, amount: <Amount value={pot} info={info} /> })
-                : mode === 'lucky'
-                ? tx('create.sum.pot', { amount: <Amount value={pot} info={info} /> })
-                : tx('create.sum.each', { n, amount: <Amount value={amountU!} info={info} /> })}
-              {fee > 0n && tx('create.sum.serviceFee', { fee: <Gnot ugnot={fee} /> })}
-              {claimTotal > 0n && tx('create.sum.claimFee', { n, fee: <Gnot ugnot={claimFee} />, total: <Gnot ugnot={claimTotal} /> })}.
-              {claimTotal > 0n && t('create.sum.claimFeeWhy')}
-              {!info.native && t('create.sum.approve')}
-              {cardLen > 0 && tx('create.sum.storage', { storage: <Gnot ugnot={storage} /> })}
-              {t('create.sum.later')}
-            </small>
-          )}
+          </dl>
+          {cost && claimFees(claimFee, n) > 0n && <small className="muted">{t('create.cost.note')}</small>}
         </div>
         {n > 0 && <FlowSteps steps={steps} site={site.origin} cost={stepCost} />}
         {problems.length > 0 && <p className="muted small">{problems[0]}</p>}

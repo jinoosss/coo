@@ -66,7 +66,7 @@ KEEPER_URL=https://keeper.example
 - 네트워크마다 파일을 따로 둘 수 있다. `config/deploy.test11.local.env`를 만들고 `--config config/deploy.test11.local.env`(또는 `DEPLOY_CONFIG=…`)로 지정한다.
 - 우선순위: 플래그 > 셸 환경변수 > `--config` / `deploy.local.env` > `deploy.env`. 플래그마다 대응하는 키가 있다: `[namespace]`/`NAMESPACE`, `--chain-id`/`CHAIN_ID`, `--remote`/`RPC_URL`, `--key`/`DEPLOY_KEY`, `--home`/`GNOKEY_HOME`, `--password-stdin`/`PASSWORD_STDIN=1`, `--gas-fee`/`GAS_FEE`, `--max-deposit`/`MAX_DEPOSIT`, `--creators`/`CREATORS`, `--closed-creation`/`OPEN_CREATION=false`, `--fees C,L`/`CAMPAIGN_FEE`,`LINK_FEE`, `--card-len`/`CARD_LEN`, `--keeper`/`KEEPER`, `--url`/`KEEPER_URL`.
 - 설정 파일에 모르는 키가 있으면 오류로 멈춘다(오타가 조용히 무시되지 않는다).
-- 스크립트는 claim 수수료와 shared QR 시간당 한도를 정하지 않는다. 새 realm은 claim당 50,000 ugnot(0.05 GNOT), 시간당 shared claim 300개로 시작한다. admin이나 governance가 `SetClaimFee`와 `SetSharedClaimsPerHour`로 바꾼다(「이후 관리」 참고).
+- `CLAIM_FEE`(`--claim-fee`)와 `SHARED_CLAIMS_PER_HOUR`(`--shared-per-hour`)로 claim 수수료와 shared QR 시간당 한도를 정한다. 비워 두면 realm 기본값(claim당 50,000 ugnot = 0.05 GNOT, 시간당 shared claim 300개)을 쓴다. admin이나 governance가 나중에 `SetClaimFee`와 `SetSharedClaimsPerHour`로 바꿀 수 있다(「이후 관리」 참고).
 - 값은 대입만 하고 실행하지 않는다. 값은 다음 중 하나이고, 뒤에 `# 주석`을 붙일 수 있다.
   - 따옴표 없는 단어
   - `"큰따옴표"`: 공백을 넣을 수 있다.

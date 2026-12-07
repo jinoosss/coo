@@ -5,7 +5,7 @@
 import type { ArbitrarySignature, ArbitrarySignDoc } from './arbitrary';
 import { fromBase64, utf8Decode } from './bytes';
 import { t } from '../i18n/core';
-import { ChainError } from './errors';
+import { ChainError, TxOutcomeUnknown } from './errors';
 import { chainFee, GasPriceTooHigh } from './fee';
 import { pubKeyToAddress } from './keys';
 import { RpcClient, type AbciResponseBase } from './rpc';
@@ -64,14 +64,14 @@ interface AdenaInjected {
     messages: { type: '/vm.m_call'; value: { caller: string; send: string; pkg_path: string; func: string; args: string[] } }[];
     gasFee?: number;
     gasWanted?: number;
-  }): Promise<
-    AdenaResponse<{
-      hash?: string;
-      height?: string | number;
-      check_tx?: { ResponseBase?: Partial<AbciResponseBase> };
-      deliver_tx?: { ResponseBase?: Partial<AbciResponseBase> };
-    }>
-  >;
+  }): Promise<AdenaResponse<DoContractData>>;
+}
+
+interface DoContractData {
+  hash?: string;
+  height?: string | number;
+  check_tx?: { ResponseBase?: Partial<AbciResponseBase> };
+  deliver_tx?: { ResponseBase?: Partial<AbciResponseBase> };
 }
 
 function adenaOk<D>(op: string, res: AdenaResponse<D>, allow: string[] = []): D {
@@ -227,22 +227,32 @@ export class AdenaSigner implements WalletSigner {
   async callMany(calls: ContractCall[], opts: CallOptions = {}): Promise<TxResult> {
     const caller = await this.signerOnChain();
     const gasWanted = opts.gasWanted ?? DEFAULT_GAS_WANTED;
-    const res = await this.adena.DoContract({
-      messages: calls.map((call) => ({
-        type: '/vm.m_call' as const,
-        value: { caller, send: call.send ?? '', pkg_path: call.pkgPath, func: call.func, args: call.args },
-      })),
-      gasWanted,
-      gasFee: await this.fee(gasWanted),
-    });
+    const gasFee = await this.fee(gasWanted);
+    // From here on Adena may broadcast: an answer that does not say how the
+    // transaction ended is a TxOutcomeUnknown, never a plain failure.
+    let res: AdenaResponse<DoContractData>;
+    try {
+      res = await this.adena.DoContract({
+        messages: calls.map((call) => ({
+          type: '/vm.m_call' as const,
+          value: { caller, send: call.send ?? '', pkg_path: call.pkgPath, func: call.func, args: call.args },
+        })),
+        gasWanted,
+        gasFee,
+      });
+    } catch (e) {
+      throw new TxOutcomeUnknown(`Adena DoContract failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+    }
     const d = res.data ?? {};
     const failed = d.check_tx?.ResponseBase?.Error ? d.check_tx.ResponseBase : d.deliver_tx?.ResponseBase?.Error ? d.deliver_tx.ResponseBase : null;
     if (failed) {
       const v = typeof failed.Error?.value === 'string' ? failed.Error.value : '';
       throw new ChainError(`Transaction failed: ${res.message || res.type}`, { log: `${v}\n${failed.Log ?? ''}`, ...(d.hash ? { txHash: d.hash } : {}) });
     }
-    adenaOk('DoContract', res);
-    if (!d.hash) throw new Error('Adena returned no transaction hash');
+    // Declined or locked: nothing was sent. Any other failure may have been broadcast.
+    if (res.status !== 'success' && (res.type.endsWith('_REJECTED') || res.type === 'WALLET_LOCKED')) adenaOk('DoContract', res);
+    if (res.status !== 'success') throw new TxOutcomeUnknown(`Adena DoContract failed: ${res.type}${res.message ? ` (${res.message})` : ''}`, d.hash ? { txHash: d.hash } : {});
+    if (!d.hash) throw new TxOutcomeUnknown('Adena returned no transaction hash');
     const raw = d.deliver_tx?.ResponseBase?.Data;
     let data: string | undefined;
     try {

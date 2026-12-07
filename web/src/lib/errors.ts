@@ -27,6 +27,20 @@ export class ChainError extends Error {
   }
 }
 
+/**
+ * The wallet may have broadcast a transaction but did not say how it ended:
+ * it failed while the transaction was on its way, or answered without a
+ * hash. Sending the same transaction again could run it twice.
+ */
+export class TxOutcomeUnknown extends Error {
+  readonly txHash?: string;
+  constructor(message: string, opts: { txHash?: string; cause?: unknown } = {}) {
+    super(message, opts.cause !== undefined ? { cause: opts.cause } : undefined);
+    this.name = 'TxOutcomeUnknown';
+    if (opts.txHash) this.txHash = opts.txHash;
+  }
+}
+
 /** Translated message for a realm or keeper error code, if there is one. */
 function friendly(code: string): string | undefined {
   const key = `error.${code}`;

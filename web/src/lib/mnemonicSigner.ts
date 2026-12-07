@@ -10,7 +10,7 @@ import { wordlist as english } from '@scure/bip39/wordlists/english.js';
 import { makeArbitrarySignDoc, arbitrarySignBytes, type ArbitrarySignature } from './arbitrary';
 import { fromBase64, toBase64, utf8Decode } from './bytes';
 import { t } from '../i18n/core';
-import { ChainError } from './errors';
+import { ChainError, TxOutcomeUnknown } from './errors';
 import { chainFee, GasPriceTooHigh } from './fee';
 import { pubKeyToAddress, signBytes } from './keys';
 import { abciErrorMessage, RpcClient, type AbciResponseBase } from './rpc';
@@ -100,7 +100,14 @@ export class MnemonicSigner implements WalletSigner {
         memo: '',
       };
       const sig = signBytes(txSignBytes(tx, this.#chainId, acc.accountNumber, acc.sequence), this.#priv);
-      return checkCommit(await this.rpc.broadcastTxCommit(encodeTx(tx, this.#pub, sig)));
+      let res;
+      try {
+        res = await this.rpc.broadcastTxCommit(encodeTx(tx, this.#pub, sig));
+      } catch (e) {
+        // The node may have taken the transaction before the answer was lost.
+        throw new TxOutcomeUnknown(`broadcast failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+      }
+      return checkCommit(res);
     };
     const p = this.#queue.then(run, run);
     this.#queue = p.catch(() => undefined);

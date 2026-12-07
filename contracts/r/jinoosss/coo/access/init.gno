@@ -39,7 +39,7 @@ func init(cur realm) {
 // adminOf is the admin of a fresh deployment: the package creator.
 // A real MsgAddPackage always has one.
 // Only the gno test runner loads a package without a creator;
-// the seat then goes to this realm's own address, which no key controls (tests act as Admin()).
+// the seat then goes to this realm's own address, which no key controls (tests act as this realm).
 func adminOf(creator, realmAddress address) address {
 	if creator == "" {
 		return realmAddress

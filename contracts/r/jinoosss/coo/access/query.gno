@@ -2,11 +2,6 @@ package access
 
 import "gno.land/p/jinoosss/access/v0"
 
-// Admin is the admin account.
-func Admin() address {
-	return manager.Admin()
-}
-
 // PendingAdmin is the proposed next admin ("" when none).
 func PendingAdmin() address {
 	return manager.PendingAdmin()

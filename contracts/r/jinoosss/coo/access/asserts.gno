@@ -1,10 +1,6 @@
 package access
 
-import (
-	"chain/runtime/unsafe"
-
-	"gno.land/p/jinoosss/access/v0"
-)
+import "gno.land/p/jinoosss/access/v0"
 
 // must panics with err in this realm's format.
 // A nil err is a no-op.
@@ -24,18 +20,5 @@ func must(err error) {
 func invariant(holds bool, detail string) {
 	if !holds {
 		fail(ErrInvariant, detail)
-	}
-}
-
-// assertNoCoins rejects coins attached to a call: this realm takes none and would keep them.
-func assertNoCoins(cur realm) {
-	if !cur.Previous().IsUserCall() {
-		return
-	}
-
-	for _, coin := range unsafe.OriginSend() {
-		if coin.Amount != 0 {
-			fail(ErrInvalidArgument, "this call takes no coins")
-		}
 	}
 }

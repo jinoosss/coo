@@ -8,7 +8,7 @@ import (
 
 func TestInit_DeployerIsAdmin(t *testing.T) {
 	initialize(deployer)
-	uassert.Equal(t, deployer, Admin())
+	uassert.True(t, IsAdmin(deployer))
 	uassert.Equal(t, address(""), PendingAdmin())
 	uassert.Equal(t, "keeper", RoleLabel(RoleKeeper))
 	uassert.Equal(t, "treasury_manager", RoleLabel(RoleTreasuryManager))

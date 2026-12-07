@@ -49,15 +49,11 @@ func TestProposeAndAcceptAdmin(cur realm, t *testing.T) {
 	uassert.AbortsContains(t, cur, "access: invalid_argument: address must be lowercase", func() {
 		ProposeAdmin(cross(cur), upperAlice)
 	})
-	testing.SetRealm(userSending(deployer, 1))
-	uassert.AbortsContains(t, cur, "access: invalid_argument: this call takes no coins", func() {
-		ProposeAdmin(cross(cur), bob)
-	})
 
 	testing.SetRealm(user(deployer))
 	ProposeAdmin(cross(cur), bob)
 	uassert.Equal(t, bob, PendingAdmin())
-	uassert.Equal(t, deployer, Admin())
+	uassert.True(t, IsAdmin(deployer))
 
 	testing.SetRealm(user(alice))
 	uassert.AbortsContains(t, cur, "access: unauthorized: only the proposed admin can accept", func() {
@@ -66,7 +62,7 @@ func TestProposeAndAcceptAdmin(cur realm, t *testing.T) {
 
 	testing.SetRealm(user(bob))
 	AcceptAdmin(cross(cur))
-	uassert.Equal(t, bob, Admin())
+	uassert.True(t, IsAdmin(bob))
 	uassert.Equal(t, address(""), PendingAdmin())
 	uassert.False(t, IsAuthority(deployer))
 	uassert.True(t, IsAuthority(bob))
@@ -99,7 +95,7 @@ func TestGovernanceRole(cur realm, t *testing.T) {
 	uassert.AbortsContains(t, cur, "access: unauthorized: admin only", func() {
 		SetRoleLabel(cross(cur), RoleKeeper, "relay")
 	})
-	uassert.Equal(t, deployer, Admin())
+	uassert.True(t, IsAdmin(deployer))
 	uassert.Equal(t, 1, RoleSize(RoleGovernance))
 
 	// It grants and revokes keepers, not treasury managers.
@@ -135,7 +131,7 @@ func TestHandAdminSeatToGovernance(cur realm, t *testing.T) {
 
 	testing.SetRealm(user(governance))
 	AcceptAdmin(cross(cur))
-	uassert.Equal(t, governance, Admin())
+	uassert.True(t, IsAdmin(governance))
 	uassert.True(t, IsAdmin(governance))
 	uassert.False(t, IsAuthority(deployer))
 }

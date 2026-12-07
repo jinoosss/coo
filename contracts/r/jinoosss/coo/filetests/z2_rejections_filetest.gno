@@ -49,7 +49,7 @@ func fund(amount int64) {
 
 func bal(a address) int64 { return banker.NewReadonlyBanker().GetCoin(a, "ugnot") }
 
-const card = "QUJDREVG"
+const card = "QUJDREVG................................" // 40 chars, the shortest card
 
 // cards appends the message card to each comma-separated AddLinks entry.
 func cards(entries string) string {
@@ -120,7 +120,7 @@ func main(cur realm) {
 	expectAbort("links/no-card", "coo: invalid_argument: links of this campaign are <pubkey>:<card>", func() {
 		coo.AddLinks(cross(cur), id, link1)
 	})
-	expectAbort("links/short-card", "coo: invalid_argument: links of this campaign are <pubkey>:<card> (seal: 48 hex chars, card: 8 chars)", func() {
+	expectAbort("links/short-card", "coo: invalid_argument: links of this campaign are <pubkey>:<card> (seal: 48 hex chars, card: 40 chars)", func() {
 		coo.AddLinks(cross(cur), id, link1+":QUJD")
 	})
 	expectAbort("links/duplicate", "coo: invalid_argument: duplicate", func() {

@@ -105,16 +105,16 @@ func TestIsSolvent_WithHeldReserves(cur realm, t *testing.T) {
 func TestLinkJSONAndLinkCard(cur realm, t *testing.T) {
 	resetRealm()
 	testing.SetRealm(user(platform))
-	SetCardLength(cross(cur), 4)
+	SetCardLength(cross(cur), campaign.MinCardLength)
 
 	created := createFixed(cur, platform, 3, 2)
-	AddLinks(cross(cur), created, withCard(link1, "card"))
+	AddLinks(cross(cur), created, withCard(link1, testCard("card")))
 
 	expected := `{"pubKey":"` + link1 + `","amount":"3","sealed":"","claimed":false,"revoked":false,"shared":false,` +
 		`"recipient":"","keeper":"","claimedAt":"0"}`
 	uassert.Equal(t, expected, LinkJSON(created, link1))
 	uassert.Equal(t, expected, LinkJSON(created, strings.ToUpper(link1)))
-	uassert.Equal(t, "card", LinkCard(created, link1))
+	uassert.Equal(t, testCard("card"), LinkCard(created, link1))
 
 	for _, missing := range []struct {
 		campaignID uint64

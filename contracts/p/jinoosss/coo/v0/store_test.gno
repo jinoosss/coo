@@ -19,7 +19,7 @@ const (
 	startTime int64 = 1_000_000
 	endTime         = startTime + 3600
 	tokenKey        = "gno.land/r/demo/defi/foo20.FOO"
-	testCard        = "cccc"
+	testCard        = "cccccccccccccccccccccccccccccccccccccccc" // campaign.MinCardLength chars
 )
 
 // expectError fails unless err is a fault error with code whose detail contains detail.

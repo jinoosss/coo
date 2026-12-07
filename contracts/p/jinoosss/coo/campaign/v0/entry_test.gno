@@ -19,6 +19,11 @@ func newEntryCampaign(t *testing.T, mode Mode, cardLength int) *Campaign {
 	return mustNew(t, params)
 }
 
+// padCard right-pads text with "." to a card of MinCardLength chars.
+func padCard(text string) string {
+	return text + strings.Repeat(".", MinCardLength-len(text))
+}
+
 // indexedKey is a distinct public key per index.
 func indexedKey(index int) string {
 	suffix := strconv.FormatInt(int64(index), 16)
@@ -36,25 +41,25 @@ func expectMalformed(t *testing.T, target *Campaign, entries string) {
 
 func TestEntryFormat(t *testing.T) {
 	expectString(t, "<pubkey>", newEntryCampaign(t, ModeFixed, 0).EntryFormat())
-	expectString(t, "<pubkey>:<card>", newEntryCampaign(t, ModeShared, 4).EntryFormat())
+	expectString(t, "<pubkey>:<card>", newEntryCampaign(t, ModeShared, MinCardLength).EntryFormat())
 	expectString(t, "<pubkey>:<seal>", newEntryCampaign(t, ModeSealed, 0).EntryFormat())
-	expectString(t, "<pubkey>:<seal>:<card>", newEntryCampaign(t, ModeSealed, 4).EntryFormat())
+	expectString(t, "<pubkey>:<seal>:<card>", newEntryCampaign(t, ModeSealed, MinCardLength).EntryFormat())
 }
 
 func TestEntryWidth(t *testing.T) {
 	expectInt(t, 64, int64(newEntryCampaign(t, ModeFixed, 0).entryWidth()))
-	expectInt(t, 69, int64(newEntryCampaign(t, ModeFixed, 4).entryWidth()))
+	expectInt(t, 64+1+MinCardLength, int64(newEntryCampaign(t, ModeFixed, MinCardLength).entryWidth()))
 	expectInt(t, 113, int64(newEntryCampaign(t, ModeSealed, 0).entryWidth()))
-	expectInt(t, 118, int64(newEntryCampaign(t, ModeSealed, 4).entryWidth()))
+	expectInt(t, 113+1+MinCardLength, int64(newEntryCampaign(t, ModeSealed, MinCardLength).entryWidth()))
 	expectInt(t, 64+1+4096, int64(newEntryCampaign(t, ModeFixed, MaxCardLength).entryWidth()))
 }
 
 func TestParseEntriesMalformedMessage(t *testing.T) {
-	carded := newEntryCampaign(t, ModeFixed, 4)
+	carded := newEntryCampaign(t, ModeFixed, MinCardLength)
 
 	_, err := carded.ParseEntries("")
 	expectError(t, err, fault.CodeInvalidArgument,
-		"links of this campaign are <pubkey>:<card> (seal: 48 hex chars, card: 4 chars), comma-separated, 1..200 per call")
+		"links of this campaign are <pubkey>:<card> (seal: 48 hex chars, card: 40 chars), comma-separated, 1..200 per call")
 }
 
 func TestParseEntriesWidth(t *testing.T) {
@@ -66,11 +71,11 @@ func TestParseEntriesWidth(t *testing.T) {
 	expectMalformed(t, plain, key+",")
 	expectMalformed(t, plain, ","+key)
 
-	carded := newEntryCampaign(t, ModeFixed, 4)
+	carded := newEntryCampaign(t, ModeFixed, MinCardLength)
 	expectMalformed(t, carded, key)
-	expectMalformed(t, carded, key+":AAA")
-	expectMalformed(t, carded, key+":AAAAA")
-	expectMalformed(t, carded, key+":AAAA,")
+	expectMalformed(t, carded, key+":"+strings.Repeat("A", MinCardLength-1))
+	expectMalformed(t, carded, key+":"+strings.Repeat("A", MinCardLength+1))
+	expectMalformed(t, carded, key+":"+strings.Repeat("A", MinCardLength)+",")
 
 	sealed := newEntryCampaign(t, ModeSealed, 0)
 	seal := strings.Repeat("a", linkkey.SealLength)
@@ -83,19 +88,20 @@ func TestParseEntriesSeparators(t *testing.T) {
 	first := publicKey("a", "1")
 	second := publicKey("b", "2")
 	seal := strings.Repeat("a", linkkey.SealLength)
+	aCard, bCard := strings.Repeat("A", MinCardLength), strings.Repeat("B", MinCardLength)
 
 	plain := newEntryCampaign(t, ModeFixed, 0)
 	expectMalformed(t, plain, first+";"+second)
 	expectMalformed(t, plain, first+":"+second)
 
-	carded := newEntryCampaign(t, ModeFixed, 4)
-	expectMalformed(t, carded, first+";AAAA")
-	expectMalformed(t, carded, first+":AAAA;"+second+":BBBB")
+	carded := newEntryCampaign(t, ModeFixed, MinCardLength)
+	expectMalformed(t, carded, first+";"+aCard)
+	expectMalformed(t, carded, first+":"+aCard+";"+second+":"+bCard)
 
-	sealed := newEntryCampaign(t, ModeSealed, 4)
-	expectMalformed(t, sealed, first+";"+seal+":AAAA")
-	expectMalformed(t, sealed, first+":"+seal+";AAAA")
-	expectMalformed(t, sealed, first+":"+seal+":AAAA:"+second+":"+seal+":BBBB")
+	sealed := newEntryCampaign(t, ModeSealed, MinCardLength)
+	expectMalformed(t, sealed, first+";"+seal+":"+aCard)
+	expectMalformed(t, sealed, first+":"+seal+";"+aCard)
+	expectMalformed(t, sealed, first+":"+seal+":"+aCard+":"+second+":"+seal+":"+bCard)
 }
 
 func TestParseEntriesPlain(t *testing.T) {
@@ -138,22 +144,24 @@ func TestParseEntriesDuplicates(t *testing.T) {
 }
 
 func TestParseEntriesSeals(t *testing.T) {
-	sealed := newEntryCampaign(t, ModeSealed, 4)
+	sealed := newEntryCampaign(t, ModeSealed, MinCardLength)
 	key := publicKey("a", "1")
 
-	parsed, err := sealed.ParseEntries(strings.ToUpper(key) + ":" + strings.Repeat("A", linkkey.SealLength) + ":Ab_.")
+	upperSeal := strings.Repeat("A", linkkey.SealLength)
+
+	parsed, err := sealed.ParseEntries(strings.ToUpper(key) + ":" + upperSeal + ":" + padCard("Ab_"))
 	expectNoError(t, err)
 	expectString(t, key, parsed[0].PublicKey)
 	expectString(t, strings.Repeat("a", linkkey.SealLength), parsed[0].Seal)
 	// Cards are kept as given.
-	expectString(t, "Ab_.", parsed[0].Card)
+	expectString(t, padCard("Ab_"), parsed[0].Card)
 
 	for _, seal := range []string{
 		strings.Repeat("g", linkkey.SealLength),
 		strings.Repeat("0", linkkey.SealLength-1) + " ",
 		strings.Repeat("0", linkkey.SealLength-1) + ":",
 	} {
-		_, err = sealed.ParseEntries(key + ":" + seal + ":AAAA")
+		_, err = sealed.ParseEntries(key + ":" + seal + ":" + padCard("AAAA"))
 		expectError(t, err, fault.CodeInvalidArgument, "the seal must be 48 hex chars")
 	}
 
@@ -165,24 +173,24 @@ func TestParseEntriesSeals(t *testing.T) {
 }
 
 func TestParseEntriesCards(t *testing.T) {
-	carded := newEntryCampaign(t, ModeFixed, 4)
+	carded := newEntryCampaign(t, ModeFixed, MinCardLength)
 	first := publicKey("a", "1")
 	second := publicKey("b", "2")
 
 	// Entries are cut at fixed offsets, so a card is exactly CardLength chars.
-	parsed, err := carded.ParseEntries(first + ":Q-_9," + second + ":a...")
+	parsed, err := carded.ParseEntries(first + ":" + padCard("Q-_9") + "," + second + ":" + padCard("a"))
 	expectNoError(t, err)
 	expectInt(t, 2, int64(len(parsed)))
-	expectString(t, "Q-_9", parsed[0].Card)
+	expectString(t, padCard("Q-_9"), parsed[0].Card)
 	expectString(t, second, parsed[1].PublicKey)
-	expectString(t, "a...", parsed[1].Card)
+	expectString(t, padCard("a"), parsed[1].Card)
 
-	parsed, err = carded.ParseEntries(first + ":....")
+	parsed, err = carded.ParseEntries(first + ":" + padCard(""))
 	expectNoError(t, err)
-	expectString(t, "....", parsed[0].Card)
+	expectString(t, padCard(""), parsed[0].Card)
 
 	for _, card := range []string{",:,:", "ab+/", "ab=_", "a.b.", ".abc", "ab c", "ab\n.", "\xff..."} {
-		_, err = carded.ParseEntries(first + ":" + card)
+		_, err = carded.ParseEntries(first + ":" + padCard(card))
 		expectError(t, err, fault.CodeInvalidArgument, "a card must be base64url chars")
 	}
 }

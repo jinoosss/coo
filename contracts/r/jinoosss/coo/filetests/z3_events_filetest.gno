@@ -26,7 +26,7 @@ const (
 	link9 = "2a20ee4e7fee58843307d67f90c811c0bae3c1b72b15eac21c044f59969ebf7b"
 )
 
-const card = "QUJDREVG"
+const card = "QUJDREVG................................" // 40 chars, the shortest card
 
 // cards appends the message card to each comma-separated AddLinks entry.
 func cards(entries string) string {
@@ -130,7 +130,7 @@ func main(cur realm) {
 //       },
 //       {
 //         "key": "cardLen",
-//         "value": "8"
+//         "value": "40"
 //       },
 //       {
 //         "key": "claimFee",
@@ -168,7 +168,7 @@ func main(cur realm) {
 //       },
 //       {
 //         "key": "cardLen",
-//         "value": "8"
+//         "value": "40"
 //       },
 //       {
 //         "key": "claimFee",
@@ -226,7 +226,7 @@ func main(cur realm) {
 //       },
 //       {
 //         "key": "cardLen",
-//         "value": "8"
+//         "value": "40"
 //       },
 //       {
 //         "key": "claimFee",
@@ -302,7 +302,7 @@ func main(cur realm) {
 //       },
 //       {
 //         "key": "card",
-//         "value": "QUJDREVG"
+//         "value": "QUJDREVG................................"
 //       }
 //     ],
 //     "pkg_path": "gno.land/r/jinoosss/coo"

@@ -140,18 +140,24 @@ func TestSetCardLength(cur realm, t *testing.T) {
 	uassert.AbortsContains(t, cur, "coo: unauthorized", func() { SetCardLength(cross(cur), 4) })
 
 	testing.SetRealm(user(platform))
-	uassert.AbortsContains(t, cur, "coo: invalid_argument: card length must be 0..4096", func() {
+	uassert.AbortsContains(t, cur, "coo: invalid_argument: card length must be 0 or 40..4096", func() {
 		SetCardLength(cross(cur), campaign.MaxCardLength+1)
 	})
-	uassert.AbortsContains(t, cur, "coo: invalid_argument: card length must be 0..4096", func() {
+	uassert.AbortsContains(t, cur, "coo: invalid_argument: card length must be 0 or 40..4096", func() {
 		SetCardLength(cross(cur), -1)
 	})
+	// A card shorter than the sealed header of an empty message is refused.
+	for _, short := range []int{1, campaign.MinCardLength - 1} {
+		uassert.AbortsContains(t, cur, "coo: invalid_argument: card length must be 0 or 40..4096", func() {
+			SetCardLength(cross(cur), short)
+		})
+	}
 
 	SetCardLength(cross(cur), campaign.MaxCardLength)
 	uassert.Equal(t, campaign.MaxCardLength, config.cardLength)
 
 	// The card size is fixed when a campaign is created.
-	SetCardLength(cross(cur), 4)
+	SetCardLength(cross(cur), campaign.MinCardLength)
 
 	withCards := createFixed(cur, platform, 1, 2)
 
@@ -160,12 +166,12 @@ func TestSetCardLength(cur realm, t *testing.T) {
 
 	withoutCards := createFixed(cur, platform, 1, 2)
 
-	uassert.Equal(t, 4, store.Campaigns().Get(withCards).CardLength)
+	uassert.Equal(t, campaign.MinCardLength, store.Campaigns().Get(withCards).CardLength)
 	uassert.Equal(t, 0, store.Campaigns().Get(withoutCards).CardLength)
 
-	AddLinks(cross(cur), withCards, link1+":abcd")
+	AddLinks(cross(cur), withCards, link1+":"+testCard("abcd"))
 	AddLinks(cross(cur), withoutCards, link1)
-	uassert.Equal(t, "abcd", LinkCard(withCards, link1))
+	uassert.Equal(t, testCard("abcd"), LinkCard(withCards, link1))
 	uassert.Equal(t, "", LinkCard(withoutCards, link1))
 }
 
@@ -195,7 +201,7 @@ func TestAuthorityFollowsTheAccessRealm(cur realm, t *testing.T) {
 	uassert.True(t, access.IsAuthority(carol))
 
 	testing.SetRealm(user(carol))
-	SetCardLength(cross(cur), 8)
+	SetCardLength(cross(cur), campaign.MinCardLength)
 	uassert.True(t, CanCreate(carol))
 
 	// An admin handover in the access realm moves the authority here too.

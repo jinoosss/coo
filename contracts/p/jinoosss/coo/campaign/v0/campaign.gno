@@ -31,6 +31,9 @@ const (
 	// DefaultCardLength is the default message card size:
 	// 400 base64url chars = 300 bytes (nonce 12 + tag 16 + length 2 + 270 bytes of message).
 	DefaultCardLength = 400
+	// MinCardLength is the shortest message card when cards are on:
+	// 40 base64url chars = 30 bytes, the nonce (12), tag (16) and length (2) of an empty message.
+	MinCardLength = 40
 	// MaxCardLength bounds the message card size.
 	MaxCardLength = 4096
 	// MaxClaimFee bounds the claim fee (ugnot): 1 GNOT.
@@ -226,8 +229,8 @@ func (c *Campaign) checkNew(now int64) error {
 		return err
 	}
 
-	if c.CardLength < 0 || c.CardLength > MaxCardLength {
-		return fault.InvalidArgument("card length must be 0.." + strconv.Itoa(MaxCardLength))
+	if err := ValidateCardLength(c.CardLength); err != nil {
+		return err
 	}
 
 	if err := ValidateClaimFee(c.ClaimFee); err != nil {
@@ -335,10 +338,12 @@ func (c *Campaign) Status(now int64) Status {
 	}
 }
 
-// ValidateCardLength checks a message card size.
+// ValidateCardLength checks a message card size: 0 (no cards) or MinCardLength..MaxCardLength.
+// A card shorter than MinCardLength cannot hold even an empty sealed message.
 func ValidateCardLength(length int) error {
-	if length < 0 || length > MaxCardLength {
-		return fault.InvalidArgument("card length must be 0.." + strconv.Itoa(MaxCardLength))
+	if length != 0 && (length < MinCardLength || length > MaxCardLength) {
+		return fault.InvalidArgument("card length must be 0 or " + strconv.Itoa(MinCardLength) + ".." +
+			strconv.Itoa(MaxCardLength))
 	}
 
 	return nil

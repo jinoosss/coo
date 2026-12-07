@@ -96,7 +96,7 @@ func newParams(mode Mode, pot, maxClaims int64) Params {
 		Pot:        pot,
 		MaxClaims:  maxClaims,
 		ClaimEnd:   startTime + 3600,
-		CardLength: 4,
+		CardLength: MinCardLength,
 	}
 
 	if mode == ModeShared {
@@ -140,8 +140,9 @@ func TestNewRejectsBadParams(t *testing.T) {
 		{"zero pot", func(params *Params) { params.Pot = 0 }, "pot must be positive"},
 		{"negative pot", func(params *Params) { params.Pot = -10 }, "pot must be positive"},
 		{"claim end now", func(params *Params) { params.ClaimEnd = startTime }, "claimEnd must be between"},
-		{"negative card", func(params *Params) { params.CardLength = -1 }, "card length must be 0..4096"},
-		{"long card", func(params *Params) { params.CardLength = 4097 }, "card length must be 0..4096"},
+		{"negative card", func(params *Params) { params.CardLength = -1 }, "card length must be 0 or 40..4096"},
+		{"long card", func(params *Params) { params.CardLength = 4097 }, "card length must be 0 or 40..4096"},
+		{"short card", func(params *Params) { params.CardLength = MinCardLength - 1 }, "card length must be 0 or 40..4096"},
 		{"unknown mode", func(params *Params) { params.Mode = "lottery" }, "mode must be fixed, sealed or shared"},
 		{"uneven pot", func(params *Params) { params.Pot = 11 }, "pot must be a multiple of maxClaims in fixed mode"},
 		{"gatekeeper outside shared", func(params *Params) { params.Gatekeeper = bob }, "only used in shared mode"},
@@ -406,8 +407,11 @@ func TestCheckOptionsCharacters(t *testing.T) {
 }
 
 func TestValidateCardLength(t *testing.T) {
-	expectError(t, ValidateCardLength(-1), fault.CodeInvalidArgument, "card length must be 0..4096")
+	expectError(t, ValidateCardLength(-1), fault.CodeInvalidArgument, "card length must be 0 or 40..4096")
 	expectNoError(t, ValidateCardLength(0))
+	expectError(t, ValidateCardLength(1), fault.CodeInvalidArgument, "card length must be 0 or 40..4096")
+	expectError(t, ValidateCardLength(MinCardLength-1), fault.CodeInvalidArgument, "card length must be 0 or 40..4096")
+	expectNoError(t, ValidateCardLength(MinCardLength))
 	expectNoError(t, ValidateCardLength(4096))
-	expectError(t, ValidateCardLength(4097), fault.CodeInvalidArgument, "card length must be 0..4096")
+	expectError(t, ValidateCardLength(4097), fault.CodeInvalidArgument, "card length must be 0 or 40..4096")
 }

@@ -211,7 +211,7 @@ salt ‖ pad = [0:16] (salt, 32 hex characters) ‖ [16:24] (pad) of HMAC-SHA256
 - At claim time, `amount` and `salt` are revealed, and the realm compares `SealCommit(id, pubKey, amount, salt)` (`gno.land/p/jinoosss/coo/linkkey/v0`) with the first 32 characters of the seal. If they do not match, the result is `bad_signature`.
 - After the claim, the amount is public through the `Claimed` event and `LinkJSON.amount`.
 - What the amount distribution reveals: the number of links, the pot total and the amounts of links already claimed. The sum of the remaining links (= the remaining pot) is also known.
-- **Limitation**: the realm cannot check that the sealed amounts add up to the pot. If the creator seals a total larger than the pot, late claimers receive less. So a claim sends `min(amount, remaining pot)` and records the difference as `shortfall`. The web app splits the pot so the sum is exactly the pot.
+- **Sealed sum**: a claim sends `min(amount, remaining pot)` and records any difference as `shortfall` in the `Claimed` event. The web app splits the pot so the sealed amounts add up exactly to the pot.
 - Cross-implementation test vector: `SealCommit(1, "2e18c3a488268dc655ce7efcfcdd78ef29fd4bcadfe6f5bf741228dac2e19811", 600, "a"×32) = "a3c07631c1eb96fceffe9ebba7823af4"`
 
 ### Errors

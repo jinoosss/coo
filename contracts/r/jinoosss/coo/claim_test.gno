@@ -66,10 +66,6 @@ func TestClaim_Rejections(cur realm, t *testing.T) {
 	}
 
 	testing.SetRealm(user(keeper))
-	attachUgnot(1)
-	uassert.AbortsContains(t, cur, "coo: payment: this call takes no coins",
-		claim(created, link1, bob, keeper, sig1BobKeeper))
-	detachCoins()
 	uassert.AbortsContains(t, cur, "coo: not_found: campaign 99", claim(99, link1, bob, keeper, sig1BobKeeper))
 	uassert.AbortsContains(t, cur, "coo: invalid_argument: public key must be 64 hex chars",
 		claim(created, "ab", bob, keeper, sig1BobKeeper))

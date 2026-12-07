@@ -2,7 +2,6 @@ package access
 
 import (
 	"strconv"
-	"unicode/utf8"
 
 	"gno.land/p/nt/bptree/v0"
 )
@@ -46,27 +45,22 @@ func (r *Role) remove(account address) bool {
 	return removed
 }
 
-// ValidateLabel checks a role label: 1..MaxLabelLen bytes of valid UTF-8 without control characters
-// (C0, DEL or C1).
+// ValidateLabel checks a role label: 1..MaxLabelLen chars of a-z, 0-9 and "_".
+// Labels show up in Render output and events, so they stay plain identifiers.
 func ValidateLabel(label string) error {
 	if label == "" || len(label) > MaxLabelLen {
-		return newError(ErrInvalidArgument, "label must be 1.."+strconv.Itoa(MaxLabelLen)+" bytes")
+		return newError(ErrInvalidArgument, "label must be 1.."+strconv.Itoa(MaxLabelLen)+" chars")
 	}
 
-	if !utf8.ValidString(label) {
-		return newError(ErrInvalidArgument, "label must be valid UTF-8")
-	}
+	for index := 0; index < len(label); index++ {
+		character := label[index]
+		isLetter := character >= 'a' && character <= 'z'
+		isDigit := character >= '0' && character <= '9'
 
-	for _, character := range label {
-		if isControl(character) {
-			return newError(ErrInvalidArgument, "label must not contain control characters")
+		if !isLetter && !isDigit && character != '_' {
+			return newError(ErrInvalidArgument, "label may only contain a-z 0-9 _")
 		}
 	}
 
 	return nil
-}
-
-// isControl reports whether character is a C0 control, DEL or a C1 control.
-func isControl(character rune) bool {
-	return character < 0x20 || (character >= 0x7f && character <= 0x9f)
 }

@@ -132,11 +132,11 @@ Permissions (`gno.land/r/jinoosss/coo/access`):
 | --- | --- | --- |
 | `ProposeAdmin(addr)` | admin only | Sets the next admin candidate. A new proposal replaces the previous one, and `""` cancels it. Proposals do not expire, so if the candidate decides not to accept, cancel it yourself with `ProposeAdmin("")`. |
 | `AcceptAdmin()` | The proposed candidate only | Takes over the admin seat. The previous admin loses its authority. |
-| `AddRole(label) / SetRoleLabel(id, label)` | admin only | Adds a role (granted by the admin only), renames a role. |
+| `AddRole(label) / SetRoleLabel(id, label)` | admin only | Adds a role (granted by the admin only), renames a role. A label is 1–32 chars of `a-z`, `0-9` and `_`. |
 | `GrantRole(id, addr) / RevokeRole(id, addr)` | admin, or a member of the role's grantor | Grants, revokes a role. `1` keeper (grantor: governance), `2` treasury_manager (admin only), `3` governance (admin only). All start empty. |
 | `RenounceRole(id, addr)` | Role holder | Gives up its own role (`addr` is its own address). |
 
-Queries: `Admin()`, `PendingAdmin()`, `IsAdmin(addr)`, `IsAuthority(addr)` (admin or governance member), `HasRole(id, addr)`, `RoleLabel(id)`, `RoleGrantor(id)`, `RoleSize(id)`.
+Queries: `PendingAdmin()`, `IsAdmin(addr)`, `IsAuthority(addr)` (admin or governance member), `HasRole(id, addr)`, `RoleLabel(id)`, `RoleGrantor(id)`, `RoleSize(id)`.
 
 - The admin is the root of trust. Governance members are operators the admin appoints: they share the Coo settings (`IsAuthority`) and manage keepers, but cannot move the admin seat, add governance members, create roles, grant the treasury manager role or move funds (`Sweep`, `SetFeeCollector`). They step down with `RenounceRole(3, self)`. To make a governance realm the root, hand it the admin seat (`ProposeAdmin`, then `AcceptAdmin` from that realm).
 - Admin functions cannot touch campaign funds.
@@ -159,7 +159,7 @@ Queries: `Admin()`, `PendingAdmin()`, `IsAdmin(addr)`, `IsAuthority(addr)` (admi
 Only records that the keeper and the web app read through `vm/qeval` come back as JSON. Single values come back as is. All integers inside JSON are **strings**. When the target does not exist, the query returns `""` (or `[]`).
 
 - `ConfigJSON()`
-  - realm, address, chainId, denom, admin, halted, openCreation, campaignFee, linkFee, cardLen, feeCollector, campaigns, maxLinksPerCall, maxLinksPerCampaign, now
+  - realm, address, chainId, denom, halted, openCreation, campaignFee, linkFee, cardLen, feeCollector, campaigns, maxLinksPerCall, maxLinksPerCampaign, now
 - `CampaignJSON(id)`
   - Basics: id, creator, title, asset, mode, options, gatekeeper
   - Amounts: pot, amountPerClaim
@@ -177,7 +177,7 @@ Only records that the keeper and the web app read through `vm/qeval` come back a
 - `LinkCard(id, pubKey)`: the sealed card of the link. `""` once claimed or revoked (shared links keep it).
 - `IsKeeper(addr)`, `KeeperURL(addr)`: whether the address has the keeper role, and its API address.
 - `KeepersJSON(after, limit≤100)`: registered keepers (by address). Fields: address, url, registeredAt, active (whether it still has the keeper role). Pass the last address as `after` to get the next page.
-- `CanCreate(addr)`, `Admin()`
+- `CanCreate(addr)`
 - `TokenInfoJSON(asset, owner)`: for a GRC20 gift token, the registry's name, symbol, decimals, plus owner's balance and allowance for coo. `""` for `ugnot` (clients know the native coin) and unknown tokens.
 - `IsSolvent()`: `true` if the realm's ugnot balance ≥ the ugnot reserve total of open campaigns. It does not look at GRC20. A token issuer can move its own token balance held by this realm, so judging over all assets would let any one token turn this signal `false`. See `ReservesJSON` for per-token state. The `GNOT reserves covered` line in Render is the same value.
 - `ReservesJSON(after, limit≤100)`: per-asset diagnostics for assets with reserves (by asset key). Fields: asset, reserve (gift total of open campaigns), balance (realm balance; 0 for a token whose registration was removed), solvent. Use it to see which asset is short and by how much.
@@ -233,7 +233,7 @@ The format is `coo: <code>: <detail>`. The codes are:
 - `Swept`: asset, to, amount, sweptBy
 - `CreatorAdded`, `CreatorRemoved`: creator
 - `KeeperRegistered`, `KeeperUnregistered`: keeper, url
-- `ConfigChanged`: the current settings, such as the admin
+- `ConfigChanged`: the current settings
 
 ### Storage layout and costs (measured on gnodev, 100ugnot/byte)
 
@@ -253,7 +253,8 @@ The format is `coo: <code>: <detail>`. The codes are:
 - **Shared-mode recipient set**
   - A sorted string of addresses. Large campaigns split it into 8 by the last character of the address.
   - The nodes (about 2KB each) are pre-created in the creator's tx when the campaign is created. A claim only adds the 40-byte address.
-- Attaching coins to a call with no deposit (Claim, AddLinks, Close, etc.) is rejected with a `payment` error.
+- Coins attached to a call with no deposit (Claim, AddLinks, Close, etc.) are rejected by the chain: a call that never reads its attached coins fails ("coins were sent but the called function never read them").
+- Deposits are taken only in a direct MsgCall: coins attached to a transaction go to the realm it calls first, so a deposit through another realm or `MsgRun` is refused with `payment`.
 - Service fees go straight to the fee collector at creation (and TopUp), so Close does not return them.
 - A GRC20 Close does not fail when the realm's token balance is below the reserve (for example, when the token issuer moved the realm's balance). It refunds only what the realm actually holds.
   - Campaigns of the same token share one realm balance. So when the balance is short, the campaign that closes first is refunded from the remaining balance (first come, first served). Campaigns that close later receive less or nothing.

@@ -14,8 +14,8 @@ import (
 
 // giftAsset is what a campaign gives away:
 // native ugnot or a GRC20 token registered in gno.land/r/nt/grc20reg ("<token realm path>.<SYMBOL>").
-// Its methods only read: moving funds needs this realm's cur,
-// which never goes through an interface (see pullGift and payGift).
+// Its methods only read: funds are moved by the crossing functions themselves
+// (see payout and checkDeposit).
 type giftAsset interface {
 	// IsNative reports whether gifts are the native coin,
 	// which arrives attached to the call instead of being pulled.
@@ -67,58 +67,73 @@ func (asset tokenAsset) BalanceOf(owner address) int64 {
 	return grc20reg.MustGet(asset.key).BalanceOf(owner)
 }
 
-// pullGift moves a gift deposit of amount from `from` to this realm.
-// Native gifts are attached to the call (checked by collectDeposit), so there is nothing to pull;
-// tokens need an allowance granted to this realm.
-// Only this realm's own asset types are accepted:
-// cur is never handed to an implementation chosen at run time.
-func pullGift(cur realm, gift giftAsset, from address, amount int64) {
+// tokenKeyOf is the grc20reg key of a token gift ("" for the native coin).
+// Only this realm's own asset types are accepted,
+// so funds only ever move through code this realm declares.
+func tokenKeyOf(gift giftAsset) string {
 	switch asset := gift.(type) {
 	case nativeAsset:
-		return
+		return ""
 	case tokenAsset:
-		if amount <= 0 {
-			return
-		}
-
-		grc20reg.TransferFrom(0, cur, asset.key, from, Address(), amount)
+		return asset.key
 	default:
 		fault.Fail(fault.CodeInvariant, "unknown gift asset type")
 	}
+
+	return ""
 }
 
-// payGift sends amount of gift from this realm to `to`. Nothing happens for a non-positive amount.
-// Only this realm's own asset types are accepted (see pullGift).
-func payGift(cur realm, gift giftAsset, to address, amount int64) {
-	switch asset := gift.(type) {
-	case nativeAsset:
-		if amount <= 0 {
-			return
-		}
+// payout is a payment from this realm: amount of an asset to `to`.
+// It is worked out and checked here, without this realm's cur;
+// the crossing function that received cur sends it:
+//
+//	if pay, ok := payoutOf(gift, to, amount); ok {
+//		if pay.token == "" {
+//			banker.NewBanker(banker.BankerTypeRealmSend, cur).SendCoins(Address(), pay.to, pay.coins())
+//		} else {
+//			grc20reg.Transfer(0, cur, pay.token, pay.to, pay.amount)
+//		}
+//	}
+type payout struct {
+	to     address
+	amount int64
+	token  string // grc20reg key; "" for the native coin
+}
 
-		must(campaign.ValidateAddress(to, "payee"))
-		banker.NewBanker(banker.BankerTypeRealmSend, cur).SendCoins(Address(), to, chain.Coins{chain.NewCoin(Denom, amount)})
-	case tokenAsset:
-		if amount <= 0 {
-			return
-		}
+// coins is a native payout as coins.
+func (pay payout) coins() chain.Coins {
+	return chain.Coins{chain.NewCoin(Denom, pay.amount)}
+}
 
-		must(campaign.ValidateAddress(to, "payee"))
-		grc20reg.Transfer(0, cur, asset.key, to, amount)
-	default:
-		fault.Fail(fault.CodeInvariant, "unknown gift asset type")
+// payoutOf checks a payment of amount of gift to `to`.
+// ok is false when there is nothing to pay (a non-positive amount).
+func payoutOf(gift giftAsset, to address, amount int64) (payout, bool) {
+	if amount <= 0 {
+		return payout{}, false
 	}
+
+	must(campaign.ValidateAddress(to, "payee"))
+
+	return payout{to: to, amount: amount, token: tokenKeyOf(gift)}, true
 }
 
-// collectDeposit takes a deposit of fee ugnot plus pot gifts from caller:
-// ugnot attached to the call (the fee, plus the pot for native gifts)
-// and gift tokens pulled from caller.
-// The attachment must match exactly,
-// and the call must be a direct MsgCall so the attachment is the caller's own.
-func collectDeposit(cur realm, gift giftAsset, caller address, fee, pot int64) {
+// checkDeposit checks the ugnot attached to a deposit-taking call
+// and returns the gift tokens still to pull from the caller.
+// The deposit is fee ugnot plus pot gifts:
+// native gifts arrive attached with the fee (nothing to pull),
+// tokens are pulled by the crossing function with
+// grc20reg.TransferFrom(0, cur, tokenKeyOf(gift), caller, Address(), pulled),
+// which needs an allowance granted to this realm.
+// The attachment must match exactly.
+//
+// userCall is cur.Previous().IsUserCall() of the crossing function.
+// Coins attached to a transaction go to the realm it calls directly,
+// so the attachment reached this realm only in a direct MsgCall;
+// any other caller is refused.
+func checkDeposit(userCall bool, gift giftAsset, fee, pot int64) int64 {
 	fault.Invariant(fee >= 0 && pot >= 0, "negative deposit")
 
-	if !cur.Previous().IsUserCall() {
+	if !userCall {
 		fault.Fail(fault.CodePayment, "deposits must be made by a direct MsgCall")
 	}
 
@@ -141,5 +156,5 @@ func collectDeposit(cur realm, gift giftAsset, caller address, fee, pot int64) {
 			", got "+strconv.Quote(sent.String()))
 	}
 
-	pullGift(cur, gift, caller, pulled)
+	return pulled
 }

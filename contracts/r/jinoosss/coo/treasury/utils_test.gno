@@ -40,11 +40,3 @@ func TestAddress_IsThePackageAddress(t *testing.T) {
 func TestFail_Format(cur realm, t *testing.T) {
 	uassert.PanicsWithMessage(t, cur, "treasury: some_code: some detail", func() { fail("some_code", "some detail") })
 }
-
-func TestHasCoins(t *testing.T) {
-	uassert.False(t, hasCoins(nil))
-	uassert.False(t, hasCoins(chain.Coins{}))
-	uassert.False(t, hasCoins(chain.Coins{ugnot(0), atom(0)}))
-	uassert.True(t, hasCoins(chain.Coins{ugnot(0), atom(1)}))
-	uassert.True(t, hasCoins(chain.Coins{ugnot(-1)}))
-}

@@ -32,10 +32,6 @@ func TestAddCreator(cur realm, t *testing.T) {
 		AddCreator(cross(cur), "")
 	})
 
-	attachUgnot(1)
-	uassert.AbortsContains(t, cur, "coo: payment: this call takes no coins", func() { AddCreator(cross(cur), bob) })
-	detachCoins()
-
 	AddCreator(cross(cur), bob)
 	uassert.True(t, CanCreate(bob))
 
@@ -205,11 +201,11 @@ func TestAuthorityFollowsTheAccessRealm(cur realm, t *testing.T) {
 	// An admin handover in the access realm moves the authority here too.
 	testing.SetRealm(user(platform))
 	access.ProposeAdmin(cross(cur), bob)
-	uassert.Equal(t, platform, Admin(), "a proposal alone moves nothing")
+	uassert.True(t, access.IsAdmin(platform), "a proposal alone moves nothing")
 
 	testing.SetRealm(user(bob))
 	access.AcceptAdmin(cross(cur))
-	uassert.Equal(t, bob, Admin())
+	uassert.True(t, access.IsAdmin(bob))
 	uassert.True(t, CanCreate(bob))
 	uassert.False(t, CanCreate(platform))
 	SetHalted(cross(cur), true)
@@ -225,7 +221,7 @@ func TestAuthorityFollowsTheAccessRealm(cur realm, t *testing.T) {
 
 	testing.SetRealm(user(platform))
 	access.AcceptAdmin(cross(cur))
-	uassert.Equal(t, platform, Admin())
+	uassert.True(t, access.IsAdmin(platform))
 	uassert.False(t, access.IsAuthority(carol))
 
 	testing.SetRealm(user(carol))
@@ -244,9 +240,6 @@ func TestSweep(cur realm, t *testing.T) {
 	uassert.AbortsContains(t, cur, "coo: unauthorized", func() { Sweep(cross(cur), Denom, bob, 1) })
 
 	testing.SetRealm(user(platform))
-	attachUgnot(1) // the test bank keeps this coin in the realm
-	uassert.AbortsContains(t, cur, "coo: payment: this call takes no coins", func() { Sweep(cross(cur), Denom, bob, 1) })
-	detachCoins()
 
 	surplus := ugnotBalance(Address()) - 10
 

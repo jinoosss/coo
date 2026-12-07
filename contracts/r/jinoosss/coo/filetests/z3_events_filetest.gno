@@ -39,7 +39,7 @@ func cards(entries string) string {
 
 // platform is the access admin: the access realm's own address, since
 // the test runner loads it without a creator.
-var platform = access.Admin()
+var platform = access.Address()
 
 func main(cur realm) {
 	testing.SetRealm(testing.NewUserRealm(platform))
@@ -73,10 +73,6 @@ func main(cur realm) {
 //     "type": "ConfigChanged",
 //     "attrs": [
 //       {
-//         "key": "admin",
-//         "value": "g1ne9pc6zqcsryzjksuq4qys6cx4aqdzzknatwm8"
-//       },
-//       {
 //         "key": "halted",
 //         "value": "false"
 //       },
@@ -106,10 +102,6 @@ func main(cur realm) {
 //   {
 //     "type": "ConfigChanged",
 //     "attrs": [
-//       {
-//         "key": "admin",
-//         "value": "g1ne9pc6zqcsryzjksuq4qys6cx4aqdzzknatwm8"
-//       },
 //       {
 //         "key": "halted",
 //         "value": "false"

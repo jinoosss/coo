@@ -38,39 +38,21 @@ func TestRole_AddRemove(t *testing.T) {
 
 func TestValidateLabel_Length(t *testing.T) {
 	uassert.Equal(t, 32, MaxLabelLen)
-	assertCodedError(t, ValidateLabel(""), ErrInvalidArgument, "label must be 1..32 bytes")
+	assertCodedError(t, ValidateLabel(""), ErrInvalidArgument, "label must be 1..32 chars")
 	uassert.NoError(t, ValidateLabel("a"))
 	uassert.NoError(t, ValidateLabel(strings.Repeat("a", MaxLabelLen-1)))
 	uassert.NoError(t, ValidateLabel(strings.Repeat("a", MaxLabelLen)))
-	assertCodedError(t, ValidateLabel(strings.Repeat("a", MaxLabelLen+1)), ErrInvalidArgument, "1..32 bytes")
-
-	// The bound is in bytes: 16 two-byte runes fit, 11 three-byte runes don't.
-	uassert.NoError(t, ValidateLabel(strings.Repeat("é", 16)))
-	assertCodedError(t, ValidateLabel(strings.Repeat("한", 11)), ErrInvalidArgument, "1..32 bytes")
+	assertCodedError(t, ValidateLabel(strings.Repeat("a", MaxLabelLen+1)), ErrInvalidArgument, "1..32 chars")
 }
 
-func TestValidateLabel_UTF8(t *testing.T) {
-	assertCodedError(t, ValidateLabel("\xff"), ErrInvalidArgument, "valid UTF-8")
-	assertCodedError(t, ValidateLabel("ok\xc3"), ErrInvalidArgument, "valid UTF-8")
-	uassert.NoError(t, ValidateLabel("관리자"))
-}
-
-func TestValidateLabel_ControlCharacters(t *testing.T) {
-	for _, label := range []string{"\x00", "a\x1fb", "\t", "x\n", "\x7f", "\u0080", "\u009f"} {
-		assertCodedError(t, ValidateLabel(label), ErrInvalidArgument, "must not contain control characters")
-	}
-
-	for _, label := range []string{" ", "~", " ", "with space", "a-b_c.d"} {
+func TestValidateLabel_Charset(t *testing.T) {
+	for _, label := range []string{"keeper", "treasury_manager", "ops2", "_", "0"} {
 		uassert.NoError(t, ValidateLabel(label), "label "+label)
 	}
-}
 
-func TestIsControl(t *testing.T) {
-	uassert.True(t, isControl(0x00))
-	uassert.True(t, isControl(0x1f))
-	uassert.False(t, isControl(0x20))
-	uassert.False(t, isControl(0x7e))
-	uassert.True(t, isControl(0x7f))
-	uassert.True(t, isControl(0x9f))
-	uassert.False(t, isControl(0xa0))
+	for _, label := range []string{
+		"Keeper", "with space", "a-b", "a.b", "[x](y)", "`code`", "*bold*", "관리자", "é", "\x00", "x\n", "\xff",
+	} {
+		assertCodedError(t, ValidateLabel(label), ErrInvalidArgument, "label may only contain a-z 0-9 _")
+	}
 }

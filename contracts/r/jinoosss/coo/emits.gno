@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"gno.land/p/jinoosss/coo/campaign/v0"
-	"gno.land/r/jinoosss/coo/access"
 )
 
 // Event types emitted by the realm.
@@ -137,7 +136,6 @@ func emitKeeperChanged(eventType string, account address, url string) {
 
 func emitConfigChanged() {
 	chain.Emit(EventConfigChanged,
-		"admin", access.Admin().String(),
 		"halted", strconv.FormatBool(config.halted),
 		"openCreation", strconv.FormatBool(config.openCreation),
 		"campaignFee", strconv.FormatInt(config.fees.PerCampaign, 10),

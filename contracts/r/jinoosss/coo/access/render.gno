@@ -6,12 +6,10 @@ import (
 	"gno.land/p/jinoosss/access/v0"
 )
 
-// Render shows the admin and every role: its label, who grants it and its member count.
+// Render shows every role: its label, who grants it and its member count.
 func Render(_ string) string {
 	out := "# Coo access\n\n" +
-		"Permissions of the Coo realm and the treasury.\n\n" +
-		"- admin: `" + Admin().String() + "`\n" +
-		"- pending admin: `" + PendingAdmin().String() + "`\n"
+		"Permissions of the Coo realm and the treasury.\n\n"
 
 	// Role ids are assigned from 1 and never removed.
 	for roleID := uint64(1); manager.Role(roleID) != nil; roleID++ {

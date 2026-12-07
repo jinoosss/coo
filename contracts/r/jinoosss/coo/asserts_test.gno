@@ -1,7 +1,6 @@
 package coo
 
 import (
-	"chain"
 	"errors"
 	"strings"
 	"testing"
@@ -19,18 +18,6 @@ func TestMustAsset(cur realm, t *testing.T) {
 	uassert.PanicsWithMessage(t, cur, `coo: invalid_argument: unknown GRC20 token "`+unknownKey+`"`, func() {
 		mustAsset(unknownKey)
 	})
-}
-
-func TestAssertNoCoins(cur realm, t *testing.T) {
-	resetRealm()
-	testing.SetRealm(user(platform))
-
-	attachUgnot(1)
-	uassert.AbortsContains(t, cur, "coo: payment: this call takes no coins", func() { Close(cross(cur), 1) })
-
-	testing.SetOriginSend(chain.Coins{{Denom: Denom, Amount: 0}})
-	uassert.AbortsContains(t, cur, "coo: not_found", func() { Close(cross(cur), 1) })
-	detachCoins()
 }
 
 func TestMust_MapsErrorsToCodedPanics(cur realm, t *testing.T) {

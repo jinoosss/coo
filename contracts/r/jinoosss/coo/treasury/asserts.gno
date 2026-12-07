@@ -1,7 +1,6 @@
 package treasury
 
 import (
-	"chain/runtime/unsafe"
 	"strconv"
 
 	"gno.land/r/jinoosss/coo/access"
@@ -32,14 +31,6 @@ func checkWithdrawal(to address, amount int64, memo string) {
 func assertManager(caller address) {
 	if !access.HasRole(access.RoleTreasuryManager, caller) {
 		fail(ErrUnauthorized, "treasury manager only")
-	}
-}
-
-// assertNoCoins rejects coins attached to a call that takes none:
-// the treasury would absorb them without a Deposited event.
-func assertNoCoins(cur realm) {
-	if cur.Previous().IsUserCall() && hasCoins(unsafe.OriginSend()) {
-		fail(ErrInvalidArgument, "this call takes no coins")
 	}
 }
 

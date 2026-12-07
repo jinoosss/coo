@@ -132,11 +132,11 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 | --- | --- | --- |
 | `ProposeAdmin(addr)` | admin만 | 다음 admin 후보를 정한다. 새 제안은 이전 제안을 대체하고 `""`이면 취소한다. 제안에는 만료가 없어서, 후보가 수락하지 않기로 했다면 `ProposeAdmin("")`로 직접 취소해 둔다. |
 | `AcceptAdmin()` | 제안된 후보만 | admin 자리를 넘겨받는다. 이전 admin은 권한을 잃는다. |
-| `AddRole(label) / SetRoleLabel(id, label)` | admin만 | role 추가(admin만 부여), 이름 변경. |
+| `AddRole(label) / SetRoleLabel(id, label)` | admin만 | role 추가(admin만 부여), 이름 변경. label은 `a-z`, `0-9`, `_`로 된 1–32자다. |
 | `GrantRole(id, addr) / RevokeRole(id, addr)` | admin, 또는 그 role의 grantor 멤버 | role 부여, 회수. `1` keeper(grantor: governance), `2` treasury_manager(admin만), `3` governance(admin만). 모두 처음에는 비어 있다. |
 | `RenounceRole(id, addr)` | role 보유자 | 자기 role을 내려놓는다(`addr`는 자기 주소). |
 
-조회: `Admin()`, `PendingAdmin()`, `IsAdmin(addr)`, `IsAuthority(addr)`(admin 또는 governance 멤버), `HasRole(id, addr)`, `RoleLabel(id)`, `RoleGrantor(id)`, `RoleSize(id)`.
+조회: `PendingAdmin()`, `IsAdmin(addr)`, `IsAuthority(addr)`(admin 또는 governance 멤버), `HasRole(id, addr)`, `RoleLabel(id)`, `RoleGrantor(id)`, `RoleSize(id)`.
 
 - admin이 최상위 권한이다. governance 멤버는 admin이 지정한 운영자다. Coo 설정 권한(`IsAuthority`)을 함께 갖고 키퍼를 관리하지만, admin 자리 이전, governance 멤버 추가, role 생성, treasury manager role 부여, 자금 이동(`Sweep`, `SetFeeCollector`)은 할 수 없다. 물러날 때는 `RenounceRole(3, 자기 주소)`를 쓴다. governance realm을 최상위로 두려면 admin 자리를 넘긴다(`ProposeAdmin` 다음에 그 realm에서 `AcceptAdmin`).
 - 관리자 함수는 캠페인 자금을 건드리지 못한다.
@@ -159,7 +159,7 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 keeper와 웹이 `vm/qeval`로 읽는 레코드만 JSON으로 돌려주고, 단일 값은 그대로 반환한다. JSON 안의 정수는 모두 **문자열**이다. 조회 대상이 없으면 `""`(또는 `[]`)를 반환한다.
 
 - `ConfigJSON()`
-  - realm, address, chainId, denom, admin, halted, openCreation, campaignFee, linkFee, cardLen, feeCollector, campaigns, maxLinksPerCall, maxLinksPerCampaign, now
+  - realm, address, chainId, denom, halted, openCreation, campaignFee, linkFee, cardLen, feeCollector, campaigns, maxLinksPerCall, maxLinksPerCampaign, now
 - `CampaignJSON(id)`
   - 기본: id, creator, title, asset, mode, options, gatekeeper
   - 금액: pot, amountPerClaim
@@ -177,7 +177,7 @@ keeper와 웹이 `vm/qeval`로 읽는 레코드만 JSON으로 돌려주고, 단�
 - `LinkCard(id, pubKey)`: 링크의 봉인된 카드. claim·철회되면 `""`(shared 링크는 남는다).
 - `IsKeeper(addr)`, `KeeperURL(addr)`: 키퍼 role 여부와 API 주소.
 - `KeepersJSON(after, limit≤100)`: 등록된 키퍼 목록(주소 순). 필드: address, url, registeredAt, active(아직 키퍼 role이 있는지). 마지막 address를 `after`로 넘겨 다음 페이지를 받는다.
-- `CanCreate(addr)`, `Admin()`
+- `CanCreate(addr)`
 - `TokenInfoJSON(asset, owner)`: GRC20 선물 토큰의 registry 기준 name, symbol, decimals와 owner의 balance, coo에 대한 allowance. `ugnot`(클라이언트가 이미 아는 기본 코인)과 모르는 토큰은 `""`.
 - `IsSolvent()`: realm의 ugnot 잔고 ≥ 열린 캠페인의 ugnot 예치 합계이면 `true`. GRC20은 보지 않는다. 토큰 발행자는 이 realm이 가진 자기 토큰 잔고를 옮길 수 있어서, 모든 자산을 합쳐 판단하면 아무 토큰 하나로 이 신호를 `false`로 만들 수 있기 때문이다. 토큰별 상태는 `ReservesJSON`으로 본다. Render의 `GNOT reserves covered`도 같은 값이다.
 - `ReservesJSON(after, limit≤100)`: 예치가 있는 자산별 진단(자산 키 순). 필드: asset, reserve(열린 캠페인의 선물 합계), balance(realm 잔고, 등록이 풀린 토큰은 0), solvent. 어느 자산이 얼마나 부족한지 볼 때 쓴다.
@@ -233,7 +233,7 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
 - `Swept`: asset, to, amount, sweptBy
 - `CreatorAdded`, `CreatorRemoved`: creator
 - `KeeperRegistered`, `KeeperUnregistered`: keeper, url
-- `ConfigChanged`: admin 등 현재 설정
+- `ConfigChanged`: 현재 설정
 
 ### 저장 구조와 비용 (gnodev 측정, 100ugnot/byte)
 
@@ -253,7 +253,8 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
 - **shared 모드의 수령인 집합**
   - 정렬된 주소 문자열이다. 큰 캠페인은 주소 끝 문자 기준으로 8개로 나눈다.
   - 노드(개당 약 2KB)는 캠페인을 만들 때 생성자의 tx에서 미리 만든다. claim은 주소 40바이트만 추가한다.
-- deposit이 없는 호출(Claim, AddLinks, Close 등)에 coin을 첨부하면 `payment` 오류로 거절한다.
+- deposit이 없는 호출(Claim, AddLinks, Close 등)에 붙인 coin은 체인이 거절한다. 첨부한 coin을 읽지 않은 호출은 실패한다("coins were sent but the called function never read them").
+- deposit은 직접 MsgCall에서만 받는다. 트랜잭션에 붙인 coin은 처음 호출된 realm으로 가므로, 다른 realm이나 `MsgRun`을 거친 deposit은 `payment`로 거절한다.
 - 서비스 수수료는 생성(과 TopUp) 때 fee collector로 바로 보내므로 Close에서 돌려주지 않는다.
 - GRC20 Close는 realm의 토큰 잔고가 예치액보다 적으면(토큰 발행자가 realm 잔고를 옮긴 경우 등) 실패하지 않고 realm이 실제로 가진 만큼만 환불한다.
   - 같은 토큰의 캠페인들은 realm의 잔고 하나를 함께 쓴다. 그래서 잔고가 모자라면 먼저 닫는 캠페인이 남은 잔고에서 환불받는다(선착순). 늦게 닫는 캠페인은 덜 받거나 못 받는다.

@@ -55,7 +55,6 @@ func TestConfigJSON(cur realm, t *testing.T) {
 		`,"address":"`+Address().String()+`"`+
 		`,"chainId":"dev"`+
 		`,"denom":"ugnot"`+
-		`,"admin":"`+platform.String()+`"`+
 		`,"halted":false`+
 		`,"openCreation":true`+
 		`,"campaignFee":"0"`+

@@ -133,10 +133,10 @@ func TestAddRole(t *testing.T) {
 	assertCodedError(t, err, ErrUnauthorized, "admin only")
 
 	_, err = manager.AddRole(admin, "")
-	assertCodedError(t, err, ErrInvalidArgument, "label must be 1..32 bytes")
+	assertCodedError(t, err, ErrInvalidArgument, "label must be 1..32 chars")
 
 	_, err = manager.AddRole(admin, "bad\nlabel")
-	assertCodedError(t, err, ErrInvalidArgument, "control characters")
+	assertCodedError(t, err, ErrInvalidArgument, "label may only contain a-z 0-9 _")
 
 	first, err := manager.AddRole(admin, "manager")
 	uassert.NoError(t, err)

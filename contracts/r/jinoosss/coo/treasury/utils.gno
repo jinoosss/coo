@@ -67,14 +67,3 @@ func Address() address {
 func fail(code, detail string) {
 	panic("treasury: " + code + ": " + detail)
 }
-
-// hasCoins reports whether coins holds a non-zero amount.
-func hasCoins(coins chain.Coins) bool {
-	for _, coin := range coins {
-		if coin.Amount != 0 {
-			return true
-		}
-	}
-
-	return false
-}

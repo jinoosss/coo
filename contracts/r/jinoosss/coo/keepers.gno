@@ -14,8 +14,6 @@ const maxKeeperURLLength = 256
 // (access.GrantRole(access.RoleKeeper, account)).
 // url is its API endpoint (http(s)://…, "" to keep it unlisted). Admin or governance.
 func RegisterKeeper(cur realm, account address, url string) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	assertAuthority(caller)
 	must(campaign.ValidateAddress(account, "keeper"))
@@ -43,8 +41,6 @@ func RegisterKeeper(cur realm, account address, url string) {
 // It does not revoke the keeper role: do that in the access realm (access.RevokeRole),
 // which alone stops the account from gatekeeping. Admin or governance.
 func UnregisterKeeper(cur realm, account address) {
-	assertNoCoins(cur)
-
 	caller := cur.Previous().Address()
 	assertAuthority(caller)
 	must(campaign.ValidateAddress(account, "keeper"))

@@ -30,7 +30,7 @@
 # that the imported packages are on chain, that none of the eight paths is
 # taken, and that the signer can pay (about 29 GNOT at gnodev prices). After
 # the packages it applies the settings (closing creation first when
-# OPEN_CREATION=false), then checks that access.Admin() is the signer and the
+# OPEN_CREATION=false), then checks that the signer is the access admin and the
 # realm reports the configured settings. If a step fails, it prints what was
 # already applied.
 #
@@ -387,8 +387,8 @@ done
 # Whoever publishes the access realm first becomes its admin: on a chain
 # without namespace checks that could be someone else.
 PHASE=verify
-ADMIN="$(qeval_string "$ACCESS_PATH" "Admin()")" || die "could not read $ACCESS_PATH.Admin()"
-[[ "$ADMIN" == "$SIGNER_ADDR" ]] || die "$ACCESS_PATH.Admin() is $ADMIN, not the signer $SIGNER_ADDR"
+IS_ADMIN="$(qeval_bool "$ACCESS_PATH" "IsAdmin(\"$SIGNER_ADDR\")")" || die "could not read $ACCESS_PATH.IsAdmin"
+[[ "$IS_ADMIN" == true ]] || die "the signer $SIGNER_ADDR is not the admin of $ACCESS_PATH"
 verify_settings
 PHASE=finished
 

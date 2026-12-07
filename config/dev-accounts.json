@@ -1,0 +1,27 @@
+{
+  "_comment": "DEV ONLY. Never fund these keys on a public network.",
+  "chainId": "dev",
+  "premineUgnot": "10000000000000",
+  "accounts": {
+    "platform": {
+      "role": "deployer and Coo admin (test1)",
+      "address": "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5",
+      "mnemonic": "source bonus chronic canvas draft south burst lottery vacant surface solve popular case indicate oppose farm nothing bullet exhibit title speed wink action roast"
+    },
+    "alice": {
+      "role": "campaign creator (allowlisted by bootstrap)",
+      "address": "g1g5x3w5gkkt8tuhuv4s9cqhwdwz9yrk95zedvjh",
+      "mnemonic": "pipe embody defy spot fox eagle broken practice frequent offer more salt very diary drip neck pumpkin around option acquire guard cloud six advice"
+    },
+    "keeper": {
+      "role": "keeper hot key (submits Claim, receives keeper fees)",
+      "address": "g1umae3nc8r70qgvu9s4f2p7uexezhpxqtmfsxnx",
+      "mnemonic": "final frame manage dog drip reduce term leave earn scene become dream victory husband initial mansion rent rack decide glow wish evidence fantasy neck"
+    },
+    "bob": {
+      "role": "gift recipient in demos and smoke tests",
+      "address": "g1xhfpu0kgcqf549pufg9r6apx5fxyzmjrkp7mgq",
+      "mnemonic": "execute airport peace they matter acid sweet attack cause sign reopen muffin innocent jaguar hobby curious quantum jealous despair gold force repair magnet imitate"
+    }
+  }
+}

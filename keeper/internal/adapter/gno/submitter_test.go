@@ -18,8 +18,10 @@ import (
 
 const testKeeper = "g1umae3nc8r70qgvu9s4f2p7uexezhpxqtmfsxnx"
 
-// fakeIO simulates claims; pubKeys starting with "bad" fail. Broadcast
-// blocks until release is closed (when set), to let claims queue up.
+// fakeIO simulates claims; pubKeys starting with "bad" fail (a realm
+// panic), "poor" fail as the keeper account cannot pay the fee, and with
+// simErr set the simulation request itself fails. Broadcast blocks until
+// release is closed (when set), to let claims queue up.
 type fakeIO struct {
 	mu       sync.Mutex
 	batches  [][]string // pubKeys per broadcast
@@ -36,6 +38,7 @@ type fakeIO struct {
 	lost    map[string]bool
 	singles []string    // pubKeys simulated alone
 	onSim   func(n int) // called with the message count of each simulation
+	simErr  error
 }
 
 // arg is m.Args[i], or "" when m has fewer arguments.
@@ -61,7 +64,15 @@ func (f *fakeIO) Simulate(_ context.Context, msgs []vm.MsgCall, _ int64) (int64,
 		f.singles = append(f.singles, arg(msgs[0], 1))
 	}
 
+	if f.simErr != nil {
+		return 0, "", f.simErr
+	}
+
 	for _, m := range msgs {
+		if strings.HasPrefix(arg(m, 1), "poor") {
+			return 0, "insufficient funds error\ninsufficient account funds; 10ugnot < 48000ugnot", nil
+		}
+
 		if strings.HasPrefix(arg(m, 1), "bad") {
 			return 0, "coo: bad_signature: signature does not match the link key", nil
 		}
@@ -292,9 +303,135 @@ func TestSubmitter_RejectedBatchFallsBackToSingles(t *testing.T) {
 		t.Fatalf("broadcasts %v", io.batches)
 	}
 
-	// A failed simulation alone holds nothing back.
+	// The rejected claim holds back its own link only.
 	if _, err := s.Claim(context.Background(), claimReq("ok3"), port.ClaimBudget{}); err != nil {
 		t.Fatal(err)
+	}
+
+	if _, err := s.Claim(context.Background(), claimReq("bad"), port.ClaimBudget{}); domain.CodeOf(err) !=
+		domain.CodeBadSignature || !strings.Contains(err.Error(), "try again in") {
+		t.Fatalf("bad again: %v", err)
+	}
+}
+
+func (f *fakeIO) simulations() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.sims
+}
+
+// A claim rejected in simulation holds its link back for a while: a retry
+// gets the same answer without another simulation, until the hold ends.
+func TestSubmitter_RejectedClaimHoldsTheLink(t *testing.T) {
+	io := &fakeIO{}
+	s := newTestSubmitter(t, io, 2)
+
+	_, err := s.Claim(context.Background(), claimReq("bad"), port.ClaimBudget{})
+	if domain.CodeOf(err) != domain.CodeBadSignature || errors.Is(err, port.ErrFailedOnChain) {
+		t.Fatalf("first: %v", err)
+	}
+
+	for range 3 {
+		_, err = s.Claim(context.Background(), claimReq("bad"), port.ClaimBudget{})
+		if domain.CodeOf(err) != domain.CodeBadSignature || !strings.Contains(err.Error(), "try again in 30 seconds") {
+			t.Fatalf("retry: %v", err)
+		}
+	}
+
+	if n := io.simulations(); n != 1 {
+		t.Fatalf("%d simulations", n)
+	}
+
+	s.mu.Lock()
+	s.now = func() time.Time { return time.Now().Add(31 * time.Second) }
+	s.mu.Unlock()
+
+	if _, err := s.Claim(context.Background(), claimReq("bad"), port.ClaimBudget{}); domain.CodeOf(err) !=
+		domain.CodeBadSignature || strings.Contains(err.Error(), "try again") {
+		t.Fatalf("after the hold: %v", err)
+	}
+
+	if n := io.simulations(); n != 2 {
+		t.Fatalf("%d simulations after the hold", n)
+	}
+}
+
+// For a shared campaign the rejected claim holds back its recipient, not
+// the link every recipient shares.
+func TestSubmitter_RejectedSharedClaimHoldsTheRecipient(t *testing.T) {
+	io := &fakeIO{}
+	s := newTestSubmitter(t, io, 2)
+	shared := port.ClaimBudget{Shared: true}
+	other := claimReq("bad")
+	other.Recipient = "g1other"
+
+	for range 2 {
+		if _, err := s.Claim(context.Background(), claimReq("bad"), shared); domain.CodeOf(err) !=
+			domain.CodeBadSignature {
+			t.Fatalf("recipient: %v", err)
+		}
+	}
+
+	if n := io.simulations(); n != 1 {
+		t.Fatalf("%d simulations for one recipient", n)
+	}
+
+	if _, err := s.Claim(context.Background(), other, shared); domain.CodeOf(err) != domain.CodeBadSignature {
+		t.Fatalf("other recipient: %v", err)
+	}
+
+	if n := io.simulations(); n != 2 {
+		t.Fatalf("another recipient was not simulated: %d simulations", n)
+	}
+}
+
+// A simulation that fails for a reason that is not the claim's (the
+// request fails, the keeper account cannot pay the fee) holds nothing.
+func TestSubmitter_KeeperSideSimulationFailureHoldsNothing(t *testing.T) {
+	io := &fakeIO{}
+	s := newTestSubmitter(t, io, 2)
+
+	for i := 1; i <= 2; i++ {
+		if _, err := s.Claim(context.Background(), claimReq("poor"), port.ClaimBudget{}); domain.CodeOf(err) !=
+			domain.CodeChain {
+			t.Fatalf("keeper funds: %v", err)
+		}
+
+		if n := io.simulations(); n != i {
+			t.Fatalf("keeper funds: %d simulations after %d claims", n, i)
+		}
+	}
+
+	io.mu.Lock()
+	io.simErr = errors.New("connection refused")
+	io.mu.Unlock()
+
+	for i := 3; i <= 4; i++ {
+		if _, err := s.Claim(context.Background(), claimReq("x"), port.ClaimBudget{}); domain.CodeOf(err) !=
+			domain.CodeUnavailable {
+			t.Fatalf("transport: %v", err)
+		}
+
+		if n := io.simulations(); n != i {
+			t.Fatalf("transport: %d simulations after %d claims", n, i)
+		}
+	}
+}
+
+func TestClaimRejected(t *testing.T) {
+	for logs, want := range map[string]bool{
+		"coo: bad_signature: no":                      true,
+		"--= Error =--\nData: coo: inactive: paused":  true,
+		"out of gas error\nout of gas in location: x": true,
+		"insufficient funds error\n10ugnot < 48000":   false,
+		"insufficient fee error\ngas price too low":   false,
+		"unauthorized error\nwrong signature":         false,
+		" invalid sequence error \nexpected 4, got 3": false,
+	} {
+		if got := claimRejected(logs); got != want {
+			t.Errorf("%q: %v, want %v", logs, got, want)
+		}
 	}
 }
 

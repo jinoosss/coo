@@ -63,6 +63,13 @@ import (
 // timeout) holds its link (shared: its recipient) back for a minute too:
 // while it may still sit in the mempool, a retry would pass simulation and
 // one of the two would fail on chain.
+//
+// A claim rejected in simulation for a reason of its own (a realm panic, a
+// deposit or gas need above the keeper's caps) holds its link (shared: its
+// recipient) back for 30 seconds: a retry meanwhile gets the same answer
+// without another simulation, so one failing claim cannot keep costing
+// simulations or break up batches. Failures that are not the claim's (the
+// RPC is unreachable, the keeper account cannot pay the fee) hold nothing.
 type Submitter struct {
 	io         chainIO
 	addr       string
@@ -78,11 +85,13 @@ type Submitter struct {
 	gate       port.RelayGate     // nil: nothing is held or re-checked
 
 	// cooldown holds back a link (shared: a recipient) whose claim failed
-	// on chain or has an unknown outcome; soloFor sends a failed claim's
-	// campaign's claims one per transaction.
-	cooldown time.Duration
-	soloFor  time.Duration
-	now      func() time.Time
+	// on chain or has an unknown outcome, rejectFor one whose claim was
+	// rejected in simulation; soloFor sends a failed claim's campaign's
+	// claims one per transaction.
+	cooldown  time.Duration
+	rejectFor time.Duration
+	soloFor   time.Duration
+	now       func() time.Time
 
 	mu    sync.Mutex
 	queue []*job
@@ -92,10 +101,12 @@ type Submitter struct {
 }
 
 // hold holds back a link or recipient until a time: its last claim failed
-// on chain, or (unknown) may still land.
+// on chain, (unknown) may still land, or (rejected) was rejected in
+// simulation with that error.
 type hold struct {
-	until   time.Time
-	unknown bool
+	until    time.Time
+	unknown  bool
+	rejected *domain.Error
 }
 
 var _ port.Submitter = (*Submitter)(nil)
@@ -207,7 +218,7 @@ func newSubmitter(io chainIO, addr string, o SubmitterOptions) (*Submitter, erro
 		maxDeposit: maxDeposit, maxBatch: o.MaxBatch, timeout: 60 * time.Second, log: o.Log, outcomes: o.Outcomes,
 		gate:     o.Gate,
 		wake:     make(chan struct{}, 1),
-		cooldown: time.Minute, soloFor: 10 * time.Minute, now: time.Now,
+		cooldown: time.Minute, rejectFor: 30 * time.Second, soloFor: 10 * time.Minute, now: time.Now,
 		cool: map[string]hold{}, solo: map[uint64]time.Time{},
 	}
 	go s.run()
@@ -295,6 +306,13 @@ func (s *Submitter) heldLocked(req domain.ClaimRequest, b port.ClaimBudget) erro
 	}
 
 	secs := int(wait.Seconds()) + 1
+	if h.rejected != nil {
+		return &domain.Error{
+			Code: h.rejected.Code, Reason: h.rejected.Reason,
+			Message: fmt.Sprintf("%s (this claim was just rejected; try again in %d seconds)", h.rejected.Message, secs),
+		}
+	}
+
 	if h.unknown {
 		return domain.Errorf(domain.CodeInProgress,
 			"the last claim of this link may still land; check it, or try again in %d seconds", secs)
@@ -398,6 +416,27 @@ func (s *Submitter) holdUnknown(jobs ...*job) {
 
 	for _, j := range jobs {
 		s.cool[coolKey(j.req, j.budget)] = hold{until: now.Add(s.cooldown), unknown: true}
+	}
+
+	s.gcHolds(now)
+}
+
+// holdRejected holds back the links or recipients of claims rejected in
+// simulation (err) for a reason of their own: a retry gets err again until
+// the hold ends, without a simulation.
+func (s *Submitter) holdRejected(err error, jobs ...*job) {
+	var de *domain.Error
+	if !errors.As(err, &de) {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := s.now()
+
+	for _, j := range jobs {
+		s.cool[coolKey(j.req, j.budget)] = hold{until: now.Add(s.rejectFor), rejected: de}
 	}
 
 	s.gcHolds(now)
@@ -702,8 +741,12 @@ func (s *Submitter) send(jobs []*job, final, suspect bool) outcome {
 		}
 
 		simErr := simulationError(logs, limit)
-		if suspect {
+
+		switch {
+		case suspect:
 			simErr = s.blamed(simErr, jobs...)
+		case claimRejected(logs):
+			s.holdRejected(simErr, jobs...)
 		}
 
 		return fail(simErr)
@@ -760,6 +803,25 @@ func transportError(err error) error {
 	}
 
 	return domain.Errorf(domain.CodeUnavailable, "simulate: %s", domain.Redact(firstLine(err.Error())))
+}
+
+// keeperFailures are the first lines of failed simulations that are not
+// the claim's doing: the keeper account or its transaction is at fault
+// (std errors of the ante handler), and another claim would fail alike.
+var keeperFailures = map[string]bool{
+	"insufficient funds error": true, "insufficient fee error": true, "insufficient coins error": true,
+	"unauthorized error": true, "invalid sequence error": true, "unknown address error": true,
+	"invalid pubkey error": true, "tx decode error": true, "no signatures error": true,
+	"too many signatures error": true, "memo too large error": true, "invalid gas wanted": true,
+	"gas overflow error": true, "query timeout": true,
+}
+
+// claimRejected reports whether a failed simulation (logs) is the claim's
+// own doing, as opposed to the keeper's (keeperFailures).
+func claimRejected(logs string) bool {
+	first, _, _ := strings.Cut(logs, "\n")
+
+	return !keeperFailures[strings.TrimSpace(first)]
 }
 
 // simulationError maps a failed simulation to a domain error.

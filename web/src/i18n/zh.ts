@@ -257,6 +257,7 @@ export const zh: Messages = {
   'camp.generateRegister': '生成并注册',
   'camp.expired': '领取期已结束。只有创建者可以关闭活动：关闭后退还未领取的礼物和未用到的领取费，之后清理存储即可取回存储押金。在你关闭之前，活动会一直保留。',
   'camp.closing': '关闭中…',
+  'camp.retireBehind': '上一步已完成，但网络上还看不到。请稍等片刻，再按一次按钮继续。',
   'camp.closeRefund': '关闭并退款',
   'camp.depositWarning': '{date} 之后链接将无法领取，但活动会一直保留到你关闭为止。届时关闭即可取回未领取的礼物和未用到的领取费。',
   'camp.purgeInfo': '活动已关闭。链接存储（密钥和未领取链接的留言卡片）仍在链上：删除即可取回剩余的存储押金。',

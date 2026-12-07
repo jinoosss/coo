@@ -537,7 +537,7 @@ Manage page features:
 - Real-time toasts and browser notifications, cumulative claim chart
 - Link creation and recovery, CSV export (PINs are exported as a separate file so they can be sent apart from the links), QR
 - Revoke, pause, extend, add gifts
-- Close: bundles Close and Purge into as few txs as possible. Each tx holds Close and Purge pages within half the block gas limit (`consensus_params` MaxGas, or 1.5B if it cannot be read), and gasWanted is the simulation (`.app/simulate`) usage plus 25% and 2M. A Purge that goes past the remaining storage reverts the whole tx (`inactive`), so simulation decides the number of pages. Without simulation, it uses fixed values: 25M for Close and one Purge page (up to 160M). If it stops midway, "Reclaim storage deposit" continues the Purge.
+- Close: bundles Close and Purge into as few txs as possible. Each tx holds Close and Purge pages within half the block gas limit (`consensus_params` MaxGas, or 1.5B if it cannot be read), and gasWanted is the simulation (`.app/simulate`) usage plus 25% and 2M. A Purge that goes past the remaining storage reverts the whole tx (`inactive`), so simulation decides the number of pages. Without simulation, it uses fixed values: 25M for Close and one Purge page (up to 160M). Each transaction is planned from the campaign as the app's RPC node has it after the previous block; when the node does not show that block within a few seconds, the page stops and asks to press again, and a Close already sent from the page is never sent again. If it stops midway, "Reclaim storage deposit" continues the Purge.
 - Shared mode: replace the QR
 
 Claim page behavior:

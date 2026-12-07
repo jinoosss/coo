@@ -537,7 +537,7 @@ shared QR 캠페인:
 - 실시간 토스트와 브라우저 알림, claim 누적 차트
 - 링크 생성과 복구, CSV 내보내기(PIN은 링크와 따로 보내도록 별도 파일로 내보낸다), QR
 - 철회, 일시정지, 연장, 선물 추가
-- 종료: Close와 Purge를 묶어 가능한 적은 tx로 보낸다. tx마다 블록 gas 한도의 절반(`consensus_params` MaxGas, 읽지 못하면 1.5B) 안에서 Close와 Purge 페이지를 담고, gasWanted는 시뮬레이션(`.app/simulate`) 사용량에 25%와 2M을 더한 값이다. 남은 저장 공간을 넘는 Purge는 tx 전체를 되돌리므로(`inactive`), 페이지 수는 시뮬레이션으로 정한다. 시뮬레이션을 못 하면 Close 25M과 Purge 한 페이지(최대 160M) 고정값을 쓴다. 중간에 멈추면 "스토리지 예치금 돌려받기"로 이어서 Purge한다.
+- 종료: Close와 Purge를 묶어 가능한 적은 tx로 보낸다. tx마다 블록 gas 한도의 절반(`consensus_params` MaxGas, 읽지 못하면 1.5B) 안에서 Close와 Purge 페이지를 담고, gasWanted는 시뮬레이션(`.app/simulate`) 사용량에 25%와 2M을 더한 값이다. 남은 저장 공간을 넘는 Purge는 tx 전체를 되돌리므로(`inactive`), 페이지 수는 시뮬레이션으로 정한다. 시뮬레이션을 못 하면 Close 25M과 Purge 한 페이지(최대 160M) 고정값을 쓴다. tx마다 앱의 RPC 노드가 이전 블록을 반영한 캠페인 상태로 계획한다. 노드가 몇 초 안에 그 블록을 보여 주지 않으면 화면은 멈추고 다시 눌러 달라고 알리며, 이 화면에서 이미 보낸 Close는 다시 보내지 않는다. 중간에 멈추면 "스토리지 예치금 돌려받기"로 이어서 Purge한다.
 - shared 모드: QR 교체
 
 claim 화면 동작:

@@ -257,6 +257,7 @@ export const es: Messages = {
   'camp.generateRegister': 'Generar y registrar',
   'camp.expired': 'El plazo de reclamo terminó. Solo tú puedes cerrar la campaña: al cerrarla recuperas los regalos no reclamados y sus comisiones de reclamo no usadas, y luego puedes borrar su almacenamiento para recuperar el depósito. La campaña espera hasta que lo hagas.',
   'camp.closing': 'Cerrando…',
+  'camp.retireBehind': 'El último paso se completó, pero la red aún no lo muestra. Espera un momento y vuelve a pulsar el botón para continuar.',
   'camp.closeRefund': 'Cerrar y reembolsar',
   'camp.depositWarning': 'Después del {date} ningún enlace funciona, pero la campaña sigue hasta que la cierres. Ciérrala entonces para recuperar los regalos no reclamados y sus comisiones de reclamo no usadas.',
   'camp.purgeInfo': 'La campaña está cerrada. Su almacenamiento de enlaces (claves y tarjetas de mensaje de los enlaces no reclamados) sigue en la cadena: bórralo para recuperar el resto del depósito.',

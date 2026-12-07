@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { CLOSE_GAS } from './coo';
-import { planRetire, purgeEntriesBound, purgePageGas } from './retire';
+import { CLOSE_GAS, cooCalls } from './coo';
+import { planRetire, purgeEntriesBound, purgePageGas, RetireBehind, runRetire } from './retire';
 import type { SimResult } from './simulate';
 import type { ContractCall } from './signer';
 
@@ -87,5 +87,75 @@ describe('ending a campaign', () => {
     expect(purgeEntriesBound({ linkCount: 1 })).toBe(288 + 1);
     expect(purgePageGas(100)).toBe(160_000_000);
     expect(purgePageGas(500)).toBe(160_000_000);
+  });
+});
+
+describe('running the rounds that end a campaign', () => {
+  /**
+   * A chain with pages of storage left, read through a node that shows
+   * the effects of a transaction only once synced(height) said so.
+   */
+  function rounds(pages: number, opts: { lagging?: boolean } = {}) {
+    const chainState = { closed: false, purged: false, left: pages };
+    let nodeState = { ...chainState };
+    let height = 0;
+    const sent: string[][] = [];
+    const steps = {
+      read: async () => ({ id: '7', linkCount: 10, closed: nodeState.closed, purged: nodeState.purged }),
+      // One Purge page per round, after Close when the campaign looks open.
+      plan: async (c: { closed: boolean }) => {
+        const calls = [...(c.closed ? [] : [cooCalls.close(REALM, '7')]), cooCalls.purge(REALM, '7')];
+        return { calls, gasWanted: 1, purges: 1, done: false, simulated: true };
+      },
+      send: async (p: { calls: ContractCall[] }) => {
+        sent.push(p.calls.map((c) => c.func));
+        for (const c of p.calls) {
+          if (c.func === 'Close') {
+            if (chainState.closed) throw new Error('coo: inactive: already closed');
+            chainState.closed = true;
+          } else if (--chainState.left === 0) chainState.purged = true;
+        }
+        return { height: String(++height) };
+      },
+      synced: async () => {
+        if (opts.lagging) return false;
+        nodeState = { ...chainState };
+        return true;
+      },
+    };
+    return { steps, sent, chainState };
+  }
+
+  it('sends Close once, then Purge until the storage is gone', async () => {
+    const { steps, sent, chainState } = rounds(3);
+    const memory = { closed: false };
+    await runRetire(steps, memory);
+    expect(sent).toEqual([['Close', 'Purge'], ['Purge'], ['Purge']]);
+    expect(chainState.purged).toBe(true);
+    expect(memory.closed).toBe(true);
+  });
+
+  it('stops when the node does not catch up, instead of planning against old state', async () => {
+    const { steps, sent } = rounds(3, { lagging: true });
+    const memory = { closed: false };
+    await expect(runRetire(steps, memory)).rejects.toBeInstanceOf(RetireBehind);
+    expect(sent).toEqual([['Close', 'Purge']]);
+    // The node still shows the campaign open: pressing again never sends Close a second time.
+    expect(memory.closed).toBe(true);
+    await expect(runRetire(steps, memory)).rejects.toBeInstanceOf(RetireBehind);
+    expect(sent).toEqual([['Close', 'Purge'], ['Purge']]);
+  });
+
+  it('does not count a Close that failed as landed', async () => {
+    const { steps } = rounds(3);
+    const memory = { closed: false };
+    await expect(runRetire({ ...steps, send: async () => Promise.reject(new Error('rejected')) }, memory)).rejects.toThrow('rejected');
+    expect(memory.closed).toBe(false);
+  });
+
+  it('does nothing for a campaign already gone', async () => {
+    const { steps, sent } = rounds(0);
+    await runRetire({ ...steps, read: async () => null }, { closed: false });
+    expect(sent).toEqual([]);
   });
 });

@@ -255,6 +255,7 @@ export const en = {
   'camp.generateRegister': 'Generate & register',
   'camp.expired': 'The claim window is over. Only you can close the campaign: closing gives back the unclaimed gifts and their unused claim fees, and then you can delete its storage to get the storage deposit back. It waits for you until you do.',
   'camp.closing': 'Closing…',
+  'camp.retireBehind': 'The last step went through, but the network does not show it yet. Wait a moment, then press the button again to continue.',
   'camp.closeRefund': 'Close & refund',
   'camp.depositWarning': 'After {date} no link works, but the campaign stays until you close it. Close it then to get the unclaimed gifts and their unused claim fees back.',
   'camp.purgeInfo': 'The campaign is closed. Its link storage (keys, and the message cards of unclaimed links) is still on chain: delete it to get the rest of the storage deposit back.',

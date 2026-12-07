@@ -32,7 +32,8 @@ The automated tests (`make e2e`, vitest) run with the dev wallet (mnemonic signi
   - Check that one popup shows two messages (`Approve`, `CreateCampaign`).
   - After approval, check that the token balance dropped by the pot.
   - On the dev chain the test token is `gno.land/r/demo/defi/foo20.FOO`; call `Faucet` first to get some.
-- [ ] Create a **Shared QR** campaign. Check that the notice shows the keeper address.
+- [ ] Create a **Shared QR** campaign. Check that the notice shows the keeper address and the hourly claim limit, and that a large campaign (e.g. 1,000 gifts) still takes a single `CreateCampaign` popup.
+- [ ] Check that the deposit summary shows the claim fee per gift and its total, and that the Adena send amount includes it.
 - [ ] Create a campaign with the PIN option on.
 - [ ] Reject in the popup: the "Request rejected in Adena." message appears and the state does not change.
 
@@ -65,7 +66,7 @@ The automated tests (`make e2e`, vitest) run with the dev wallet (mnemonic signi
 - [ ] Check that Pause/Resume, Extend and Add gifts (both GNOT and GRC20) each finish with a single popup. GRC20 Add gifts has two messages, Approve and TopUp.
 - [ ] Click Revoke: the link changes to `revoked`. Opening that link shows "This link was cancelled".
 - [ ] Click `Replace QR` on a Shared QR: one popup holds RevokeLink and AddLinks. Afterwards the old QR shows as cancelled.
-- [ ] Click Close & refund: one popup (a few for large campaigns) holds both the `Close` and `Purge` messages. Check that the popup's gasWanted is not the old fixed value (40M + 250M × pages) but a value that fits the campaign size (about 30M for a 10-link campaign). After approval, the remaining gifts and the storage deposit refund show up in the Adena balance.
+- [ ] Click Close & refund: one popup (a few for large campaigns) holds both the `Close` and `Purge` messages. Check that the popup's gasWanted is not the old fixed value (40M + 250M × pages) but a value that fits the campaign size (about 30M for a 10-link campaign). After approval, the remaining gifts, the unpaid claim fees and the storage deposit refund show up in the Adena balance.
 - [ ] Open an expired campaign on the public page with an Adena account that is not the creator. There is no close button, only a notice that the creator must close it. With the creator account, click Close & refund on the manage page.
 - [ ] If you reject a popup or a tx fails during Close & refund, reopening lets you finish the remaining Purge with `Reclaim storage deposit`.
 
@@ -76,7 +77,7 @@ The automated tests (`make e2e`, vitest) run with the dev wallet (mnemonic signi
 - [ ] In a phone browser (with the Adena app installed), click `Get my address from Adena`. After approving in the app, you return to the link and an "Adena shared this address" confirmation appears; the recipient field is filled only after you click `Use this address`. Check that the callback in the address bar the app opened has no `#k=` (the link secret).
 - [ ] Open a link prefixed with a `?response=…` made by someone else: no address is suggested.
 - [ ] On a phone, tap receive directly with the Adena app (self-claim): the app shows gasWanted together with the fee; check that the fee is computed from that same gasWanted.
-- [ ] Click `Claim with my own wallet` (self-claim): the Adena popup appears. Check that gasWanted is not a fixed 25M/35M but the simulated value plus a margin (about 30M for a fixed ugnot gift). After the claim, you receive the gift together with this link's storage deposit refund. The amount on the done screen matches the chain record (the claim result).
+- [ ] Click `Claim with my own wallet` (self-claim): the Adena popup appears. Check that gasWanted is not a fixed 25M/35M but the simulated value plus a margin (about 30M for a fixed ugnot gift). After the claim, you receive the gift; you paid the gas, and no claim fee or storage refund comes with it. The amount on the done screen matches the chain record (the claim result).
 - [ ] On a PIN link, a wrong PIN gives an error, and the right PIN lets the claim go through.
 - [ ] Opening a Lucky gifts link shows the amount before the claim, and the amount received after the claim equals that value.
   - The same link's `LinkJSON` (gnoweb or qeval) shows `amount` as `"0"` before the claim, with only `sealed` visible.

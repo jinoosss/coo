@@ -78,6 +78,7 @@ The message names the site origin, and a different origin derives different link
 
 - Each link carries the campaign message encrypted with a key derived from **that link's secret** (`HMAC-SHA256(secret, "coo:card:v1|<campaignId>")`), encrypt-then-MAC, padded to the campaign's fixed card length.
 - The chain sees neither the text nor its length; only the holder of the link (and the creator) can read it.
+- The card stays on chain after a claim, so the recipient can open the message again; `RevokeLink` and `Purge` (after close) delete it. Keeping it changes nothing about who can read it.
 - The claim page shows only cards that authenticate, and cleans the text before display.
 - The realm stores a card only if it is base64url text (`A–Z a–z 0–9 - _`) right-padded with `.`, the form the web app builds. Queries and events return cards, so they carry this plain text, never arbitrary bytes.
 
@@ -113,8 +114,9 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 
 - **Chain, realm and campaign** are bound, so a signature cannot be replayed on another chain, deployment or campaign.
 - **Recipient** is bound, so neither the keeper nor a man in the middle can redirect the gift.
-- **Keeper** is bound, and for fixed and lucky links the realm requires that the signed keeper **is the account submitting the claim** (the transaction signer, or the calling realm). The card refund goes to the transaction signer, so copying a keeper's transaction from the mempool and submitting it first does not pay the copier: it is refused.
-- For a self-claim the recipient signs with `keeper = recipient` and receives the card refund too.
+- **Keeper** is bound, and for fixed and lucky links the realm requires that the signed keeper **is the account submitting the claim** (the transaction signer, or the calling realm). The claim fee goes to that submitter (when it holds the keeper role), so copying a keeper's transaction from the mempool and submitting it first does not pay the copier: it is refused, and the fee always reaches the keeper the link holder chose.
+- For a self-claim the recipient signs with `keeper = recipient` and pays the gas. No claim fee is paid, since the recipient does not hold the keeper role; the fee stays with the campaign.
+- **Claim fees go only to keeper-role accounts.** A recipient holding many links could claim them in one multi-message transaction and keep fees above their gas, so the realm pays the fee only to accounts that governance or the admin granted the keeper role. A claim from any other account leaves the fee in the campaign's fee reserve: `Sweep` cannot take it, `IsSolvent` counts it, and `Close` refunds it to the creator.
 - Fixed and lucky links are single use. The realm refuses gifts to its own address.
 
 ### On the claim page
@@ -126,7 +128,7 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 
 ### Through the keeper
 
-The keeper never holds link secrets and has no power over funds. Before it spends gas it checks, in order: the request format (including the recipient's bech32 checksum), its balance and the failure budget, the signature (locally), the PoW challenge, the campaign, and the link. It simulates every claim and broadcasts only claims that pass. See [interfaces.md](interfaces.md), "Claim processing order".
+The keeper never holds link secrets and has no power over funds. Before it spends gas it checks, in order: the request format (including the recipient's bech32 checksum), its balance and the failure budget, the signature (locally), the PoW challenge, the campaign (its claim fee against `COO_MIN_CLAIM_FEE`; for a shared campaign, its hourly limit), and the link. It simulates every claim and broadcasts only claims that pass. See [interfaces.md](interfaces.md), "Claim processing order".
 
 Regular links **do not require trusting the keeper**: if it is down, refuses a token, or misbehaves, the recipient claims with their own wallet.
 
@@ -138,22 +140,24 @@ A shared QR's secret is public by design, so anyone can produce a valid signatur
 - Each address claims once (`HasClaimed`).
 - The keeper requires a stateless, single-use **challenge** (HMAC with `COO_CHALLENGE_SECRET`, 5-minute expiry, optionally bound to the client IP), a **proof-of-work** bound to the recipient address (18 bits by default), a **per-IP limit** (3 claims per campaign per 24 h by default; IPv6 counted per /64 and per /48), and **Cloudflare Turnstile**, which is mandatory off the `dev` chain. The Turnstile token is bound to the challenge (its `cData` is the SHA-256 of the challenge), so one solved token cannot serve another claim.
 - Bot checks run before any link or recipient lookup, so forged or replayed challenges cost no RPC calls.
-- If a gatekeeper key leaks or the keeper leaves, the creator moves the campaign to another keeper (`SetGatekeeper`), or closes it.
+- **The gatekeeper is trusted.** Because the secret is public, the gatekeeper's checks are the only gate: the realm cannot tell a real visitor from an address the gatekeeper made up. A compromised or dishonest gatekeeper key can pay gifts to addresses it controls, one per address, up to the hourly cap below.
+- **Hourly cap.** The realm takes at most `sharedClaimsPerHour` claims per shared campaign (default 300; 1..10,000, set by the admin or governance with `SetSharedClaimsPerHour`) in a one-hour window that starts at the first claim after the previous window ended. Beyond it `Claim` fails with `rate_limited` (`this shared link took its N claims of the hour; try again after <unix>`), and the keeper refuses such claims early with `rate_limited` (HTTP 429). The cap bounds what a bad gatekeeper can pay out before the creator reacts.
+- If a gatekeeper key leaks, the gatekeeper misbehaves or the keeper leaves, the creator pauses the campaign (`SetPaused`), moves it to another keeper (`SetGatekeeper`), or closes it.
 
 ## Managing links and campaigns
 
 | Action | Who | Effect on security |
 | ------ | --- | ------------------ |
-| `RevokeLink` | creator | Kills a leaked or mistaken link before it is claimed; its card deposit is refunded. |
+| `RevokeLink` | creator | Kills a leaked or mistaken link before it is claimed; its card is deleted and the deposit refunded. Its claim fee comes back at close. |
 | Replace shared QR | creator | Revokes the old QR and registers a new one in one transaction. |
 | `SetPaused` | creator | Stops claims while the creator investigates. Works during a halt. |
 | `Extend` | creator | Keeps a campaign alive (e.g. during a keeper outage or a halt). |
 | `SetGatekeeper` | creator | Moves a shared QR to another keeper. |
-| `Close` | **creator only** | Refunds unclaimed gifts to the creator at any time. Works during a halt. |
-| `Purge` | **creator only**, after close | Deletes link data; the storage deposit goes to the creator. |
+| `Close` | **creator only** | Refunds unclaimed gifts and unpaid claim fees to the creator at any time. Works during a halt. |
+| `Purge` | **creator only**, after close | Deletes link data and cards; the storage deposit goes to the creator. |
 
 - **No one else can end a campaign.** Keepers, the admin and governance get `unauthorized` on `Close` and `Purge`. An expired campaign stays reserved for its creator until the creator closes or extends it.
-- **Admin powers never reach campaign funds.** The admin and governance set creation permissions, fees, card size, the keeper list and the halt; the admin alone sets the fee collector and sweeps. `Sweep` can move only what the realm holds **beyond** the open campaigns' reserves.
+- **Admin powers never reach campaign funds.** The admin and governance set creation permissions, fees, the claim fee, card size, the shared QR hourly limit, the keeper list and the halt; the admin alone sets the fee collector and sweeps. `Sweep` can move only what the realm holds **beyond** the open campaigns' reserves (gifts and unpaid claim fees). A new claim fee applies only to campaigns created afterwards, and `CreateCampaign` refuses a fee that changed since the creator read it.
 - **The halt keeps every exit open.** It stops claims, link registration, top-ups and creation; Close, Purge, RevokeLink, Extend, SetPaused, SetGatekeeper and Sweep keep working.
 - **Addresses are lowercase only.** The realm compares addresses as strings and refuses uppercase bech32, so one account cannot appear under two spellings.
 - Calls that take no deposit never read attached coins, so the chain rejects such a transaction. Deposits must match exactly and come from a direct MsgCall (`payment` otherwise).
@@ -164,7 +168,7 @@ The access realm (`r/<ns>/coo/access`) holds the platform's permissions. The adm
 
 | Action | Admin | Governance |
 | --- | --- | --- |
-| Coo settings: creator allowlist, fees, card size, halt, keeper URL list | yes | yes |
+| Coo settings: creator allowlist, fees, claim fee, card size, shared QR hourly limit, halt, keeper URL list | yes | yes |
 | `SetFeeCollector`, `Sweep` (move funds) | yes | no |
 | Move the admin seat (`ProposeAdmin`) | yes | no |
 | Grant or revoke the governance role | yes | no (a member can only step down: `RenounceRole`) |
@@ -214,7 +218,8 @@ The manage and print pages open only for the campaign creator, after the wallet 
 - **Sealed sums are not verified on chain.** The realm cannot check that sealed amounts add up to the pot. If a creator seals more than the pot, later claimants receive `min(amount, remaining pot)` (`shortfall` in the event). The web app always splits the pot exactly.
 - **Token issuers.** A GRC20 issuer that can move the realm's balance can leave token campaigns short. Close then refunds what the realm actually holds, first come first served.
 - **Keeper drain through GRC20.** A first-time token holder costs the keeper a ≈2KB balance entry deposit (≈0.17 GNOT), which the recipient can recover. Operators should relay only scarce tokens (`COO_ASSET_ALLOWLIST`).
-- **Restricted denoms.** On chains where ugnot is restricted, storage refunds are withheld: keeper claims and creator purges get nothing back.
+- **Gatekeeper trust.** A shared QR is only as safe as its gatekeeper: a compromised or dishonest one can pay gifts to addresses it controls, up to `sharedClaimsPerHour` claims an hour, until the creator pauses or moves the campaign.
+- **Restricted denoms.** On chains where ugnot is restricted, storage refunds are withheld: a creator's Purge gets nothing back. Keeper pay is the claim fee, so it is not affected.
 
 ## Checklists
 
@@ -223,7 +228,8 @@ The manage and print pages open only for the campaign creator, after the wallet 
 - Sign link-key messages only on the site named in the message.
 - Use PINs for valuable gifts and send them over a separate channel.
 - Keep CSV exports private and delete them after use; revoke any link you think leaked.
-- Close your campaign when it is done: the refund only happens when you close it.
+- Close your campaign when it is done: unclaimed gifts and unpaid claim fees are refunded only when you close it.
+- Watch the claims of a shared QR; if they look wrong, pause it (`SetPaused`) and move it to another keeper (`SetGatekeeper`).
 
 **Recipients**
 
@@ -235,4 +241,5 @@ The manage and print pages open only for the campaign creator, after the wallet 
 - Set `VITE_SITE_ORIGIN` to the canonical domain.
 - Run the keeper with `COO_DATA_DIR`, Turnstile, trusted proxies and secrets in a `0600`/`0640` env file.
 - Restrict relayed tokens with `COO_ASSET_ALLOWLIST`; watch `COO_MIN_BALANCE` alerts.
+- Keep the keeper role on the keeper's account (the keeper warns at startup without it): without the role its claims pay it no fee, and it cannot gatekeep shared QRs.
 - Grant `treasury_manager` to a key other than the admin's, and guard the admin key.

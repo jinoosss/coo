@@ -78,6 +78,7 @@ It is not a transaction and costs nothing.
 
 - 링크마다 캠페인 메시지가 들어 있다. **그 링크의 비밀값**에서 유도한 키(`HMAC-SHA256(secret, "coo:card:v1|<campaignId>")`)로 encrypt-then-MAC 방식으로 암호화하고, 캠페인의 고정 카드 길이에 맞춰 채운다.
 - 체인은 내용도 길이도 알 수 없다. 링크 소유자(와 생성자)만 읽을 수 있다.
+- 카드는 claim 뒤에도 체인에 남으므로 수령인이 메시지를 다시 열 수 있다. `RevokeLink`와 (종료 뒤) `Purge`가 카드를 지운다. 카드가 남아도 읽을 수 있는 사람은 달라지지 않는다.
 - claim 페이지는 인증에 성공한 카드만 보여 주고, 표시하기 전에 텍스트를 정리한다.
 - realm은 base64url 텍스트(`A–Z a–z 0–9 - _`) 뒤를 `.`로 채운 카드만 저장한다. 웹이 만드는 형태다. 조회와 이벤트가 카드를 돌려주므로, 거기에는 임의의 바이트가 아니라 이 평문 텍스트만 실린다.
 
@@ -113,8 +114,9 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 
 - **체인, realm, 캠페인**이 묶인다. 그래서 서명을 다른 체인, 다른 배포, 다른 캠페인에서 재사용할 수 없다.
 - **수령인**이 묶인다. 그래서 키퍼도 중간자도 선물을 다른 곳으로 돌릴 수 없다.
-- **키퍼**가 묶이고, 고정·행운 링크는 서명된 키퍼가 **claim을 제출한 계정**(트랜잭션 서명자 또는 호출한 realm)이어야 realm이 받는다. 카드 환불은 트랜잭션 서명자에게 가므로, mempool에서 키퍼의 트랜잭션을 복사해 먼저 제출해도 복사한 쪽은 얻는 것이 없다. 거절되기 때문이다.
-- self-claim이면 수령인이 `keeper = recipient`로 서명하고 카드 환불까지 받는다.
+- **키퍼**가 묶이고, 고정·행운 링크는 서명된 키퍼가 **claim을 제출한 계정**(트랜잭션 서명자 또는 호출한 realm)이어야 realm이 받는다. claim 수수료는 그 제출자에게(키퍼 role을 가졌을 때) 가므로, mempool에서 키퍼의 트랜잭션을 복사해 먼저 제출해도 복사한 쪽은 얻는 것이 없다. 거절되기 때문이다. 수수료는 언제나 링크 소유자가 고른 키퍼에게 간다.
+- self-claim이면 수령인이 `keeper = recipient`로 서명하고 gas를 낸다. 수령인은 키퍼 role이 없으므로 claim 수수료는 지급되지 않고 캠페인에 남는다.
+- **claim 수수료는 키퍼 role을 가진 계정에만 간다.** 링크를 많이 가진 수령인이 그 링크들을 메시지 여러 개짜리 트랜잭션 하나로 claim해 gas보다 많은 수수료를 챙길 수 있으므로, realm은 governance나 admin이 키퍼 role을 준 계정에만 수수료를 준다. 다른 계정의 claim은 수수료를 캠페인의 수수료 예치금에 남긴다. `Sweep`은 이를 가져갈 수 없고, `IsSolvent`는 이를 센다. `Close`가 생성자에게 환불한다.
 - 고정·행운 링크는 한 번만 쓸 수 있다. realm은 자기 주소로 가는 선물을 거절한다.
 
 ### claim 페이지에서
@@ -126,7 +128,7 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 
 ### 키퍼를 통한 claim
 
-키퍼는 링크 비밀값을 갖지 않고 자금에 대한 권한도 없다. gas를 쓰기 전에 다음을 차례로 확인한다. 요청 형식(수령인의 bech32 checksum 포함), 잔고와 실패 예산, 서명(로컬), PoW 챌린지, 캠페인, 링크. 모든 claim을 simulate하고, 통과한 claim만 broadcast한다. [interfaces.ko.md](interfaces.ko.md)의 "claim 처리 순서"를 본다.
+키퍼는 링크 비밀값을 갖지 않고 자금에 대한 권한도 없다. gas를 쓰기 전에 다음을 차례로 확인한다. 요청 형식(수령인의 bech32 checksum 포함), 잔고와 실패 예산, 서명(로컬), PoW 챌린지, 캠페인(claim 수수료가 `COO_MIN_CLAIM_FEE` 이상인지, shared 캠페인이면 시간당 한도), 링크. 모든 claim을 simulate하고, 통과한 claim만 broadcast한다. [interfaces.ko.md](interfaces.ko.md)의 "claim 처리 순서"를 본다.
 
 일반 링크는 **키퍼를 믿을 필요가 없다**. 키퍼가 멈췄거나, 토큰을 거절하거나, 이상하게 동작하면 수령인이 자기 지갑으로 claim한다.
 
@@ -138,22 +140,24 @@ shared QR의 비밀값은 원래 공개이므로 누구나 유효한 서명을 �
 - 주소마다 한 번만 claim한다(`HasClaimed`).
 - 키퍼는 다음을 요구한다. 상태 없는 일회용 **챌린지**(`COO_CHALLENGE_SECRET`로 만든 HMAC, 5분 만료, 클라이언트 IP에 묶을 수도 있음), 수령인 주소에 묶인 **proof-of-work**(기본 18비트), **IP별 한도**(기본 캠페인당 24시간에 3번, IPv6는 /64와 /48 단위로 셈), `dev` 체인이 아니면 필수인 **Cloudflare Turnstile**. Turnstile 토큰은 챌린지에 묶여 있어서(`cData`가 챌린지의 SHA-256), 푼 토큰 하나를 다른 claim에 쓸 수 없다.
 - 봇 검사는 링크나 수령인을 조회하기 전에 한다. 그래서 위조하거나 재사용한 챌린지는 RPC 호출을 쓰지 않는다.
-- gatekeeper 키가 유출되거나 키퍼가 떠나면, 생성자가 캠페인을 다른 키퍼로 옮기거나(`SetGatekeeper`) 종료한다.
+- **gatekeeper는 신뢰 대상이다.** 비밀값이 공개이므로 gatekeeper의 검사가 유일한 관문이다. realm은 실제 방문자와 gatekeeper가 지어낸 주소를 구별하지 못한다. 탈취됐거나 부정직한 gatekeeper 키는 자기가 가진 주소들로 선물을 보낼 수 있다(주소당 한 번, 아래 시간당 한도까지).
+- **시간당 한도.** realm은 shared 캠페인 하나당 한 시간 구간에 claim을 `sharedClaimsPerHour`개(기본 300, 1..10,000, admin이나 governance가 `SetSharedClaimsPerHour`로 정함)까지만 받는다. 구간은 이전 구간이 끝난 뒤 첫 claim에서 시작한다. 넘으면 `Claim`은 `rate_limited`(`this shared link took its N claims of the hour; try again after <unix>`)로 실패하고, 키퍼도 이런 claim을 미리 `rate_limited`(HTTP 429)로 거절한다. 이 한도가 생성자가 대응하기 전까지 나쁜 gatekeeper가 내줄 수 있는 양을 제한한다.
+- gatekeeper 키가 유출되거나, gatekeeper가 이상하게 동작하거나, 키퍼가 떠나면, 생성자가 캠페인을 멈추거나(`SetPaused`) 다른 키퍼로 옮기거나(`SetGatekeeper`) 종료한다.
 
 ## 링크와 캠페인 관리
 
 | 작업 | 누가 | 보안상 효과 |
 | ---- | ---- | ----------- |
-| `RevokeLink` | 생성자 | 유출됐거나 잘못 만든 링크를 claim 전에 무효로 만든다. 카드 deposit은 환불된다. |
+| `RevokeLink` | 생성자 | 유출됐거나 잘못 만든 링크를 claim 전에 무효로 만든다. 카드를 지우고 deposit은 환불된다. 그 링크의 claim 수수료는 종료할 때 돌아온다. |
 | shared QR 교체 | 생성자 | 트랜잭션 하나로 옛 QR을 철회하고 새 QR을 등록한다. |
 | `SetPaused` | 생성자 | 생성자가 조사하는 동안 claim을 멈춘다. halt 중에도 된다. |
 | `Extend` | 생성자 | 캠페인을 살려 둔다(예: 키퍼 장애나 halt 중). |
 | `SetGatekeeper` | 생성자 | shared QR을 다른 키퍼로 옮긴다. |
-| `Close` | **생성자만** | 받지 않은 선물을 언제든 생성자에게 환불한다. halt 중에도 된다. |
-| `Purge` | **생성자만**, 종료 뒤 | 링크 데이터를 지운다. storage deposit은 생성자가 받는다. |
+| `Close` | **생성자만** | 받지 않은 선물과 지급되지 않은 claim 수수료를 언제든 생성자에게 환불한다. halt 중에도 된다. |
+| `Purge` | **생성자만**, 종료 뒤 | 링크 데이터와 카드를 지운다. storage deposit은 생성자가 받는다. |
 
 - **다른 누구도 캠페인을 끝낼 수 없다.** 키퍼, admin, governance는 `Close`와 `Purge`에서 `unauthorized`를 받는다. 만료된 캠페인은 생성자가 종료하거나 연장할 때까지 생성자 몫으로 남는다.
-- **admin 권한은 캠페인 자금에 닿지 않는다.** admin과 governance는 생성 권한, 수수료, 카드 크기, 키퍼 목록, halt를 정하고, 수수료 수령 주소 지정과 `Sweep`은 admin만 한다. `Sweep`은 realm이 가진 것 중 열린 캠페인의 예치 합계를 **넘는** 몫만 옮길 수 있다.
+- **admin 권한은 캠페인 자금에 닿지 않는다.** admin과 governance는 생성 권한, 수수료, claim 수수료, 카드 크기, shared QR 시간당 한도, 키퍼 목록, halt를 정하고, 수수료 수령 주소 지정과 `Sweep`은 admin만 한다. `Sweep`은 realm이 가진 것 중 열린 캠페인의 예치 합계(선물과 지급되지 않은 claim 수수료)를 **넘는** 몫만 옮길 수 있다. 새 claim 수수료는 그 뒤에 만든 캠페인에만 적용되고, `CreateCampaign`은 생성자가 읽은 뒤 바뀐 수수료를 거부한다.
 - **halt는 모든 출구를 열어 둔다.** claim, 링크 등록, top-up, 생성을 멈추지만 Close, Purge, RevokeLink, Extend, SetPaused, SetGatekeeper, Sweep은 계속 동작한다.
 - **주소는 소문자만 받는다.** realm은 주소를 문자열로 비교하고 대문자 bech32를 거절한다. 그래서 한 계정이 두 가지 표기로 나타날 수 없다.
 - deposit을 받지 않는 호출은 첨부한 coin을 읽지 않으므로 체인이 그 트랜잭션을 거절한다. deposit은 정확히 맞아야 하고 직접 MsgCall이어야 한다(아니면 `payment`).
@@ -164,7 +168,7 @@ access realm(`r/<ns>/coo/access`)은 플랫폼 권한을 갖는다. admin이 최
 
 | 작업 | Admin | Governance |
 | --- | --- | --- |
-| Coo 설정: 생성자 allowlist, 수수료, 카드 크기, halt, 키퍼 URL 목록 | 가능 | 가능 |
+| Coo 설정: 생성자 allowlist, 수수료, claim 수수료, 카드 크기, shared QR 시간당 한도, halt, 키퍼 URL 목록 | 가능 | 가능 |
 | `SetFeeCollector`, `Sweep` (자금 이동) | 가능 | 불가 |
 | admin 자리 이전 (`ProposeAdmin`) | 가능 | 불가 |
 | governance role 부여·회수 | 가능 | 불가 (멤버는 스스로 물러나기만 가능: `RenounceRole`) |
@@ -214,7 +218,8 @@ access realm(`r/<ns>/coo/access`)은 플랫폼 권한을 갖는다. admin이 최
 - **봉인 금액의 합은 체인에서 검증하지 않는다.** realm은 봉인된 금액의 합이 pot과 맞는지 확인할 수 없다. 생성자가 pot보다 많이 봉인하면 나중 수령인은 `min(amount, remaining pot)`을 받는다(이벤트의 `shortfall`). 웹은 항상 pot을 정확히 나눈다.
 - **토큰 발행자.** realm의 잔고를 옮길 수 있는 GRC20 발행자는 토큰 캠페인을 부족하게 만들 수 있다. 그러면 Close는 realm이 실제로 가진 만큼을 먼저 온 순서대로 환불한다.
 - **GRC20을 통한 키퍼 잔고 유출.** 토큰을 처음 받는 보유자는 키퍼에게 약 2KB 잔고 칸의 deposit(약 0.17 GNOT)을 물리고, 수령인은 이를 돌려받을 수 있다. 운영자는 귀한 토큰만 전달해야 한다(`COO_ASSET_ALLOWLIST`).
-- **Restricted denom.** ugnot이 restricted인 체인에서는 storage 환불이 보류된다. 키퍼의 claim도 생성자의 Purge도 돌려받는 것이 없다.
+- **gatekeeper 신뢰.** shared QR의 안전은 gatekeeper에 달려 있다. 탈취됐거나 부정직한 gatekeeper는 생성자가 캠페인을 멈추거나 옮길 때까지, 한 시간에 `sharedClaimsPerHour`개까지 자기가 가진 주소들로 선물을 보낼 수 있다.
+- **Restricted denom.** ugnot이 restricted인 체인에서는 storage 환불이 보류된다. 생성자의 Purge는 돌려받는 것이 없다. 키퍼 보수는 claim 수수료이므로 영향이 없다.
 
 ## 체크리스트
 
@@ -223,7 +228,8 @@ access realm(`r/<ns>/coo/access`)은 플랫폼 권한을 갖는다. admin이 최
 - 링크 키 메시지는 메시지에 적힌 사이트에서만 서명한다.
 - 값비싼 선물에는 PIN을 쓰고, PIN은 다른 경로로 보낸다.
 - CSV 내보내기 파일은 비공개로 두고 다 쓰면 지운다. 유출이 의심되는 링크는 철회한다.
-- 끝난 캠페인은 종료한다. 환불은 종료할 때만 이루어진다.
+- 끝난 캠페인은 종료한다. 받지 않은 선물과 지급되지 않은 claim 수수료는 종료할 때만 환불된다.
+- shared QR의 claim을 지켜보고, 이상하면 멈추고(`SetPaused`) 다른 키퍼로 옮긴다(`SetGatekeeper`).
 
 **수령인**
 
@@ -235,4 +241,5 @@ access realm(`r/<ns>/coo/access`)은 플랫폼 권한을 갖는다. admin이 최
 - `VITE_SITE_ORIGIN`을 정식 도메인으로 설정한다.
 - 키퍼는 `COO_DATA_DIR`, Turnstile, 신뢰하는 프록시, `0600`/`0640` env 파일의 비밀값과 함께 실행한다.
 - `COO_ASSET_ALLOWLIST`로 전달할 토큰을 제한하고, `COO_MIN_BALANCE` 알림을 지켜본다.
+- 키퍼 계정에 키퍼 role을 유지한다(없으면 키퍼가 시작할 때 경고한다). role이 없으면 그 claim은 수수료를 받지 못하고, shared QR의 gatekeeper도 될 수 없다.
 - `treasury_manager`는 admin이 아닌 다른 키에 부여하고, admin 키를 지킨다.

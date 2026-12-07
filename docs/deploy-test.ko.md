@@ -87,7 +87,7 @@ make web-gnoswap NAMESPACE=jinoosss/rc2      # 웹 http://localhost:5175
 - `scripts/keeper-gnoswap.sh`는 프로필과 `config/dev-gnoswap.env.local`을 `KEY=VALUE` 줄로 읽는다(`COO_*` 키만. 공백이 있는 값은 따옴표로, `$`, `&` 같은 문자가 있는 값은 작은따옴표로 감싼다). 파일 안의 내용은 실행하지 않는다. 파일 값이 환경변수보다 우선하고, `.env.local`이 프로필보다 우선한다.
 - 니모닉이 비어 있거나 dev-accounts 키이면 시작하지 않는다.
 - 실제 사용자가 shared QR 코드를 스캔하기 전에는 `.env.local`에 `COO_TURNSTILE_SECRET`과 `COO_TURNSTILE_SITEKEY`를 넣고 `COO_SHARED_ALLOW_NO_CAPTCHA`를 지우거나, 운영 구성으로 옮긴다. Turnstile을 켜면 프로필의 `COO_CORS_ORIGINS=*`로는 시작하지 않으므로 `COO_TURNSTILE_HOSTNAMES`에 웹 앱 호스트를 넣는다(또는 `COO_CORS_ORIGINS`에 웹 앱 origin을 넣는다).
-- 키퍼가 모든 claim의 비용을 먼저 낸다. 몇 GNOT를 넣어 둔다. GRC20을 처음 받는 주소마다 약 0.17 GNOT가 들고, 받는 사람은 잔고를 비워 그 deposit을 돌려받는다. 그래서 새 주소로 받는 claim으로 키퍼의 GNOT를 빼 갈 수 있다([키퍼 수지](deploy.ko.md#키퍼-수지) 참고).
+- 키퍼가 모든 claim의 가스를 먼저 내고, 계정이 키퍼 역할을 가진 동안만 캠페인의 claim 수수료로 돌려받는다(등록하면 역할이 부여되고, 역할이 없으면 키퍼가 시작할 때 경고한다). 몇 GNOT를 넣어 둔다. GRC20을 처음 받는 주소마다 약 0.17 GNOT가 들고, 받는 사람은 잔고를 비워 그 deposit을 돌려받는다. 그래서 새 주소로 받는 claim으로 키퍼의 GNOT를 빼 갈 수 있다([키퍼 수지](deploy.ko.md#키퍼-수지) 참고).
 - `curl http://127.0.0.1:8095/healthz`: `indexedHeight`가 계속 올라야 한다.
 
 ## 웹 프리뷰

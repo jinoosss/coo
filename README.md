@@ -8,7 +8,7 @@ Coo is a **link gift** service on gno.land.
 - Whoever opens a link receives the gift, with no wallet balance and no gas.
 - Gifts that are never claimed are refunded to the creator when the campaign is closed.
 
-Each link is a single-use ed25519 key. The recipient signs with the link secret, the realm verifies the signature against the registered public key, and the gift is sent. A keeper server submits the claim and pays the gas; the storage refund of the link's message card pays it back.
+Each link is a single-use ed25519 key. The recipient signs with the link secret, the realm verifies the signature against the registered public key, and the gift is sent. A keeper server submits the claim and pays the gas; the realm pays it back with the campaign's claim fee, which the creator deposits for every gift. A claim the recipient sends from their own wallet pays no fee, and the creator gets it back on close.
 
 ```
 creator ──CreateCampaign(+deposit)──▶  realm  ◀──Claim(signed)── keeper ◀── POST /v1/claims ── recipient (browser)
@@ -160,8 +160,9 @@ The e2e suite covers five scenarios:
    - Keeper-submitted claim to a new address with a derived link.
    - A reused request is rejected.
    - The txHash recorded by the indexer matches the claim response.
-   - Message cards open only with their link; the claim deletes the card and the keeper's balance grows.
-   - Revoke, self-claim, pause, third-party close rejection, data deletion on close, invariants.
+   - A card size or claim fee other than the realm's current one is rejected at creation.
+   - Message cards open only with their link; the card stays after the claim, and the keeper is paid one claim fee.
+   - Revoke, self-claim (no claim fee), pause, third-party close rejection, unpaid claim fees refunded on close, data deletion on close, invariants.
 2. **GRC20 lucky gifts**
    - Approve and Create in one transaction.
    - Registering amounts without a seal is rejected; before a claim, `LinkJSON` shows amount `0` and only the seal.

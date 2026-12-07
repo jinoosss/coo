@@ -108,10 +108,10 @@ Each file has a matching `_test.gno`. No realm hard-codes its own path or addres
 ### On-chain state
 
 - **Campaign**: creator, title, asset, mode, pot, amount per claim, max claims, deadline, gatekeeper, options, card length, counters (links, revoked, claimed, claimed amount), reserve, status.
-- **Link buckets**: a campaign's links are packed into fixed-width strings in a few tree nodes instead of one object per link: sorted public key, state flag (`0` open, `1` claimed, `r` revoked), the seal and paid amount (sealed mode), and a 90-char claim record (recipient, keeper, time). Campaigns with `maxClaims > 500` are split into 16 buckets by the first hex char of the public key; a bucket holds at most 1,000 keys.
+- **Link buckets**: a campaign's links are packed into fixed-width strings in a few tree nodes instead of one object per link: sorted public key, state flag (`0` open, `1` claimed, `r` revoked), the seal and paid amount (sealed mode), and a 90-char claim record (recipient, keeper, time). A claim rewrites its whole bucket, so buckets stay small: up to 128 gifts a campaign uses one bucket, up to 2,048 it uses 16 by the first hex char of the public key, and above that 256 by the first two hex chars (a TopUp that crosses a threshold moves the links). A bucket holds at most 256 keys, revoked ones included.
 - **Claim records are pre-allocated** as blanks when links are registered, so the creator pays their storage deposit and a claim only overwrites them. The keeper pays almost no deposit, and a creator who purges gets back only the deposit they paid.
-- **Message cards**: one fixed-size encrypted card per link, 16 cards per node. A claim deletes the card; the chain refunds its storage deposit to the transaction signer, which is how the keeper is paid.
-- **Shared claimants**: a sorted address set (split 8 ways for large campaigns), pre-allocated by the creator at creation so a claim adds only 40 bytes.
+- **Message cards**: one fixed-size encrypted card per link (base64url text right-padded with `.`; AddLinks rejects anything else), 16 cards per node. A claim deletes the card; the chain refunds its storage deposit to the transaction signer, which is how the keeper is paid.
+- **Shared claimants**: a sorted address set (split 32 ways, by the address's last char, above 128 gifts), pre-allocated by the creator at creation so a claim adds only 40 bytes.
 - **Reserves**: per-asset totals of open campaigns' gifts. `Sweep` can move only what the realm holds beyond them; `IsSolvent` and `ReservesJSON` report them.
 
 Byte-level details and measured costs: [interfaces.md](interfaces.md), "Storage layout and costs".

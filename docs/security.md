@@ -79,6 +79,7 @@ The message names the site origin, and a different origin derives different link
 - Each link carries the campaign message encrypted with a key derived from **that link's secret** (`HMAC-SHA256(secret, "coo:card:v1|<campaignId>")`), encrypt-then-MAC, padded to the campaign's fixed card length.
 - The chain sees neither the text nor its length; only the holder of the link (and the creator) can read it.
 - The claim page shows only cards that authenticate, and cleans the text before display.
+- The realm stores a card only if it is base64url text (`A–Z a–z 0–9 - _`) right-padded with `.`, the form the web app builds. Queries and events return cards, so they carry this plain text, never arbitrary bytes.
 
 ### Sealed amounts (lucky gifts)
 
@@ -89,7 +90,7 @@ The message names the site origin, and a different origin derives different link
 
 ### Registration on chain
 
-- Only the campaign creator can call `AddLinks` (1–200 links per call). The realm checks every public key and seal, the card length, the active-link limit (`≤ maxClaims`), and the per-bucket key limit that keeps a creator from crowding one storage bucket.
+- Only the campaign creator can call `AddLinks` (1–200 links per call). The realm checks every public key and seal, the card length and format, the active-link limit (`≤ maxClaims`), and the per-bucket key limit (256 keys, revoked ones included) that keeps a creator from crowding one storage bucket.
 - The creator pays the storage deposit of the cards and the pre-allocated claim records, so a claim never makes the keeper pay for the creator's data.
 
 ## Storing and handing out links

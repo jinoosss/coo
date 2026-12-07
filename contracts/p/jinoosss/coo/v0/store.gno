@@ -235,8 +235,8 @@ func (s *Store) Revoke(c *campaign.Campaign, link *campaign.Link) error {
 
 // Claim records a claim of link paying amount (from Campaign.ResolveClaim)
 // and returns the link's card.
-// A single-use link is marked claimed; a shared claim records the claimant
-// and counts in the campaign's claim window. The card stays until Purge.
+// A single-use link is marked claimed and loses its card;
+// a shared claim records the claimant and counts in the campaign's claim window.
 // The caller pays the gift afterwards.
 func (s *Store) Claim(
 	c *campaign.Campaign, link *campaign.Link, recipient, keeper address, now, amount int64,
@@ -292,12 +292,17 @@ func (s *Store) PayClaimFee(c *campaign.Campaign) int64 {
 
 // recordClaim writes the claim of link to the link or claimant storage
 // and returns the card the recipient gets.
-// The card stays until Purge, so its storage deposit goes back to the creator who paid it.
+// A single-use link's card is deleted: the VM refunds its storage deposit to the claim's signer.
+// A shared link's card is read by every recipient, so it stays until Purge.
 func (s *Store) recordClaim(c *campaign.Campaign, link *campaign.Link) (string, error) {
 	if !c.IsShared() {
 		s.links.MarkClaimed(c, link)
 		link.MarkClaimed()
-	} else if err := s.claimants.Add(c, link.Recipient); err != nil {
+
+		return s.cards.Drop(c, link.Sequence), nil
+	}
+
+	if err := s.claimants.Add(c, link.Recipient); err != nil {
 		return "", err
 	}
 

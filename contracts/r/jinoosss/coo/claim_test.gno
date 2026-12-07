@@ -24,7 +24,7 @@ func TestClaim_Fixed(cur realm, t *testing.T) {
 	uassert.Equal(t, int64(1000), Claim(cross(cur), created, link1, bob, keeper, sig1BobKeeper, 0, ""))
 	uassert.Equal(t, bobBefore+1000, ugnotBalance(bob))
 	uassert.Equal(t, keeperBefore, ugnotBalance(keeper))
-	uassert.Equal(t, "card", LinkCard(created, link1), "the card stays after the claim")
+	uassert.Equal(t, "", LinkCard(created, link1), "the claim deletes the card")
 	uassert.Equal(t, "card", LinkCard(created, link2))
 	uassert.Equal(t, `{"pubKey":"`+link1+`","amount":"1000","sealed":"","claimed":true,"revoked":false,"shared":false,`+
 		`"recipient":"`+bob.String()+`","keeper":"`+keeper.String()+`","claimedAt":"`+strconv.FormatInt(blockTime(), 10)+`"}`,

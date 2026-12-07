@@ -15,14 +15,16 @@ import (
 // signature is the link key's ed25519 signature (128 hex chars)
 // over ClaimMessage(campaignID, recipient, keeper).
 // keeper is the account that submits the claim for the recipient, or the recipient itself.
-// The link's message card stays stored (LinkCard) and is echoed in the Claimed event.
+// The claim deletes the link's message card (a shared link keeps its single card),
+// so the VM refunds the card's storage deposit to the transaction signer;
+// the card is echoed in the Claimed event.
 //
 // When the submitter holds the keeper role, the claim also pays it the campaign's claim fee (ugnot).
 // A claim submitted by any other account (a recipient claiming with its own wallet) pays no fee:
 // the fee stays with the campaign and Close refunds it to the creator.
 //
 // The signed keeper must sign the transaction itself,
-// so the claim fee always reaches the keeper the link holder chose:
+// so the claim fee and the storage refund always reach the keeper the link holder chose:
 // a copy of its transaction submitted by anyone else is refused.
 // Fixed and sealed links are single use.
 // A shared link may be claimed by up to MaxClaims different recipients, once each,

@@ -17,9 +17,10 @@ import (
 // It is stored as given (base64url text, checked by the campaign package).
 //
 // The creator stores it (and pays its storage deposit) with AddLinks.
-// A claim leaves it in place, so the recipient can read it again;
-// revoking a link deletes its card, and Purge deletes the rest after close.
-// Only the creator revokes and purges, so the freed deposit goes back to the creator.
+// Claiming a single-use link deletes its card, and the VM refunds the freed deposit
+// to the claim's signer: a keeper earns it on top of the claim fee,
+// a recipient claiming directly gets it back against their own gas.
+// Revoking a link or purging a closed campaign deletes the rest, refunding the creator.
 // A shared link has one card, read by every recipient.
 //
 // Cards are packed cardGroupSize per tree entry:

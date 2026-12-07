@@ -38,7 +38,9 @@ jobs:
           go-version-file: keeper/go.mod
           cache-dependency-path: keeper/go.sum
       - run: go vet ./...
-      - run: go test ./...
+      - name: Tests (race detector)
+        run: go test ./... -race -count=1 -timeout 10m
+        timeout-minutes: 15
       - name: Known vulnerabilities reachable from the keeper (govulncheck)
         env:
           GOVULNCHECK_VERSION: v1.10.0

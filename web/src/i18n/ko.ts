@@ -450,7 +450,6 @@ export const ko: Messages = {
   'flow.why.register': "받는 사람이 선물을 받을 수 있도록 링크를 저장합니다.",
   'flow.why.done': "링크를 나눠 주거나 카드로 인쇄합니다.",
   'flow.cost': '비용 {amount}',
-  'flow.deposit': 'storage deposit 약 {amount}(돌려받음)',
   'flow.state.preparing': '준비 중…',
   'flow.state.walletTx': 'Adena를 확인하세요: 트랜잭션을 승인해 주세요.',
   'flow.state.walletSig': 'Adena를 확인하세요: 서명 요청을 승인해 주세요.',

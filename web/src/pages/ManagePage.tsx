@@ -18,7 +18,7 @@ import { useI18n } from '../i18n/react';
 import { formatUnits, parseUnits, toInputUnits } from '../lib/amount';
 import { groupAmounts, isTiers, tierTotals, toStoredTiers, type TierRow } from '../lib/tiers';
 import { maxMessageBytes, messageBytes, openCard, sealCard } from '../lib/card';
-import { activeLinks, addLinksGas, CALL_GAS, claimFees, cooCalls, DENOM, storagePerLink, hasOption, realmSpender, linksPerTx, linkUrl, serviceFee, topUpDeposit, topUpGas, type Campaign, type LinkState, type RealmConfig } from '../lib/coo';
+import { activeLinks, addLinksGas, CALL_GAS, claimFees, cooCalls, DENOM, hasOption, realmSpender, linksPerTx, linkUrl, serviceFee, topUpDeposit, topUpGas, type Campaign, type LinkState, type RealmConfig } from '../lib/coo';
 import { describeError } from '../lib/errors';
 import { deriveLink, isDerivedBy } from '../lib/linkKeys';
 import { download, LinkStore, toCsv, type StoredLink } from '../lib/linkStore';
@@ -637,15 +637,7 @@ export function ManagePage({ id }: { id: string }) {
           {tiers && pending.length === 0 && tierRows && (
             <TierPlanField rows={tierRows} onChange={setTierRows} info={info} remaining={remaining} unallocated={unallocated} unknown={unknownAmounts} fits={tierFits} />
           )}
-          <FlowSteps
-            steps={setupSteps}
-            site={site.origin}
-            cost={(step) =>
-              step.kind === 'register' && step.links && c.cardLen > 0 ? (
-                <p className="muted small">{tx('flow.deposit', { amount: <Gnot ugnot={storagePerLink(c.cardLen) * BigInt(step.links.to - step.links.from + 1)} /> })}</p>
-              ) : null
-            }
-          />
+          <FlowSteps steps={setupSteps} site={site.origin} />
           {busy && <Spinner label={busy} />}
           <div className="row gap-sm">
             <button className="btn btn-primary btn-lg" disabled={!!busy || !site.canonical || (tiers && pending.length === 0 && !tierFits)} onClick={() => void runSetup()}>

@@ -451,7 +451,6 @@ export const es: Messages = {
   'flow.why.register': "Guarda tus enlaces de regalo para que la gente pueda reclamarlos.",
   'flow.why.done': "Comparte los enlaces o imprime las tarjetas.",
   'flow.cost': 'Cuesta {amount}',
-  'flow.deposit': 'Depósito de almacenamiento de unos {amount}, reembolsable',
   'flow.state.preparing': 'Preparando…',
   'flow.state.walletTx': 'Revisa Adena: aprueba la transacción.',
   'flow.state.walletSig': 'Revisa Adena: aprueba la solicitud de firma.',

@@ -451,7 +451,6 @@ export const zh: Messages = {
   'flow.why.register': "保存你的礼物链接，让大家可以领取。",
   'flow.why.done': "分享链接或打印卡片。",
   'flow.cost': '费用 {amount}',
-  'flow.deposit': '存储押金约 {amount}（可退回）',
   'flow.state.preparing': '准备中…',
   'flow.state.walletTx': '请查看 Adena：批准这笔交易。',
   'flow.state.walletSig': '请查看 Adena：批准签名请求。',

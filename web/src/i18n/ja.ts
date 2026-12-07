@@ -451,7 +451,6 @@ export const ja: Messages = {
   'flow.why.register': "受け取れるように、ギフトリンクを保存します。",
   'flow.why.done': "リンクを配るか、カードを印刷します。",
   'flow.cost': '費用 {amount}',
-  'flow.deposit': 'ストレージデポジット約 {amount}（返金あり）',
   'flow.state.preparing': '準備中…',
   'flow.state.walletTx': 'Adena を確認してください: トランザクションを承認してください。',
   'flow.state.walletSig': 'Adena を確認してください: 署名リクエストを承認してください。',

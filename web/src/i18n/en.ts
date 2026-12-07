@@ -449,7 +449,6 @@ export const en = {
   'flow.why.register': "Saves your gift links so people can claim them.",
   'flow.why.done': "Share the links or print the cards.",
   'flow.cost': 'Costs {amount}',
-  'flow.deposit': 'Storage deposit about {amount}, refundable',
   'flow.state.preparing': 'Preparing…',
   'flow.state.walletTx': 'Check Adena: approve the transaction.',
   'flow.state.walletSig': 'Check Adena: approve the signature request.',

@@ -319,8 +319,8 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
 
 | 메서드·경로                                               | 설명                                                                                                                                                                                                                                  |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /healthz`                                            | 프로세스가 요청을 받는 동안 항상 **200**이다(liveness). 본문 `{status: ok\|low_balance, keeper, balance, minBalance, checkedAt, balanceError?, indexedHeight}`에 잔고 상태를 담는다. 릴리스 뒤 상태 확인과 재시작 정책에는 이것을 쓴다. |
-| `GET /readyz`                                             | 본문은 `/healthz`와 같다. 잔고가 `COO_MIN_BALANCE`보다 적으면(`status: low_balance`) **503**이다(claim을 받을 수 있는지). 로드밸런서가 claim 트래픽을 보낼지 정할 때 쓴다. |
+| `GET /healthz`                                            | 프로세스가 요청을 받는 동안 항상 **200**이다(liveness). 본문 `{status: ok\|low_balance\|balance_unknown, keeper, balance, minBalance, checkedAt, balanceError?, indexedHeight}`에 잔고 상태를 담는다. 릴리스 뒤 상태 확인과 재시작 정책에는 이것을 쓴다. |
+| `GET /readyz`                                             | 본문은 `/healthz`와 같다. 잔고가 `COO_MIN_BALANCE`보다 적거나(`status: low_balance`), dev가 아닌 체인에서 잔고를 `COO_BALANCE_FAILURES`번 연속으로 읽지 못하면(`status: balance_unknown`) **503**이다(claim을 받을 수 있는지). 로드밸런서가 claim 트래픽을 보낼지 정할 때 쓴다. |
 | `GET /v1/config`                                          | `{chainId, realm, keeper, minClaimFee, assets?, shared:{enabled, powBits, captchaSiteKey?}, features:{events}, relay}`를 반환한다. `minClaimFee`는 `COO_MIN_CLAIM_FEE`다(ugnot, 문자열. `"0"`이면 claim 수수료와 상관없이 받는다). 이 키퍼는 `claimFee`가 이 값 이상인 캠페인만 전달한다. `assets`는 `COO_ASSET_ALLOWLIST`를 켰을 때만 있고, 이 키퍼가 전달하는 자산 목록이다(없으면 모든 자산). shared 캠페인의 gatekeeper는 이 `keeper` 주소여야 하고, 그 주소가 realm에 키퍼로 등록돼 있어야 한다. `relay`는 `GET /v1/status`의 전달 상태 객체다. |
 | `GET /v1/status`                                          | 전달 상태 객체만 반환한다(아래 "전달 상태"). 이 키퍼가 지금 claim을 전달하는지, 아니라면 왜인지 알려 준다. 메모리에 있는 상태만 읽고, `Cache-Control: public, max-age=5`와 다른 엔드포인트와 같은 CORS 헤더를 붙여 보낸다. |
 | `GET /v1/challenge?campaignId=N`                          | `{challenge, bits, expiresAt}`. shared claim에 쓰는 PoW 문제다.                                                                                                                                                                       |
@@ -331,7 +331,7 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
 ### claim 처리 순서
 
 1. 형식을 검증한다. 수령인 주소의 bech32 checksum까지 확인한다. 수령인이 키퍼 자신이거나 coo realm 주소(realm 경로에서 gno와 같은 방식으로 유도)면 `invalid_argument`로 거절한다. realm은 자기 자신에게 선물을 보내지 않기 때문이다.
-2. 키퍼가 지금 claim을 전달하는지 확인한다. 키퍼 계정에 키퍼 role이 있고, 체인 gas price가 `COO_MAX_GAS_PRICE` 이하이고, 잔고가 `COO_MIN_BALANCE` 이상이고, 실패 차단기가 닫혀 있어야 한다. 아니면 `relay_paused`(503)와 그 이유로 거절한다(아래 "전달 상태"와 "체인 실패 예산").
+2. 키퍼가 지금 claim을 전달하는지 확인한다. 키퍼 계정에 키퍼 role이 있고, 체인 gas price가 `COO_MAX_GAS_PRICE` 이하이고, 잔고를 읽을 수 있고 `COO_MIN_BALANCE` 이상이고, 실패 차단기가 닫혀 있어야 한다. 아니면 `relay_paused`(503)와 그 이유로 거절한다(아래 "전달 상태"와 "체인 실패 예산").
 3. 서명을 로컬에서 검증한다(keeper는 자기 주소).
 4. challenge가 있으면 MAC, 만료, 이미 쓴 챌린지인지, PoW를 확인한다(체인 조회 없음).
 5. qeval로 캠페인을 읽고 확인한다.
@@ -344,18 +344,19 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
    - 이 키퍼가 gatekeeper인지
    - 남은 수량이 있는지
    - challenge가 있는지(없으면 `challenge_failed`)
-   - 캠페인의 시간당 구간이 차지 않았는지. 이미 claim을 `sharedClaimsPerHour`개 받았으면(`CampaignJSON`의 `windowClaims`와 `ConfigJSON` 비교) Turnstile 검사와 IP별 슬롯보다 먼저 `rate_limited`(429)와 구간이 끝나는 시각으로 거절한다. realm 설정은 캠페인 조회처럼 캐시하고, simulate가 현재 한도를 적용한다.
+   - 캠페인의 시간당 구간이 차지 않았는지. 이미 claim을 `sharedClaimsPerHour`개 받았으면(`CampaignJSON`의 `windowClaims`와 `ConfigJSON` 비교) challenge 사용 처리, Turnstile 검사, IP별 슬롯보다 먼저 `rate_limited`(429)와 구간이 끝나는 시각으로 거절한다. realm 설정은 캠페인 조회처럼 캐시하고, simulate가 현재 한도를 적용한다.
+   - challenge를 아직 쓰지 않았는지. 키퍼는 여기서 Turnstile 검사 전에 challenge를 사용 처리한다. 그래서 푼 challenge 하나로 Turnstile 검사는 한 번까지만 받고, 거절된 claim은 새 challenge가 필요하다
    - Turnstile 토큰이 유효한지(켰을 때)
 7. 링크가 있고 철회되지 않았는지 확인한다.
 8. 모드에 따라 확인한다.
    - fixed/sealed: 링크가 아직 claim되지 않았는지
    - sealed: `amount`·`salt`가 seal을 여는지. 아니면 `bad_signature`다. 다른 모드에서는 두 값을 무시한다.
-   - shared: `HasClaimed`가 false인지 확인한 뒤 challenge를 사용 처리하고 IP별 한도를 하나 쓴다.
+   - shared: `HasClaimed`가 false인지 확인한 뒤 IP별 한도를 하나 쓴다(challenge는 6단계에서 이미 사용 처리했다).
 9. 같은 링크(shared는 같은 수령인)에 동시에 들어온 요청은 거절한다.
 10. **시뮬레이션한다.**
     - 한도는 gas 40M(ugnot 선물, `COO_GAS_WANTED`) 또는 50M(GRC20 선물, `COO_GAS_WANTED_GRC20`)이다.
     - `COO_MAX_DEPOSIT`을 정하면 메시지마다 그 값을 storage deposit 상한으로 싣는다. 정하지 않으면 메시지에 상한을 싣지 않고 체인의 기본 deposit 한도가 적용된다. (GRC20 토큰을 처음 받는 주소는 토큰 realm에 약 0.2 GNOT를 쓴다. 그 deposit은 키퍼가 내고, 받는 사람은 잔고를 비워 돌려받는다.)
-    - 시뮬레이션이 실패하면 브로드캐스트하지 않는다. 그래서 **지금 커밋된 상태에서** 실패할 claim에는 키퍼가 gas를 쓰지 않는다.
+    - 시뮬레이션이 실패하면 브로드캐스트하지 않는다. 그래서 **지금 커밋된 상태에서** 실패할 claim에는 키퍼가 gas를 쓰지 않는다. claim 자체의 이유(realm 오류, 이 키퍼의 상한을 넘는 deposit이나 gas)로 시뮬레이션에서 거절된 claim은 그 링크(shared 캠페인은 수령인)를 30초 동안 붙잡아 둔다. 그동안 다시 보낸 claim은 시뮬레이션 없이 같은 오류와 남은 초를 받는다. 시뮬레이션 요청 자체가 실패하거나 키퍼 자신의 트랜잭션이 거부된 경우(잔고, 수수료, sequence)에는 아무것도 붙잡지 않는다.
     - 시뮬레이션은 mempool을 보지 못한다. 그래서 시뮬레이션을 통과한 claim도 체인에서 실패할 수 있다(같은 블록의 다른 tx가 링크를 먼저 claim함, 생성자가 캠페인을 멈춤 등). 체인에서 실패한 tx도 수수료는 전부 낸다. 이런 실패를 반복시키지 못하도록 키퍼는 실패한 claim을 잠시 붙잡아 둔다(아래 묶음 전송).
 11. 브로드캐스트한다. `gasWanted`는 시뮬레이션에서 쓴 gas + 20% + 0.5M이고, 한도를 넘지 않는다.
     - shared 모드의 IP별 사용 횟수는 claim이 확실히 실패했을 때만 되돌린다. 시간 초과처럼 결과를 모르는 경우에는 되돌리지 않는다.
@@ -369,7 +370,7 @@ claim tx에는 메시지와 무관한 고정 비용(서명 검증, 계정 처리
 - claim이 큐에서 나올 때마다, 들어올 때 체인을 읽지 않고 확인한 것을 다시 확인한다. 전달 상태(키퍼 role, gas price, 잔고, 실패 차단기), 그 claim의 캠페인과 생성자의 실패 예산, claim 종료 여유 시간이다. 더는 통과하지 못하는 claim은 그 오류로 응답하고 보내지 않는다.
 - 키퍼 role이 없거나 gas price가 `COO_MAX_GAS_PRICE`보다 높은 동안에는 큐의 claim을 붙잡아 둔다. 보내지도 응답하지도 않는다. 그 상태가 풀리면 나간다. 그 전에 요청의 `COO_CLAIM_TIMEOUT`이 다 되면 `relay_paused`와 그 이유로 응답하고, 그 claim은 보내지 않는다.
 - 메시지마다 시뮬레이션 한도를 따로 잡고, `COO_MAX_DEPOSIT`을 정했으면 storage deposit 상한도 싣는다. 묶음 전체 한도는 그 합이다.
-- claim 여러 개를 담은 tx가 실패하면(시뮬레이션에서, 또는 체인에서) 어느 claim 때문인지 tx가 알려 주지 않으므로, 그 claim들을 하나씩 따로 tx에 담아 보낸다. 그러면 claim마다 자기 결과를 받는다.
+- claim 여러 개를 담은 tx가 실패하면(시뮬레이션에서, 또는 체인에서) 어느 claim 때문인지 tx가 알려 주지 않으므로, 그 claim들을 하나씩 따로 tx에 담아 보낸다. 그러면 claim마다 자기 결과를 받는다. 그 tx마다 보내기 전에 큐에서 나올 때의 확인(전달 상태, 실패 예산, claim 종료 여유 시간)을 다시 한다. 실패한 묶음이 차단기를 열었거나 캠페인의 실패 예산을 다 썼을 수 있기 때문이다. 더는 통과하지 못하는 claim은 그 오류로 응답하고 보내지 않는다. 체인에서 실패한 묶음 뒤라면, 이렇게 거절된 claim도 아래의 포기한 claim처럼 혼자 시뮬레이션하고 붙잡아 둔다.
 - **체인에서 실패한 묶음**은 실패 차단기에 한 번 센다(그 수수료는 이미 냈다). 그리고 그 묶음에 있던 모든 캠페인의 claim을 10분 동안 tx 하나에 하나씩 보낸다. 그 뒤 혼자 보낸 claim 중 시뮬레이션에서 실패한 claim은 묶음 실패의 책임을 진다(그 캠페인과 생성자에 센다). 체인에서 실패한 claim은 자기 tx의 비용을 진다.
 - 자기 tx가 나가기 전에 요청을 포기한(연결이 끊기거나 시간이 초과된) claim은 보내지 않는다. 다만 묶음이 체인에서 실패한 뒤에는 그런 claim도 혼자 시뮬레이션한다. 실패하는 claim은 다른 claim처럼 세고 붙잡아 두고, 나머지도 1분 동안 붙잡아 둔 뒤에 뺀다. 다시 확인할 때 체인에 닿지 못한 claim도 1분 동안 붙잡아 둔다. 연결을 끊는다고 실패한 묶음의 claim을 바로 다시 시도할 수 있게 되지는 않는다.
 - **체인에서 실패한 claim**(DeliverTx 실패, 묶음이 체인에서 실패한 직후 혼자 시뮬레이션해도 실패한 claim)은 붙잡아 둔다.
@@ -421,7 +422,7 @@ claim tx에는 메시지와 무관한 고정 비용(서명 검증, 계정 처리
 | 필드 | 뜻 |
 | ---- | -- |
 | `ready` | 키퍼가 지금 claim을 전달하면 `true`다. |
-| `reason` | 전달할 때는 `""`다. 아니면 `no_keeper_role`, `gas_price_high`, `low_balance`, `paused`(실패 차단기가 열림) 중 먼저 해당하는 것이다. 지금 보낸 claim은 이 이유와 함께 `relay_paused`를 받는다. |
+| `reason` | 전달할 때는 `""`다. 아니면 `no_keeper_role`, `gas_price_high`, `low_balance`, `balance_unknown`(잔고를 `COO_BALANCE_FAILURES`번 연속으로 읽지 못함), `paused`(실패 차단기가 열림) 중 먼저 해당하는 것이다. 지금 보낸 claim은 이 이유와 함께 `relay_paused`를 받는다. |
 | `keeperRole` | 마지막 role 확인에서 키퍼 계정에 키퍼 role이 있었는지(첫 응답 전에는 `false`). |
 | `roleCheckedAt` | 마지막으로 응답을 받은 role 확인 시각. unix 초, 문자열(`"0"`: 아직 없음). |
 | `gasPrice` | 마지막으로 읽은 체인 gas price. 1000 gas당 ugnot, 10진 문자열(`"0"`: 아직 없음). |
@@ -430,8 +431,8 @@ claim tx에는 메시지와 무관한 고정 비용(서명 검증, 계정 처리
 
 - **키퍼 role**: 키퍼는 시작할 때와 `COO_ROLE_INTERVAL`(60초)마다 realm에 `IsKeeper(<keeper address>)`를 묻는다. role이 없으면 realm은 claim 수수료를 주지 않고 gatekeeper로도 받지 않으므로, role을 다시 받을 때까지 claim을 전달하지 않는다. 새 claim은 `relay_paused`(이유 `no_keeper_role`)를 받고, 큐의 claim은 붙잡아 둔다. role을 잃은 때와 다시 받은 때를 로그에 남기고 `COO_ALERT_WEBHOOK_URL`로 알린다.
 - **gas price**: 키퍼는 시작할 때와 `COO_GAS_PRICE_INTERVAL`(10초)마다 체인 gas price를 읽는다. 이 값이 `COO_MAX_GAS_PRICE`(기본 1000 gas당 5 ugnot)보다 높은 동안 새 claim은 `relay_paused`(이유 `gas_price_high`)를 받고, 큐의 claim은 상한 이하로 돌아올 때까지 붙잡아 둔다. 각 tx의 수수료는 `COO_GAS_FEE=auto`에서 설명한 대로 상한을 적용해 계산한다.
-- **잔고**: `COO_MIN_BALANCE`보다 적으면 새 claim은 `relay_paused`(이유 `low_balance`)를 받고, 큐의 claim도 큐에서 나올 때 같은 응답을 받는다.
-- 체인에 닿지 못한 확인은 마지막 응답을 그대로 둔다. 첫 응답 전에는 아무것도 붙잡지 않는다.
+- **잔고**: `COO_MIN_BALANCE`보다 적으면 새 claim은 `relay_paused`(이유 `low_balance`)를 받고, 큐의 claim도 큐에서 나올 때 같은 응답을 받는다. 키퍼는 `COO_BALANCE_INTERVAL`마다 잔고를 읽고, 네이티브 `ugnot` 코인만 센다(realm이 발행한 코인은 이름이 무엇이든 다른 denom이다). 확인이 `COO_BALANCE_FAILURES`번(기본 3번) 연속으로 실패하면 잔고를 알 수 없는 것으로 본다. dev가 아닌 체인에서는 확인이 다시 성공할 때까지 새 claim과 큐의 claim이 `relay_paused`(이유 `balance_unknown`)를 받고, `COO_ALERT_WEBHOOK_URL`로 알린다. dev 체인에서는 경고만 남긴다.
+- 체인에 닿지 못한 role·gas price 확인은 마지막 응답을 그대로 둔다. 첫 응답 전에는 아무것도 붙잡지 않는다. 잔고 확인은 `COO_BALANCE_FAILURES`번 연속으로 실패할 때까지 마지막 응답을 그대로 둔다.
 
 ### shared QR 봇 방어
 
@@ -440,6 +441,7 @@ claim tx에는 메시지와 무관한 고정 비용(서명 검증, 계정 처리
   - 서버에 상태를 저장하지 않는다. 5분 뒤 만료되고 한 번만 쓸 수 있다.
   - 키퍼는 체인을 조회하기 전에 MAC, 만료, 사용 여부, PoW부터 확인한다. 위조하거나 이미 쓴 챌린지를 다시 보낸 요청은 RPC와 Turnstile을 쓰지 않고 거절한다.
   - challenge가 없는 shared claim과 Turnstile을 통과하지 못한 claim은 캠페인 조회 한 번 뒤에 거절한다. 링크·수령인 조회(`LinkJSON`, `HasClaimed`)는 이 검사를 통과한 뒤에만 한다.
+  - challenge는 Turnstile 검사 바로 전에 사용 처리하고, 그 뒤 claim이 어떻게 되든 되돌리지 않는다. 그래서 푼 challenge 하나로 Turnstile 검사는 한 번까지만 받고, 클라이언트는 시도마다 새 challenge를 쓴다. IP별 횟수는 그 뒤(`HasClaimed` 확인 뒤)에야 쓰고, claim이 확실히 실패했을 때만 되돌린다.
 - **PoW**: `sha256("coo:pow:v1|<challenge>|<recipient>|<nonce>")`의 앞 `bits`개 비트가 0이 되는 nonce를 찾는다.
   - 기본 18비트로, 브라우저에서 1초 미만이 걸린다.
   - 수령인 주소에 묶여 있어서 푼 결과를 다른 주소에 재사용할 수 없다.
@@ -452,7 +454,7 @@ claim tx에는 메시지와 무관한 고정 비용(서명 검증, 계정 처리
 
 ### 에러
 
-에러 본문은 `{"error":{"code","message","reason?"}}`다. `reason`은 `relay_paused`일 때만 있고, `no_keeper_role`, `gas_price_high`, `low_balance`, `paused` 중 하나다.
+에러 본문은 `{"error":{"code","message","reason?"}}`다. `reason`은 `relay_paused`일 때만 있고, `no_keeper_role`, `gas_price_high`, `low_balance`, `balance_unknown`, `paused` 중 하나다.
 
 | HTTP | code                                               |
 | ---- | -------------------------------------------------- |
@@ -466,7 +468,7 @@ claim tx에는 메시지와 무관한 고정 비용(서명 검증, 계정 처리
 | 502  | `chain_error`                                      |
 | 503  | `unavailable`, `halted`, `relay_paused`            |
 
-`rate_limited`(429)는 IP별 요청 한도, shared 캠페인의 IP별 claim 한도, 체인에서 실패한 링크·수령인의 1분 대기, 그리고 이번 시간의 claim을 다 받은 shared 캠페인(realm의 `sharedClaimsPerHour`. realm이 claim을 `rate_limited`로 거부할 때도)에 쓴다. `claim_in_progress`(409)는 같은 링크의 claim이 처리 중이거나, 직전 claim의 결과를 아직 모를 때(1분) 쓴다. `relay_paused`(503)는 키퍼가 claim을 전달하지 않는 동안(이유 `no_keeper_role`, `gas_price_high`, `low_balance`, 그리고 실패 차단기가 열린 동안 `paused`)과, 체인 실패 예산에 걸린 캠페인·생성자의 claim(이유 `paused`)에 쓴다. 오류 메시지는 자기 지갑으로 받으라고 안내한다(shared 캠페인은 나중에 다시 시도하라고 한다). `inactive`(409)는 claim 기간이 `COO_CLAIM_END_MARGIN` 안에 끝나는 캠페인에도 쓴다.
+`rate_limited`(429)는 IP별 요청 한도, shared 캠페인의 IP별 claim 한도, 체인에서 실패한 링크·수령인의 1분 대기, 그리고 이번 시간의 claim을 다 받은 shared 캠페인(realm의 `sharedClaimsPerHour`. realm이 claim을 `rate_limited`로 거부할 때도)에 쓴다. `claim_in_progress`(409)는 같은 링크의 claim이 처리 중이거나, 직전 claim의 결과를 아직 모를 때(1분) 쓴다. `relay_paused`(503)는 키퍼가 claim을 전달하지 않는 동안(이유 `no_keeper_role`, `gas_price_high`, `low_balance`, `balance_unknown`, 그리고 실패 차단기가 열린 동안 `paused`)과, 체인 실패 예산에 걸린 캠페인·생성자의 claim(이유 `paused`)에 쓴다. 오류 메시지는 자기 지갑으로 받으라고 안내한다(shared 캠페인은 나중에 다시 시도하라고 한다). `inactive`(409)는 claim 기간이 `COO_CLAIM_END_MARGIN` 안에 끝나는 캠페인에도 쓴다.
 
 ### 환경변수
 

@@ -105,7 +105,7 @@ Run one keeper process per key: the account sequence, in-flight claims, rate lim
 | `COO_TRUSTED_PROXIES` | (none: every direct peer) | Proxy IPs or CIDRs (comma-separated). Only requests from them have their forwarded address used, and `X-Forwarded-For` is read from the right, skipping these hops. With two proxy tiers, list both. | The proxy's addresses (`127.0.0.1/32,::1/128` for a proxy on the same host). |
 | `COO_CLIENT_IP_HEADER` | (none: `X-Forwarded-For`) | A header the trusted proxy sets to the client address. Used only with `COO_TRUST_PROXY=true`. | Only when nothing but the trusted proxy can reach the keeper. |
 | `COO_RATE_LIMIT_PER_MIN` | `30` | `GET /v1/challenge` and `POST /v1/claims` per client per minute (token bucket; `0`: off). `make keeper` runs with 600. | Default. |
-| `COO_READ_RATE_LIMIT_PER_MIN` | `300` | Event reads and stream connections per client per minute (token bucket; `0`: off). Each limiter keeps at most 100,000 clients. | Default. |
+| `COO_READ_RATE_LIMIT_PER_MIN` | `300` | Event reads and stream connections per client per minute (token bucket; `0`: off). Each limiter keeps at most 100,000 clients; when they are all in use, a new client shares an allowance of 4 times the limit with its network (IPv4 /24, IPv6 /32). | Default. |
 | `COO_MAX_STREAMS` / `COO_MAX_STREAMS_PER_IP` | `2000` / `4` | Concurrent event streams (SSE) in total and per client. `0` uses the default. | Default. |
 | `COO_IPV6_48_FACTOR` | `8` | The /64s of one IPv6 /48 together get this many times each per-client limit (requests, shared claims, streams). `0` turns the /48 tier off. | Default. |
 | `COO_CLAIM_TIMEOUT` | `90s` | Total time for one claim request (chain reads, queue, sending). Each transaction also has 60 s from leaving the queue. | Default. |
@@ -125,7 +125,7 @@ The proxy must pass the client address in `X-Forwarded-For` (or the header named
 | `COO_CHALLENGE_BIND_IP` | `false` | Tie a challenge to the client network that fetched it. Phones that switch networks must start over. | Optional. |
 | `COO_POW_BITS` | `18` | Proof-of-work difficulty in bits (`0` means 18; above 32 is refused). | Default. |
 | `COO_SHARED_PER_IP` / `COO_SHARED_IP_WINDOW` | `3` / `24h` | Shared claims per client per campaign within the window (`0`: no limit). | Default. |
-| `COO_DATA_DIR` | (none: memory only) | pebble store for indexed events and the cursor, used challenges, per-client claim counts and the challenge secret. Required off the dev chain while `COO_SHARED=true`. One keeper per directory; deleting it only re-indexes the backfill window. | Set it, on persistent storage readable only by the keeper. |
+| `COO_DATA_DIR` | (none: memory only) | pebble store for indexed events and the cursor, used challenges, per-client claim counts and the challenge secret. Required off the dev chain while `COO_SHARED=true`. One keeper per directory; deleting it only re-indexes the backfill window. At startup the keeper sets the directory (and any directory in it) to 0700 and its files to 0600, and creates its own files 0600; off the dev chain it does not start when the directory stays open to others. | Set it, on persistent storage readable only by the keeper. |
 
 ### Claim costs and relaying
 
@@ -135,7 +135,7 @@ The proxy must pass the client address in `X-Forwarded-For` (or the header named
 | `COO_MAX_GAS_PRICE` | `5` | Highest chain gas price, in ugnot per 1000 gas (`3`, `2.5`), at which the keeper sends; `0` removes the cap. The keeper reads the gas price every `COO_GAS_PRICE_INTERVAL`. Above the cap new claims get `relay_paused` (reason `gas_price_high`) and queued claims wait until the price is back at or under it, or until their request times out; recipients can claim with their own wallet meanwhile. | Set it so a lone claim (gasWanted × gas price × 1.2; a single-use ugnot claim uses about 27M gas) stays below what it earns: the claim fee of the campaigns it relays, plus the card refund of a single-use link. |
 | `COO_MIN_CLAIM_FEE` | `0` (any fee) | Refuse campaigns whose `claimFee` (ugnot) is lower, with `fee_too_low`; recipients claim with their own wallet. | The lowest claim fee that still repays a lone claim at your `COO_MAX_GAS_PRICE`. |
 | `COO_ASSET_ALLOWLIST` | (none: every asset) | GRC20 token keys this keeper relays (comma-separated); ugnot always. Others get `asset_not_served`. | List only tokens that are scarce to their holders, never one with a faucet or cheap supply (see "Economics"). |
-| `COO_BATCH_MAX` | `2` | Claims per transaction (1–50; `1`: no batching). When a transaction of several claims fails, in simulation or on chain, its claims are sent again one per transaction. | Default. |
+| `COO_BATCH_MAX` | `2` | Claims per transaction (1–50; `1`: no batching). When a transaction of several claims fails, in simulation or on chain, its claims are sent again one per transaction, each checked again first (relay status, failure budget, claim end margin). | Default. |
 | `COO_MAX_DEPOSIT` | (none: the chain's default) | Storage deposit cap per claim message, a positive amount of ugnot (`1000000ugnot`); any other value stops the keeper. Unset, claim messages carry no cap and the chain's default deposit limit applies. | An operating choice that depends on how the deployment is run: which assets it relays and how much storage deposit the keeper may put up per claim. For example, an address receiving a GRC20 token for the first time makes the keeper lock about 0.2 GNOT in the token realm. |
 | `COO_CLAIM_END_MARGIN` | `30s` | Claims of a campaign whose claim period ends within this margin are refused with `inactive`, on arrival and again when they leave the queue: sent that late, a claim can pass simulation and still reach a block after the end. `0s` turns it off. | Default. |
 | `COO_GAS_WANTED` / `COO_GAS_WANTED_GRC20` | `40000000` / `50000000` | Gas cap per ugnot / GRC20 claim, not what a claim costs. The keeper asks for the simulated gas + 20% + 0.5M within this cap, and the chain charges the fee for all of it, used or not. | Default. |
@@ -157,9 +157,10 @@ The defaults suit production; the counts live in memory and start over on restar
 | -------- | ------- | ------- | ---------- |
 | `COO_MIN_BALANCE` | `1000000` (1 GNOT) | Below this balance claims get `relay_paused` (reason `low_balance`) and `/readyz` answers 503 (`/healthz` stays 200). `0` turns it off. | At least the default; raise it to cover a busy hour of gas. |
 | `COO_BALANCE_INTERVAL` | `30s` | How often the balance is checked. | Default. |
+| `COO_BALANCE_FAILURES` | `3` | Failed balance checks in a row after which the balance counts as unreadable (1–100). Off the dev chain claims then get `relay_paused` (reason `balance_unknown`) and `/readyz` answers 503 (`status: balance_unknown`) until a check succeeds; on the dev chain the keeper only warns. Only the native `ugnot` coin counts as the balance. | Default. |
 | `COO_ROLE_INTERVAL` | `60s` | How often the keeper checks that its account holds the keeper role (`IsKeeper`). Without it new claims get `relay_paused` (reason `no_keeper_role`) and queued claims wait until the role is back. Must be above 0. | Default. |
 | `COO_GAS_PRICE_INTERVAL` | `10s` | How often the keeper reads the chain gas price for `COO_MAX_GAS_PRICE`. Must be above 0. | Default. |
-| `COO_ALERT_WEBHOOK_URL` | (none) | Webhook for low balance, recovery, an open breaker, and the keeper role lost or back (body `{"text","content"}`: Slack and Discord formats). A low balance alerts again every 6 hours. | Set it; treat it as a secret. |
+| `COO_ALERT_WEBHOOK_URL` | (none) | Webhook for low balance, a balance that cannot be read, recovery, an open breaker, and the keeper role lost or back (body `{"text","content"}`: Slack and Discord formats). A low or unreadable balance alerts again every 6 hours. | Set it; treat it as a secret. |
 
 ### Event indexer
 
@@ -181,6 +182,7 @@ Off the dev chain the keeper does not start when:
 - `COO_SHARED=true` without Turnstile or without `COO_DATA_DIR` (the test-only `COO_SHARED_ALLOW_NO_CAPTCHA=true` lets both pass);
 - Turnstile is on and no site host is known (`COO_TURNSTILE_HOSTNAMES=*`, or `COO_CORS_ORIGINS=*` without it);
 - `COO_CHALLENGE_SECRET` is shorter than 32 bytes;
+- `COO_DATA_DIR` cannot be made private to the keeper's user (directory 0700, files 0600);
 - `COO_TRUST_PROXY=true` or `COO_CLIENT_IP_HEADER` is set without `COO_TRUSTED_PROXIES` while `COO_KEEPER_ADDR` is not loopback.
 
 The dev chain allows them (some log a warning). On every chain a mnemonic without an explicit `COO_CHAIN_ID` stops the keeper.

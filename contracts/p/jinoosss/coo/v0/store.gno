@@ -10,9 +10,13 @@ import (
 )
 
 const (
-	// shardAbove: campaigns with more possible links than this spread their link keys and claimants
-	// over several buckets to keep each one small.
-	shardAbove int64 = 500
+	// Campaigns spread their link keys and claimants over buckets as they grow,
+	// so the bucket a claim rewrites stays near 128 keys:
+	// one bucket up to shallowShardsAbove gifts,
+	// 16 link buckets (first hex char) and 32 claimant sets up to deepShardsAbove,
+	// then 256 link buckets (first two hex chars).
+	shallowShardsAbove int64 = 128
+	deepShardsAbove    int64 = 2048
 	// MaxPageSize bounds every listing.
 	MaxPageSize = 100
 	// maxInt64 bounds a reserve.
@@ -64,9 +68,7 @@ func (s *Store) Open(c *campaign.Campaign) uint64 {
 	fault.Invariant(c != nil, "nil campaign")
 	fault.Invariant(c.Pot > 0 && c.GiftReserve == c.Pot && !c.Closed, "campaign reserve mismatch")
 
-	if c.MaxClaims > shardAbove {
-		c.MarkSharded()
-	}
+	c.SetShardDepth(shardDepthFor(c.MaxClaims))
 
 	id := s.campaigns.insert(c)
 	s.claimants.prepare(c)
@@ -85,13 +87,29 @@ func (s *Store) TopUp(c *campaign.Campaign, addedClaims, addedPot, now int64) {
 	c.ApplyTopUp(addedClaims, addedPot, now)
 	s.cards.AddSlots(c, previousMaxClaims, c.MaxClaims)
 
-	if !c.Sharded && c.MaxClaims > shardAbove {
-		c.MarkSharded()
-		s.links.reshard(c)
-		s.claimants.reshard(c)
+	if depth := shardDepthFor(c.MaxClaims); depth > c.ShardDepth {
+		previous := c.ShardDepth
+		c.SetShardDepth(depth)
+		s.links.reshard(c, previous)
+
+		if previous == 0 {
+			s.claimants.reshard(c)
+		}
 	}
 
 	s.reserves.Change(c.Asset, addedPot)
+}
+
+// shardDepthFor is the shard depth of a campaign of maxClaims gifts (see shallowShardsAbove).
+func shardDepthFor(maxClaims int64) int {
+	switch {
+	case maxClaims > deepShardsAbove:
+		return 2
+	case maxClaims > shallowShardsAbove:
+		return 1
+	default:
+		return 0
+	}
 }
 
 // Extend moves the deadline (see Campaign.Extend).

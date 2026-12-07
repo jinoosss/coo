@@ -445,10 +445,11 @@ func (c *Campaign) AssignID(id uint64) {
 	c.ID = id
 }
 
-// MarkSharded records that storage split the campaign's links and claimants into shards.
-// Sharding never reverts.
-func (c *Campaign) MarkSharded() {
-	c.Sharded = true
+// SetShardDepth records how storage spreads the campaign's links and claimants.
+// The depth only grows.
+func (c *Campaign) SetShardDepth(depth int) {
+	fault.Invariant(depth >= c.ShardDepth, "shard depth cannot shrink")
+	c.ShardDepth = depth
 }
 
 // MarkPurged records that storage deleted the closed campaign's links, claimants and cards.

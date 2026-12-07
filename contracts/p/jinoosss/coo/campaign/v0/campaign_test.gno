@@ -243,7 +243,7 @@ func TestNewBuildsCampaign(t *testing.T) {
 	expectInt(t, 10, created.GiftReserve)
 	expectInt(t, startTime, created.CreatedAt)
 	expectInt(t, startTime+3600, created.ClaimEnd)
-	expectTrue(t, !created.Sharded && !created.Paused && !created.Closed && !created.Purged, "a fresh campaign")
+	expectTrue(t, created.ShardDepth == 0 && !created.Paused && !created.Closed && !created.Purged, "a fresh campaign")
 	expectInt(t, 0, created.LinkCount+created.RevokedCount+created.ClaimedCount+created.ClaimedAmount)
 }
 

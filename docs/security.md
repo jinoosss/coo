@@ -155,7 +155,7 @@ A shared QR's secret is public by design, so anyone can produce a valid signatur
 - **Admin powers never reach campaign funds.** The admin and governance set creation permissions, fees, card size, the keeper list and the halt; the admin alone sets the fee collector and sweeps. `Sweep` can move only what the realm holds **beyond** the open campaigns' reserves.
 - **The halt keeps every exit open.** It stops claims, link registration, top-ups and creation; Close, Purge, RevokeLink, Extend, SetPaused, SetGatekeeper and Sweep keep working.
 - **Addresses are lowercase only.** The realm compares addresses as strings and refuses uppercase bech32, so one account cannot appear under two spellings.
-- Calls that take no deposit refuse attached coins (`payment`), and deposits must match exactly.
+- Calls that take no deposit never read attached coins, so the chain rejects such a transaction. Deposits must match exactly and come from a direct MsgCall (`payment` otherwise).
 
 ### Platform authority
 

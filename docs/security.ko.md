@@ -155,7 +155,7 @@ shared QR의 비밀값은 원래 공개이므로 누구나 유효한 서명을 �
 - **admin 권한은 캠페인 자금에 닿지 않는다.** admin과 governance는 생성 권한, 수수료, 카드 크기, 키퍼 목록, halt를 정하고, 수수료 수령 주소 지정과 `Sweep`은 admin만 한다. `Sweep`은 realm이 가진 것 중 열린 캠페인의 예치 합계를 **넘는** 몫만 옮길 수 있다.
 - **halt는 모든 출구를 열어 둔다.** claim, 링크 등록, top-up, 생성을 멈추지만 Close, Purge, RevokeLink, Extend, SetPaused, SetGatekeeper, Sweep은 계속 동작한다.
 - **주소는 소문자만 받는다.** realm은 주소를 문자열로 비교하고 대문자 bech32를 거절한다. 그래서 한 계정이 두 가지 표기로 나타날 수 없다.
-- deposit을 받지 않는 호출은 coin을 붙이면 거절하고(`payment`), deposit은 정확히 맞아야 한다.
+- deposit을 받지 않는 호출은 첨부한 coin을 읽지 않으므로 체인이 그 트랜잭션을 거절한다. deposit은 정확히 맞아야 하고 직접 MsgCall이어야 한다(아니면 `payment`).
 
 ### 플랫폼 권한
 

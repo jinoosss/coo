@@ -1,0 +1,10 @@
+# gitleaks settings (.github/workflows/secret-scan.yml).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public dev accounts and test fixtures"
+paths = [
+  # Mnemonics of the local dev chain, public on purpose (README, "Notes").
+  '''^config/dev-accounts\.json$''',
+]

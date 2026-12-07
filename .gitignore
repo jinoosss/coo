@@ -1,0 +1,16 @@
+.data/
+node_modules/
+dist/
+bin/
+*.local
+.env.local
+.DS_Store
+# Local secrets (keeper mnemonics etc.); commit only the .example files.
+*.env.local
+.env.*.local
+*.local.*
+# …except the committed templates (e.g. config/dev-gnoswap.env.local.example).
+!*.example
+# Cloudflare wrangler state and local Worker secrets
+.wrangler/
+.dev.vars*

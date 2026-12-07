@@ -83,7 +83,6 @@ export interface RealmConfig {
   realm: string;
   address: string;
   chainId: string;
-  admin: string;
   halted: boolean;
   openCreation: boolean;
   /** ugnot per CreateCampaign, paid to the Coo treasury. */
@@ -197,7 +196,6 @@ export class CooReader {
       realm: str(r, 'realm'),
       address: str(r, 'address'),
       chainId: str(r, 'chainId'),
-      admin: str(r, 'admin'),
       halted: r.halted === true,
       openCreation: r.openCreation === true,
       campaignFee: big(r, 'campaignFee'),

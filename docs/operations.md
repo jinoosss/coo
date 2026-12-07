@@ -132,11 +132,12 @@ The proxy must pass the client address in `X-Forwarded-For` (or the header named
 | Variable | Default | Meaning | Production |
 | -------- | ------- | ------- | ---------- |
 | `COO_GAS_FEE` | `auto` | `auto` prices each transaction at the chain gas price × 1.2 and honours `COO_MAX_GAS_PRICE`. A fixed amount (`50000ugnot`) is paid per transaction whatever its gas, ignores `COO_MAX_GAS_PRICE` and must still meet the chain's minimum for a full batch. | `auto`. |
-| `COO_MAX_GAS_PRICE` | (none: no cap) | Highest chain gas price, in ugnot per 1000 gas (`3`, `2.5`), at which the keeper sends. Above it claims get `unavailable` and recipients claim with their own wallet. | Set it so a lone claim (gasWanted × gas price × 1.2; a single-use ugnot claim uses about 27M gas) stays below what it earns: the claim fee of the campaigns it relays, plus the card refund of a single-use link. |
+| `COO_MAX_GAS_PRICE` | `5` | Highest chain gas price, in ugnot per 1000 gas (`3`, `2.5`), at which the keeper sends; `0` removes the cap. The keeper reads the gas price every `COO_GAS_PRICE_INTERVAL`. Above the cap new claims get `relay_paused` (reason `gas_price_high`) and queued claims wait until the price is back at or under it, or until their request times out; recipients can claim with their own wallet meanwhile. | Set it so a lone claim (gasWanted × gas price × 1.2; a single-use ugnot claim uses about 27M gas) stays below what it earns: the claim fee of the campaigns it relays, plus the card refund of a single-use link. |
 | `COO_MIN_CLAIM_FEE` | `0` (any fee) | Refuse campaigns whose `claimFee` (ugnot) is lower, with `fee_too_low`; recipients claim with their own wallet. | The lowest claim fee that still repays a lone claim at your `COO_MAX_GAS_PRICE`. |
 | `COO_ASSET_ALLOWLIST` | (none: every asset) | GRC20 token keys this keeper relays (comma-separated); ugnot always. Others get `asset_not_served`. | List only tokens that are scarce to their holders, never one with a faucet or cheap supply (see "Economics"). |
-| `COO_BATCH_MAX` | `8` | Claims per transaction (1–50; `1`: no batching). | Default. |
-| `COO_MAX_DEPOSIT` | `1000000ugnot` | Storage deposit cap per claim message. | Default. |
+| `COO_BATCH_MAX` | `2` | Claims per transaction (1–50; `1`: no batching). When a transaction of several claims fails, in simulation or on chain, its claims are sent again one per transaction. | Default. |
+| `COO_MAX_DEPOSIT` | (none: the chain's default) | Storage deposit cap per claim message, a positive amount of ugnot (`1000000ugnot`); any other value stops the keeper. Unset, claim messages carry no cap and the chain's default deposit limit applies. | An operating choice that depends on how the deployment is run: which assets it relays and how much storage deposit the keeper may put up per claim. For example, an address receiving a GRC20 token for the first time makes the keeper lock about 0.2 GNOT in the token realm. |
+| `COO_CLAIM_END_MARGIN` | `30s` | Claims of a campaign whose claim period ends within this margin are refused with `inactive`, on arrival and again when they leave the queue: sent that late, a claim can pass simulation and still reach a block after the end. `0s` turns it off. | Default. |
 | `COO_GAS_WANTED` / `COO_GAS_WANTED_GRC20` | `40000000` / `50000000` | Gas cap per ugnot / GRC20 claim, not what a claim costs. The keeper asks for the simulated gas + 20% + 0.5M within this cap, and the chain charges the fee for all of it, used or not. | Default. |
 
 ### On-chain failure budget
@@ -154,9 +155,11 @@ The defaults suit production; the counts live in memory and start over on restar
 
 | Variable | Default | Meaning | Production |
 | -------- | ------- | ------- | ---------- |
-| `COO_MIN_BALANCE` | `1000000` (1 GNOT) | Below this balance claims get `keeper_low_balance` and `/readyz` answers 503 (`/healthz` stays 200). `0` turns it off. | At least the default; raise it to cover a busy hour of gas. |
+| `COO_MIN_BALANCE` | `1000000` (1 GNOT) | Below this balance claims get `relay_paused` (reason `low_balance`) and `/readyz` answers 503 (`/healthz` stays 200). `0` turns it off. | At least the default; raise it to cover a busy hour of gas. |
 | `COO_BALANCE_INTERVAL` | `30s` | How often the balance is checked. | Default. |
-| `COO_ALERT_WEBHOOK_URL` | (none) | Webhook for low balance, recovery and an open breaker (body `{"text","content"}`: Slack and Discord formats). A low balance alerts again every 6 hours. | Set it; treat it as a secret. |
+| `COO_ROLE_INTERVAL` | `60s` | How often the keeper checks that its account holds the keeper role (`IsKeeper`). Without it new claims get `relay_paused` (reason `no_keeper_role`) and queued claims wait until the role is back. Must be above 0. | Default. |
+| `COO_GAS_PRICE_INTERVAL` | `10s` | How often the keeper reads the chain gas price for `COO_MAX_GAS_PRICE`. Must be above 0. | Default. |
+| `COO_ALERT_WEBHOOK_URL` | (none) | Webhook for low balance, recovery, an open breaker, and the keeper role lost or back (body `{"text","content"}`: Slack and Discord formats). A low balance alerts again every 6 hours. | Set it; treat it as a secret. |
 
 ### Event indexer
 
@@ -183,12 +186,12 @@ Off the dev chain the keeper does not start when:
 The dev chain allows them (some log a warning). On every chain a mnemonic without an explicit `COO_CHAIN_ID` stops the keeper.
 
 - Booleans (`COO_TRUST_PROXY`, `COO_INDEXER`, `COO_SHARED`, `COO_CHALLENGE_BIND_IP`, `COO_SHARED_ALLOW_NO_CAPTCHA`) use Go's `strconv.ParseBool` (`true`/`false`, `1`/`0`, …); any other value stops the keeper. Empty means the default.
-- A negative count or duration, or a gas cap of 0 or less, stops the keeper.
+- A negative count or duration, or a gas cap of 0 or less, stops the keeper. So does a `COO_MAX_DEPOSIT` that is not a positive amount of ugnot.
 - `COO_CLOSE_INTERVAL`, `COO_CLOSE_GRACE`, `COO_GAS_WANTED_CLOSE` and `COO_MIN_CARD_LEN` are no longer read; if set, the keeper logs a notice and ignores them.
 
 ### Keeper role
 
-The keeper's account must hold the keeper role (`GrantRole(1, <keeper address>)`, section 1). Without it the realm pays it no claim fee and it cannot be a shared campaign's gatekeeper; the keeper logs a warning at startup but still runs. List its URL with `RegisterKeeper` so clients find it, and check that `https://keeper.example/v1/config` reports the same `realm` and `keeper` address.
+The keeper's account must hold the keeper role (`GrantRole(1, <keeper address>)`, section 1). Without it the realm pays it no claim fee and it cannot be a shared campaign's gatekeeper, so the keeper relays no claims: it checks the role at startup and every `COO_ROLE_INTERVAL`, answers new claims with `relay_paused` (reason `no_keeper_role`) and holds queued ones until the role is granted again, and alerts when the role goes and comes back. `GET /v1/status` shows the current state. List its URL with `RegisterKeeper` so clients find it, and check that `https://keeper.example/v1/config` reports the same `realm` and `keeper` address.
 
 ### Economics
 

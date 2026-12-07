@@ -128,7 +128,7 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 
 ### Through the keeper
 
-The keeper never holds link secrets and has no power over funds. Before it spends gas it checks, in order: the request format (including the recipient's bech32 checksum), its balance and the failure budget, the signature (locally), the PoW challenge, the campaign (its claim fee against `COO_MIN_CLAIM_FEE`; for a shared campaign, its hourly limit), and the link. It simulates every claim and broadcasts only claims that pass. See [interfaces.md](interfaces.md), "Claim processing order".
+The keeper never holds link secrets and has no power over funds. Before it spends gas it checks, in order: the request format (including the recipient's bech32 checksum), its relay status (keeper role, gas price, balance) and the failure budget, the signature (locally), the PoW challenge, the campaign (its claim fee against `COO_MIN_CLAIM_FEE`; for a shared campaign, its hourly limit), and the link. It simulates every claim and broadcasts only claims that pass. See [interfaces.md](interfaces.md), "Claim processing order".
 
 Regular links **do not require trusting the keeper**: if it is down, refuses a token, or misbehaves, the recipient claims with their own wallet.
 
@@ -241,5 +241,5 @@ The manage and print pages open only for the campaign creator, after the wallet 
 - Set `VITE_SITE_ORIGIN` to the canonical domain.
 - Run the keeper with `COO_DATA_DIR`, Turnstile, trusted proxies and secrets only the keeper can read ([operations.md](operations.md)).
 - Restrict relayed tokens with `COO_ASSET_ALLOWLIST`; watch `COO_MIN_BALANCE` alerts.
-- Keep the keeper role on the keeper's account (the keeper warns at startup without it): without the role its claims pay it no fee, and it cannot gatekeep shared QRs.
+- Keep the keeper role on the keeper's account: without the role its claims pay it no fee and it cannot gatekeep shared QRs, so the keeper relays no claims until the role is back, and alerts.
 - Grant `treasury_manager` to a key other than the admin's, and guard the admin key.

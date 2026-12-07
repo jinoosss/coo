@@ -67,8 +67,8 @@ func TestLoad_MnemonicGuard(t *testing.T) {
 
 func TestLoad_AssetAllowlistAndGasPriceCap(t *testing.T) {
 	c, err := Load()
-	if err != nil || c.AssetAllowlist != nil || c.MaxGasPrice != nil {
-		t.Fatalf("defaults: every asset, no cap: %+v %v", c, err)
+	if err != nil || c.AssetAllowlist != nil || c.MaxGasPrice == nil || c.MaxGasPrice.RatString() != "5" {
+		t.Fatalf("defaults: every asset, a cap of 5: %+v %v", c, err)
 	}
 
 	t.Setenv("COO_ASSET_ALLOWLIST", " gno.land/r/demo/defi/foo20.FOO , ,gno.land/r/x/bar.BAR")
@@ -91,6 +91,108 @@ func TestLoad_AssetAllowlistAndGasPriceCap(t *testing.T) {
 
 	for _, bad := range []string{"-1", "cheap"} {
 		t.Setenv("COO_MAX_GAS_PRICE", bad)
+
+		if _, err := Load(); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+
+	// A fixed fee has no cap: it does not depend on the gas price.
+	t.Setenv("COO_MAX_GAS_PRICE", "")
+	t.Setenv("COO_GAS_FEE", "50000ugnot")
+
+	if c, fixedErr := Load(); fixedErr != nil || c.MaxGasPrice != nil || len(c.Notices) != 0 {
+		t.Fatalf("fixed fee: %v %v %q", c.MaxGasPrice, fixedErr, c.Notices)
+	}
+}
+
+// The keeper role is checked every minute and the gas price every 10s by
+// default; an interval must be above 0.
+func TestLoad_RelayCheckIntervals(t *testing.T) {
+	c, err := Load()
+	if err != nil || c.RoleInterval != time.Minute || c.GasPriceInterval != 10*time.Second {
+		t.Fatalf("defaults: %v %v %v", c.RoleInterval, c.GasPriceInterval, err)
+	}
+
+	t.Setenv("COO_ROLE_INTERVAL", "5m")
+	t.Setenv("COO_GAS_PRICE_INTERVAL", "3s")
+
+	if c, err = Load(); err != nil || c.RoleInterval != 5*time.Minute || c.GasPriceInterval != 3*time.Second {
+		t.Fatalf("set: %v %v %v", c.RoleInterval, c.GasPriceInterval, err)
+	}
+
+	for _, k := range []string{"COO_ROLE_INTERVAL", "COO_GAS_PRICE_INTERVAL"} {
+		for _, bad := range []string{"0s", "-1s", "often"} {
+			t.Setenv(k, bad)
+
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), k) {
+				t.Fatalf("%s=%q: %v", k, bad, err)
+			}
+		}
+
+		t.Setenv(k, "")
+	}
+}
+
+// COO_MAX_DEPOSIT has no default: unset, Claim messages carry no cap. When
+// set it must be a positive amount of ugnot.
+func TestLoad_MaxDeposit(t *testing.T) {
+	c, err := Load()
+	if err != nil || c.MaxDeposit != "" {
+		t.Fatalf("unset: %q %v", c.MaxDeposit, err)
+	}
+
+	t.Setenv("COO_MAX_DEPOSIT", " 0250000ugnot ")
+
+	if c, err = Load(); err != nil || c.MaxDeposit != "250000ugnot" {
+		t.Fatalf("set: %q %v", c.MaxDeposit, err)
+	}
+
+	bad := []string{"0ugnot", "0", "-5ugnot", "+5ugnot", "5000", "5000uatom", "1.5ugnot", "ugnot", "5 ugnot"}
+	for _, bad := range bad {
+		t.Setenv("COO_MAX_DEPOSIT", bad)
+
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "COO_MAX_DEPOSIT") {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+}
+
+// Claims of a campaign ending within 30s are refused by default.
+func TestLoad_ClaimEndMargin(t *testing.T) {
+	if c, err := Load(); err != nil || c.ClaimEndMargin != 30*time.Second {
+		t.Fatalf("default: %v %v", c.ClaimEndMargin, err)
+	}
+
+	t.Setenv("COO_CLAIM_END_MARGIN", "0s")
+
+	if c, err := Load(); err != nil || c.ClaimEndMargin != 0 {
+		t.Fatalf("off: %v %v", c.ClaimEndMargin, err)
+	}
+
+	for _, bad := range []string{"-1s", "soon"} {
+		t.Setenv("COO_CLAIM_END_MARGIN", bad)
+
+		if _, err := Load(); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+}
+
+// At most two claims per transaction by default; 1..50 when set.
+func TestLoad_BatchMax(t *testing.T) {
+	if c, err := Load(); err != nil || c.BatchMax != 2 {
+		t.Fatalf("default: %d %v", c.BatchMax, err)
+	}
+
+	t.Setenv("COO_BATCH_MAX", "1")
+
+	if c, err := Load(); err != nil || c.BatchMax != 1 {
+		t.Fatalf("1: %d %v", c.BatchMax, err)
+	}
+
+	for _, bad := range []string{"0", "51", "two"} {
+		t.Setenv("COO_BATCH_MAX", bad)
 
 		if _, err := Load(); err == nil {
 			t.Fatalf("%q accepted", bad)

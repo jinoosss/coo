@@ -43,21 +43,40 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		Alerter: alerter(cfg.AlertWebhookURL), Address: keeperAddr, Label: cfg.ChainID, Log: log,
 	})
 
+	monitor := service.NewBalanceMonitor(reader, service.MonitorOptions{
+		Address: keeperAddr, MinBalance: cfg.MinBalance, Interval: cfg.BalanceInterval,
+		Label: cfg.ChainID, Log: log, Alerter: alerter(cfg.AlertWebhookURL),
+	})
+
+	// New claims ask the relay on arrival, and the submitter asks it again
+	// as each claim leaves the queue. Without the keeper role, or above the
+	// gas price cap, queued claims wait.
+	relay := service.NewRelay(service.RelayOptions{
+		Address: keeperAddr, Roles: reader, RoleInterval: cfg.RoleInterval,
+		Gas: reader, GasInterval: cfg.GasPriceInterval, MaxGasPrice: cfg.MaxGasPrice,
+		Balance: monitor, Failures: failures, ClaimEndMargin: cfg.ClaimEndMargin,
+		Alerter: alerter(cfg.AlertWebhookURL), Label: cfg.ChainID, Log: log,
+	})
+
 	sub, err := gno.NewSubmitter(gno.SubmitterOptions{
 		RPCURL: cfg.RPCURL, ChainID: cfg.ChainID, Mnemonic: cfg.Mnemonic, Realm: cfg.Realm,
 		GasWanted: cfg.GasWanted, GasWantedToken: cfg.GasWantedGRC,
 		GasFee: cfg.GasFee, MaxGasPrice: cfg.MaxGasPrice, MaxDeposit: cfg.MaxDeposit,
-		MaxBatch: cfg.BatchMax, Outcomes: failures, Log: log,
+		MaxBatch: cfg.BatchMax, Outcomes: failures, Gate: relay, Log: log,
 	})
 	if err != nil {
 		return fmt.Errorf("keeper key: %w", err)
 	}
 
+	relay.OnClear(sub.Wake)
+
 	if chainErr := checkChain(ctx, reader, cfg.ChainID, log); chainErr != nil {
 		return stopped(ctx, chainErr)
 	}
 
-	checkKeeperRole(ctx, reader, sub.Address(), log)
+	// The first checks run before serving; Run repeats them.
+	relay.CheckRole(ctx)
+	relay.CheckGas(ctx)
 
 	db, err := openStore(cfg, log)
 	if err != nil {
@@ -81,11 +100,8 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 
-	monitor := service.NewBalanceMonitor(reader, service.MonitorOptions{
-		Address: sub.Address(), MinBalance: cfg.MinBalance, Interval: cfg.BalanceInterval,
-		Label: cfg.ChainID, Log: log, Alerter: alerter(cfg.AlertWebhookURL),
-	})
 	go monitor.Run(ctx)
+	go relay.Run(ctx)
 
 	guard, err := newGuard(cfg, db)
 	if err != nil {
@@ -95,9 +111,10 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	deps := httpapi.Deps{
 		Claims: service.NewClaims(service.Options{
 			ChainID: cfg.ChainID, Realm: cfg.Realm, RealmAddress: gno.RealmAddress(cfg.Realm),
-			MinClaimFee: cfg.MinClaimFee, Assets: cfg.AssetAllowlist, Failures: failures, LookupTTL: lookupTTL,
-		}, reader, sub, guard, monitor),
-		Health: monitor, Log: log, CORSOrigins: cfg.CORSOrigins, ClaimTimeout: cfg.ClaimTimeout,
+			MinClaimFee: cfg.MinClaimFee, Assets: cfg.AssetAllowlist, Failures: failures, Relay: relay,
+			LookupTTL: lookupTTL,
+		}, reader, sub, guard, nil),
+		Health: monitor, Relay: relay, Log: log, CORSOrigins: cfg.CORSOrigins, ClaimTimeout: cfg.ClaimTimeout,
 		MaxStreams: cfg.MaxStreams, MaxStreamsPerIP: cfg.MaxStreamsPerIP, WideFactor: cfg.IPv6WideFactor,
 		Limiter:     httpapi.NewRateLimiter(cfg.RateLimit, cfg.RateWindow, cfg.IPv6WideFactor),
 		ReadLimiter: httpapi.NewRateLimiter(cfg.ReadRateLimit, cfg.RateWindow, cfg.IPv6WideFactor),
@@ -137,6 +154,8 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	log.Info("coo keeper listening", "addr", cfg.Addr, "keeper", sub.Address(), "chain", cfg.ChainID,
 		"realm", cfg.Realm, "rpc", domain.Redact(cfg.RPCURL), "minClaimFee", cfg.MinClaimFee, "minBalance", cfg.MinBalance,
 		"assets", assetsLabel(cfg.AssetAllowlist), "maxGasPrice", ratLabel(cfg.MaxGasPrice),
+		"batchMax", cfg.BatchMax, "maxDeposit", depositLabel(cfg.MaxDeposit), "claimEndMargin", cfg.ClaimEndMargin,
+		"roleInterval", cfg.RoleInterval, "gasPriceInterval", cfg.GasPriceInterval,
 		"failPerCampaign", cfg.FailPerCampaign, "failPerCreator", cfg.FailPerCreator,
 		"breakerFailures", cfg.BreakerFailures,
 		"shared", cfg.Shared, "indexer", cfg.Indexer, "indexSource", cfg.IndexSource, "turnstile", cfg.TurnstileSecret != "",
@@ -317,25 +336,6 @@ func checkChain(ctx context.Context, reader *gno.Reader, want string, log *slog.
 	})
 }
 
-// checkKeeperRole warns when the keeper account does not hold the keeper
-// role: the realm pays the claim fee only to a submitter that holds it, and
-// only such an account may gatekeep shared campaigns. The keeper still
-// starts (the role may be granted later).
-func checkKeeperRole(ctx context.Context, reader *gno.Reader, addr string, log *slog.Logger) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	ok, err := reader.IsKeeper(ctx, addr)
-
-	switch {
-	case err != nil:
-		log.Warn("could not check the keeper role of this account", "keeper", addr, "err", err)
-	case !ok:
-		log.Warn("this account does not hold the keeper role: the claims it submits pay it no claim fee "+
-			"and it cannot gatekeep shared campaigns", "keeper", addr)
-	}
-}
-
 // stopped turns a startup interrupted by shutdown into a clean stop.
 func stopped(ctx context.Context, err error) error {
 	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
@@ -361,4 +361,13 @@ func ratLabel(r *big.Rat) string {
 	}
 
 	return r.RatString() + "ugnot/1000gas"
+}
+
+// depositLabel logs the storage deposit cap ("chain default" when unset).
+func depositLabel(d string) string {
+	if d == "" {
+		return "chain default"
+	}
+
+	return d
 }

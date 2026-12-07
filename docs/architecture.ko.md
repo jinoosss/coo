@@ -156,10 +156,11 @@ sequenceDiagram
 
 - **싼 사전 검사부터**: 형식, 잔고, 실패 예산, 서명은 로컬에서 확인한다. shared QR 봇 검사는 링크를 조회하기 전에 한다. 이번 시간의 claim을 다 받은 shared 캠페인의 claim은 사람 확인 전에 `rate_limited`로 거절한다.
 - **broadcast 전에 simulate**: 확정된 상태에서 실패하는 claim은 키퍼의 gas를 쓰지 않는다.
-- **묶음 전송(group commit)**: 송신자 하나가 계정 sequence 하나를 쓴다. 트랜잭션이 처리 중이면 새 claim은 대기열에 쌓였다가 다음 트랜잭션에 함께 나간다(기본 최대 8개). 한가한 키퍼는 claim을 바로 보낸다. 실패한 묶음은 나눠서 다시 simulate하고, 통과한 claim을 다시 묶는다.
+- **묶음 전송(group commit)**: 송신자 하나가 계정 sequence 하나를 쓴다. 트랜잭션이 처리 중이면 새 claim은 대기열에 쌓였다가 다음 트랜잭션에 함께 나간다(기본 최대 2개). 한가한 키퍼는 claim을 바로 보낸다. claim 여러 개를 담은 트랜잭션이 실패하면, 그 claim들을 트랜잭션 하나에 하나씩 다시 보낸다. claim은 대기열에서 나올 때 다시 확인한다(전달 상태, 실패 예산, claim 종료 여유 시간).
+- **전달 상태**: 키퍼는 주기적으로 자기 키퍼 role과 체인 gas price를 확인한다. role이 없거나 gas price가 `COO_MAX_GAS_PRICE`보다 높으면 새 claim은 `relay_paused`로 거절하고 대기열의 claim은 기다린다. `GET /v1/status`와 `GET /v1/config`의 `relay` 객체가 그 상태와 이유를 알려 준다.
 - **실패 예산**: simulate를 통과한 claim도 체인에서 실패할 수 있고(같은 블록 안의 경합), 그때도 수수료는 전부 낸다. 실패가 반복되면 그 캠페인이나 생성자를 멈추고, 실패 차단기가 모든 전달을 멈추고 알린다. 결과는 전송 작업자가 직접 세므로, 연결을 끊어도 실패를 숨길 수 없다. 실패한 묶음은 한 번 세고, 그 묶음에 있던 캠페인의 claim은 한동안 tx 하나에 하나씩 보낸다.
 - **self-claim 대안**: 일반 링크는 키퍼에 의존하지 않는다. 수령인이 `keeper = recipient`로 서명해 자기 지갑으로 제출할 수 있다(gas는 수령인이 내고 카드 환불을 받으며, claim 수수료는 지급되지 않는다).
-- **키퍼 보수**: realm은 제출한 쪽이 키퍼 role을 가지고 다른 수령인의 claim을 중계할 때만 캠페인의 claim 수수료를 준다. 1회용 링크의 claim은 role과 상관없이 카드의 storage deposit도 서명자에게 환불한다. 키퍼는 자기 계정에 role이 없으면 시작할 때 경고하고, `COO_MIN_CLAIM_FEE`를 정하면 그보다 적게 주는 캠페인을 거절한다(`fee_too_low`).
+- **키퍼 보수**: realm은 제출한 쪽이 키퍼 role을 가지고 다른 수령인의 claim을 중계할 때만 캠페인의 claim 수수료를 준다. 1회용 링크의 claim은 role과 상관없이 카드의 storage deposit도 서명자에게 환불한다. 키퍼는 자기 계정에 role이 없는 동안 아무것도 전달하지 않고, `COO_MIN_CLAIM_FEE`를 정하면 그보다 적게 주는 캠페인을 거절한다(`fee_too_low`).
 
 ### 이벤트 인덱서
 

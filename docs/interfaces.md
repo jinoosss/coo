@@ -321,7 +321,8 @@ The format is `coo: <code>: <detail>`. The codes are:
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /healthz`                                            | Always **200** while the process accepts requests (liveness). The body `{status: ok\|low_balance, keeper, balance, minBalance, checkedAt, balanceError?, indexedHeight}` carries the balance state. Use this for health checks after a release and for restart policies. |
 | `GET /readyz`                                             | Same body as `/healthz`. **503** when the balance is below `COO_MIN_BALANCE` (`status: low_balance`) (whether it can accept claims). Load balancers use it to decide whether to send claim traffic. |
-| `GET /v1/config`                                          | Returns `{chainId, realm, keeper, minClaimFee, assets?, shared:{enabled, powBits, captchaSiteKey?}, features:{events}}`. `minClaimFee` is `COO_MIN_CLAIM_FEE` (ugnot, as a string; `"0"` accepts any claim fee): this keeper relays a campaign only when its `claimFee` is at least that. `assets` is present only when `COO_ASSET_ALLOWLIST` is on, and lists the assets this keeper relays (absent means all assets). A shared campaign's gatekeeper must be this `keeper` address, and that address must be registered as a keeper in the realm. |
+| `GET /v1/config`                                          | Returns `{chainId, realm, keeper, minClaimFee, assets?, shared:{enabled, powBits, captchaSiteKey?}, features:{events}, relay}`. `minClaimFee` is `COO_MIN_CLAIM_FEE` (ugnot, as a string; `"0"` accepts any claim fee): this keeper relays a campaign only when its `claimFee` is at least that. `assets` is present only when `COO_ASSET_ALLOWLIST` is on, and lists the assets this keeper relays (absent means all assets). A shared campaign's gatekeeper must be this `keeper` address, and that address must be registered as a keeper in the realm. `relay` is the relay status object of `GET /v1/status`. |
+| `GET /v1/status`                                          | Returns the relay status object alone (see "Relay status" below): whether this keeper relays claims right now, and why not. It reads only in-memory state, is sent with `Cache-Control: public, max-age=5` and the same CORS headers as the other endpoints. |
 | `GET /v1/challenge?campaignId=N`                          | `{challenge, bits, expiresAt}`. The PoW puzzle for shared claims.                                                                                                                                                                     |
 | `POST /v1/claims`                                         | The body is `{campaignId, pubKey, recipient, signature, amount?, salt?, challenge?, nonce?, captcha?}` (sealed mode requires `amount` and `salt`; numbers are also accepted as strings), and the response is `{txHash, height, asset, amount, recipient}` (all numbers are strings). |
 | `GET /v1/campaigns/{id}/events?after=<seq>&limit=<n≤100>` | Returns indexed realm events as `{events:[{seq,height,time,txHash,type,campaignId,attrs}], height}`.                                                                                                                                  |
@@ -330,14 +331,15 @@ The format is `coo: <code>: <detail>`. The codes are:
 ### Claim processing order
 
 1. Validates the format, down to the bech32 checksum of the recipient address. If the recipient is the keeper itself or the coo realm address (derived from the realm path the same way gno does), the keeper rejects it with `invalid_argument`, because the realm does not send gifts to itself.
-2. Checks the balance gate and the failure breaker (see "On-chain failure budget" below).
+2. Checks that the keeper relays claims right now: its account holds the keeper role, the chain gas price is within `COO_MAX_GAS_PRICE`, its balance is above `COO_MIN_BALANCE` and the failure breaker is closed. If not, the keeper rejects with `relay_paused` (503) and the reason (see "Relay status" and "On-chain failure budget" below).
 3. Verifies the signature locally (keeper is its own address).
 4. If there is a challenge, checks the MAC, the expiry, whether the challenge was already used, and the PoW (no chain queries).
 5. Reads the campaign with qeval and checks:
    - that the campaign is `active`
    - that the asset is in `COO_ASSET_ALLOWLIST` (only when it is on). If not, the keeper rejects with `asset_not_served` (422), and the user claims with their own wallet. The web app reads `assets` from `/v1/config` and points to the direct claim from the start.
    - that the campaign's `claimFee` is at least `COO_MIN_CLAIM_FEE`. If it is lower, the claim fee does not cover what this keeper needs, so it rejects with `fee_too_low` (`this campaign pays N ugnot per claim, below the M ugnot this keeper needs to repay its gas; claim with your own wallet instead`), and the user can claim with their own wallet.
-   - whether claims for the campaign or its creator have failed on chain too often and are briefly blocked. If so, the keeper rejects with `relay_paused` (503) (see "On-chain failure budget" below).
+   - whether claims for the campaign or its creator have failed on chain too often and are briefly blocked. If so, the keeper rejects with `relay_paused` (503) and the reason `paused` (see "On-chain failure budget" below).
+   - that the campaign's claim period (`claimEnd`) does not end within `COO_CLAIM_END_MARGIN` (30 seconds by default). A claim sent that late could pass simulation and still reach a block after the end, so the keeper rejects it with `inactive` (409).
 6. For a shared campaign, runs the bot checks **before** looking up the link and the recipient, because the secret of a shared QR is public and anyone can make a signature.
    - that this keeper is the gatekeeper
    - that there is quantity left
@@ -352,7 +354,7 @@ The format is `coo: <code>: <detail>`. The codes are:
 9. Rejects concurrent requests for the same link (for shared, the same recipient).
 10. **Simulates.**
     - The limit is 40M gas (ugnot gift, `COO_GAS_WANTED`) or 50M (GRC20 gift, `COO_GAS_WANTED_GRC20`).
-    - The storage deposit cap is `COO_MAX_DEPOSIT` per message (an address receiving a GRC20 token for the first time uses about 0.2 GNOT in the token realm. In this case the keeper takes a loss, and the recipient gets that deposit back by emptying the balance).
+    - When `COO_MAX_DEPOSIT` is set, each message carries it as its storage deposit cap; when it is unset, the messages carry no cap and the chain's default deposit limit applies. (An address receiving a GRC20 token for the first time uses about 0.2 GNOT in the token realm. The keeper pays that deposit, and the recipient gets it back by emptying the balance.)
     - If the simulation fails, the keeper does not broadcast. So the keeper spends no gas on a claim that would fail **against the currently committed state**.
     - The simulation cannot see the mempool. So a claim that passed simulation can still fail on chain (another tx in the same block claimed the link first, the creator paused the campaign, etc.). A tx that fails on chain still pays the full fee. To keep such failures from repeating, the keeper holds failed claims for a while (see batching below).
 11. Broadcasts. `gasWanted` is the simulated gas + 20% + 0.5M, and does not exceed the limit.
@@ -363,11 +365,13 @@ The format is `coo: <code>: <detail>`. The codes are:
 A claim tx has a fixed cost unrelated to its messages (signature check, account handling, etc., about 11M gas). So the keeper batches concurrent claims into one tx as several `Claim` messages.
 
 - There is one sender worker, and it sends one tx at a time (because there is one account sequence).
-- Claims that arrive while a tx is out queue up and go out together in the next tx, up to `COO_BATCH_MAX`. A claim that arrives while the keeper is idle goes out alone right away, without waiting. So latency does not grow.
-- Each message gets its own simulation limit and storage deposit cap (`COO_MAX_DEPOSIT`). The limit of the whole batch is their sum.
-- If a batch fails (in simulation or on chain), the keeper simulates the claims one by one. Failing claims get their error as the response, and passing claims are **batched again into one tx**. The keeper does not send one tx per claim. If the rebatched tx also fails, the same process runs once more, and after that the claims go out one by one.
-- **A batch that failed on chain** counts once against the failure breaker (its fee was paid), and every campaign in it is sent one claim per tx for 10 minutes. If no claim of it fails when simulated alone (the state that failed it changed back, for example a campaign paused and resumed around it), nobody can be blamed, so its claims are not batched again: they go out one by one, where a failure is the claim's own.
-- Claims whose requests were abandoned during the recheck (the connection dropped or timed out) are not sent. After a batch failed on chain they are still simulated alone: one that fails is counted and held like any other, and the others are held for 1 minute before they are dropped. Leaving does not make a claim from a failed batch free to try again.
+- Claims that arrive while a tx is out queue up and go out together in the next tx, up to `COO_BATCH_MAX` (2 by default). A claim that arrives while the keeper is idle goes out alone right away, without waiting. So latency does not grow.
+- As each claim leaves the queue, the keeper checks again what it checked on arrival without reading the chain: the relay status (keeper role, gas price, balance, failure breaker), the failure budget of the claim's campaign and creator, and the claim end margin. A claim that no longer passes is answered with that error and not sent.
+- While the keeper role is missing or the gas price is above `COO_MAX_GAS_PRICE`, queued claims are held: they are neither sent nor answered. They go out once the condition clears; a request whose `COO_CLAIM_TIMEOUT` runs out first gets `relay_paused` with the reason, and its claim is not sent.
+- Each message gets its own simulation limit, and the storage deposit cap `COO_MAX_DEPOSIT` when it is set. The limit of the whole batch is their sum.
+- If a tx of several claims fails (in simulation or on chain), the tx does not tell which claim failed it, so the keeper sends each of its claims in a tx of its own. Each claim then meets its own outcome.
+- **A batch that failed on chain** counts once against the failure breaker (its fee was paid), and every campaign in it is sent one claim per tx for 10 minutes. Of its claims, sent alone afterwards, one that fails in simulation is blamed for the batch (counted against its campaign and creator), and one that fails on chain pays for its own tx.
+- Claims whose requests were abandoned before their own tx (the connection dropped or timed out) are not sent. After a batch failed on chain they are still simulated alone: one that fails is counted and held like any other, and the others are held for 1 minute before they are dropped. A claim whose recheck cannot reach the chain is held for 1 minute as well. Leaving does not make a claim from a failed batch free to try again.
 - **Claims that failed on chain** (a DeliverTx failure, or a claim that still fails when simulated alone right after its batch failed on chain) are held.
   - That link (for a shared campaign, the recipient, because all recipients of a shared campaign share one link) is rejected with `rate_limited` (429) for 1 minute.
   - Claims for that campaign are sent one per tx, unbatched, for 10 minutes. So one link cannot keep reverting the batches of other claims.
@@ -395,8 +399,39 @@ A claim that passed simulation can still fail on chain, and the keeper pays the 
 - If one creator's campaigns fail `COO_FAIL_PER_CREATOR` (5) times in total, the keeper rejects all of that creator's campaigns for the same time. This stops failures spread across campaigns.
 - Failure breaker: if `COO_BREAKER_FAILURES` (10) or more txs fail on chain within `COO_BREAKER_WINDOW` (10 minutes), and they are at least `COO_BREAKER_RATIO` (0.25) of the claims included in blocks in that time, the keeper rejects all claims with `relay_paused` for `COO_BREAKER_PAUSE` (5 minutes) and alerts `COO_ALERT_WEBHOOK_URL`. Each failed tx counts once: a lone claim's tx, or a batch whoever is to blame. A claim blamed for a failed batch counts against its campaign and creator only, so the batch's fee is not counted twice. Because of the ratio condition, rare race failures during heavy traffic do not open it.
 - Claims rejected in simulation cost no fee, so they are not counted. Claims with an unknown result are not counted either.
-- The rejection happens before the link lookup and the Turnstile check. Setting a number to `0` turns that check off.
+- The rejection (`relay_paused`, reason `paused`) happens before the link lookup and the Turnstile check, and again when a queued claim leaves the queue. Setting a number to `0` turns that check off.
 - The counts live only in the keeper process memory and start over on restart.
+
+### Relay status
+
+`GET /v1/status` returns the relay status object, and `GET /v1/config` carries the same object as `relay`:
+
+```json
+{
+  "ready": false,
+  "reason": "gas_price_high",
+  "keeperRole": true,
+  "roleCheckedAt": "1800000000",
+  "gasPrice": "5.5",
+  "maxGasPrice": "5",
+  "gasCheckedAt": "1800000010"
+}
+```
+
+| Field | Meaning |
+| ----- | ------- |
+| `ready` | `true` when the keeper relays claims right now. |
+| `reason` | `""` when ready; otherwise the first that applies of `no_keeper_role`, `gas_price_high`, `low_balance` and `paused` (the failure breaker is open). A claim sent now gets `relay_paused` with this reason. |
+| `keeperRole` | Whether the last role check found the keeper role on the keeper's account (`false` before the first answer). |
+| `roleCheckedAt` | Unix seconds of the last answered role check, as a string (`"0"`: none yet). |
+| `gasPrice` | The last chain gas price read, in ugnot per 1000 gas, as a decimal string (`"0"`: none yet). |
+| `maxGasPrice` | `COO_MAX_GAS_PRICE` as a decimal string; `"0"` when there is no cap (also with a fixed `COO_GAS_FEE`). |
+| `gasCheckedAt` | Unix seconds of the last gas price read, as a string (`"0"`: none yet). |
+
+- **Keeper role**: the keeper asks the realm `IsKeeper(<keeper address>)` at startup and every `COO_ROLE_INTERVAL` (60 seconds). Without the role the realm pays it no claim fee and refuses it as a gatekeeper, so the keeper relays no claims until the role is granted again: new claims get `relay_paused` (reason `no_keeper_role`) and queued claims are held. Losing and regaining the role are logged and sent to `COO_ALERT_WEBHOOK_URL`.
+- **Gas price**: the keeper reads the chain gas price at startup and every `COO_GAS_PRICE_INTERVAL` (10 seconds). While it is above `COO_MAX_GAS_PRICE` (5 ugnot per 1000 gas by default), new claims get `relay_paused` (reason `gas_price_high`) and queued claims are held until it is back at or under the cap. Each transaction is still priced with the cap applied, as described for `COO_GAS_FEE=auto`.
+- **Balance**: below `COO_MIN_BALANCE` new claims get `relay_paused` (reason `low_balance`); queued claims are answered the same way when they leave the queue.
+- A check that cannot reach the chain keeps the last answer; before the first answer nothing is held.
 
 ### Shared QR bot defense
 
@@ -417,7 +452,7 @@ A claim that passed simulation can still fail on chain, and the keeper pays the 
 
 ### Errors
 
-The error body is `{"error":{"code","message"}}`.
+The error body is `{"error":{"code","message","reason?"}}`. `reason` is present only with `relay_paused`: `no_keeper_role`, `gas_price_high`, `low_balance` or `paused`.
 
 | HTTP | code                                               |
 | ---- | -------------------------------------------------- |
@@ -429,9 +464,9 @@ The error body is `{"error":{"code","message"}}`.
 | 422  | `fee_too_low`, `asset_not_served`                  |
 | 429  | `rate_limited`                                     |
 | 502  | `chain_error`                                      |
-| 503  | `unavailable`, `halted`, `keeper_low_balance`, `relay_paused` |
+| 503  | `unavailable`, `halted`, `relay_paused`            |
 
-`rate_limited` (429) is used for the per-IP request limit, the per-IP claim limit of shared campaigns, the 1-minute wait for links and recipients that failed on chain, and a shared campaign that already took its claims of the hour (the realm's `sharedClaimsPerHour`; also when the realm refuses a claim with `rate_limited`). `claim_in_progress` (409) is used when a claim for the same link is in progress, or when the result of the previous claim is not known yet (1 minute). `relay_paused` (503) is used for claims of campaigns and creators caught by the on-chain failure budget, and for all claims while the failure breaker is open. The error message tells the user to claim with their own wallet (for shared campaigns, to try again later).
+`rate_limited` (429) is used for the per-IP request limit, the per-IP claim limit of shared campaigns, the 1-minute wait for links and recipients that failed on chain, and a shared campaign that already took its claims of the hour (the realm's `sharedClaimsPerHour`; also when the realm refuses a claim with `rate_limited`). `claim_in_progress` (409) is used when a claim for the same link is in progress, or when the result of the previous claim is not known yet (1 minute). `relay_paused` (503) is used while the keeper relays no claims (reasons `no_keeper_role`, `gas_price_high`, `low_balance`, and `paused` while the failure breaker is open), and for claims of campaigns and creators caught by the on-chain failure budget (reason `paused`). The error message tells the user to claim with their own wallet (for shared campaigns, to try again later). `inactive` (409) is also used for a campaign whose claim period ends within `COO_CLAIM_END_MARGIN`.
 
 ### Environment variables
 

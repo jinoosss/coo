@@ -58,6 +58,26 @@ type ClaimBudget struct {
 	// Campaign names the claim's campaign and creator in the outcomes the
 	// submitter reports (ClaimOutcomes).
 	Campaign CampaignRef
+	// ClaimEnd is when the campaign stops taking claims (unix seconds; 0:
+	// unknown), re-checked when the claim leaves the queue.
+	ClaimEnd int64
+}
+
+// RelayGate decides, as claims leave the submitter's queue, whether they
+// may be sent now. The submitter asks it again for every transaction, so a
+// claim that waited in the queue meets the keeper's current state, not the
+// one it found when it arrived.
+type RelayGate interface {
+	// Hold returns a non-nil error (relay_paused, with its reason) while no
+	// claim may be sent, for a reason expected to pass soon (the keeper
+	// role is missing, the gas price is above the cap): queued claims stay
+	// queued, unsent and unanswered, until it clears or their requester
+	// gives up, and then get this error.
+	Hold() error
+	// Admit re-checks one claim as it leaves the queue (the keeper's
+	// balance, the failure budget, the campaign's claim end). A non-nil
+	// error answers the claim without sending it.
+	Admit(b ClaimBudget) error
 }
 
 // CampaignRef identifies the campaign (and its creator) a claim belongs to.

@@ -128,7 +128,7 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 
 ### 키퍼를 통한 claim
 
-키퍼는 링크 비밀값을 갖지 않고 자금에 대한 권한도 없다. gas를 쓰기 전에 다음을 차례로 확인한다. 요청 형식(수령인의 bech32 checksum 포함), 잔고와 실패 예산, 서명(로컬), PoW 챌린지, 캠페인(claim 수수료가 `COO_MIN_CLAIM_FEE` 이상인지, shared 캠페인이면 시간당 한도), 링크. 모든 claim을 simulate하고, 통과한 claim만 broadcast한다. [interfaces.ko.md](interfaces.ko.md)의 "claim 처리 순서"를 본다.
+키퍼는 링크 비밀값을 갖지 않고 자금에 대한 권한도 없다. gas를 쓰기 전에 다음을 차례로 확인한다. 요청 형식(수령인의 bech32 checksum 포함), 전달 상태(키퍼 role, gas price, 잔고)와 실패 예산, 서명(로컬), PoW 챌린지, 캠페인(claim 수수료가 `COO_MIN_CLAIM_FEE` 이상인지, shared 캠페인이면 시간당 한도), 링크. 모든 claim을 simulate하고, 통과한 claim만 broadcast한다. [interfaces.ko.md](interfaces.ko.md)의 "claim 처리 순서"를 본다.
 
 일반 링크는 **키퍼를 믿을 필요가 없다**. 키퍼가 멈췄거나, 토큰을 거절하거나, 이상하게 동작하면 수령인이 자기 지갑으로 claim한다.
 
@@ -241,5 +241,5 @@ access realm(`r/<ns>/coo/access`)은 플랫폼 권한을 갖는다. admin이 최
 - `VITE_SITE_ORIGIN`을 정식 도메인으로 설정한다.
 - 키퍼는 `COO_DATA_DIR`, Turnstile, 신뢰하는 프록시, 키퍼만 읽을 수 있는 비밀값과 함께 실행한다([operations.ko.md](operations.ko.md)).
 - `COO_ASSET_ALLOWLIST`로 전달할 토큰을 제한하고, `COO_MIN_BALANCE` 알림을 지켜본다.
-- 키퍼 계정에 키퍼 role을 유지한다(없으면 키퍼가 시작할 때 경고한다). role이 없으면 그 claim은 수수료를 받지 못하고, shared QR의 gatekeeper도 될 수 없다.
+- 키퍼 계정에 키퍼 role을 유지한다. role이 없으면 그 claim은 수수료를 받지 못하고 shared QR의 gatekeeper도 될 수 없으므로, 키퍼는 role이 돌아올 때까지 claim을 전달하지 않고 알린다.
 - `treasury_manager`는 admin이 아닌 다른 키에 부여하고, admin 키를 지킨다.

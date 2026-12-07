@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"math/big"
 	"strings"
 	"sync"
 	"testing"
@@ -283,8 +284,81 @@ func TestSubmit_LowBalanceRefuses(t *testing.T) {
 	svc := NewClaims(Options{ChainID: chainID, Realm: realm}, activeChain(), sub, nil, lowBalance(true))
 
 	_, err := svc.Submit(context.Background(), req(), noProof)
-	if domain.CodeOf(err) != domain.CodeLowBalance || sub.calls != 0 {
+	if domain.CodeOf(err) != domain.CodeRelayPaused || reasonOf(err) != domain.ReasonLowBalance || sub.calls != 0 {
 		t.Fatalf("got %v calls=%d", err, sub.calls)
+	}
+}
+
+// reasonOf is the reason of a relay_paused error ("" for any other).
+func reasonOf(err error) string {
+	var de *domain.Error
+	if !errors.As(err, &de) {
+		return ""
+	}
+
+	return de.Reason
+}
+
+// Without the keeper role, or above the gas price cap, a new claim is
+// refused with relay_paused and the reason before any chain read.
+func TestSubmit_RelayHeldRefusesNewClaims(t *testing.T) {
+	roles, gas := &fakeRoles{has: true}, &fakeGas{}
+	relay := NewRelay(RelayOptions{Roles: roles, Gas: gas, MaxGasPrice: big.NewRat(5, 1)})
+	chain := activeChain()
+	chain.err = errChainTouched
+	sub := &fakeSubmitter{}
+	svc := NewClaims(Options{ChainID: chainID, Realm: realm, Relay: relay}, chain, sub, nil, nil)
+
+	gas.set("6")
+	relay.CheckGas(context.Background())
+
+	if _, err := svc.Submit(context.Background(), req(), noProof); reasonOf(err) != domain.ReasonGasPriceHigh {
+		t.Fatalf("gas price: %v", err)
+	}
+
+	gas.set("5")
+	relay.CheckGas(context.Background())
+	roles.set(false, nil)
+	relay.CheckRole(context.Background())
+
+	if _, err := svc.Submit(context.Background(), req(), noProof); reasonOf(err) != domain.ReasonNoKeeperRole ||
+		domain.CodeOf(err) != domain.CodeRelayPaused {
+		t.Fatalf("keeper role: %v", err)
+	}
+
+	if sub.calls != 0 {
+		t.Fatalf("%d submissions", sub.calls)
+	}
+}
+
+// A campaign whose claim period ends within the margin is refused before
+// anything is sent: the claim could pass simulation and land too late.
+func TestSubmit_ClaimEndMargin(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+
+	for _, tc := range []struct {
+		left   int64
+		refuse bool
+	}{{left: 31, refuse: false}, {left: 30, refuse: true}, {left: 5, refuse: true}, {left: 0, refuse: true}} {
+		chain := activeChain()
+		chain.campaign.ClaimEnd = now.Unix() + tc.left
+		sub := &fakeSubmitter{}
+		relay := NewRelay(RelayOptions{ClaimEndMargin: 30 * time.Second, Now: func() time.Time { return now }})
+
+		svc := NewClaims(Options{ChainID: chainID, Realm: realm, Relay: relay}, chain, sub, nil, nil)
+
+		_, err := svc.Submit(context.Background(), req(), noProof)
+		if tc.refuse != (err != nil) || (tc.refuse && domain.CodeOf(err) != domain.CodeInactive) {
+			t.Fatalf("%ds left: %v", tc.left, err)
+		}
+
+		if tc.refuse != (sub.calls == 0) {
+			t.Fatalf("%ds left: %d submissions", tc.left, sub.calls)
+		}
+
+		if !tc.refuse && sub.budget.ClaimEnd != chain.campaign.ClaimEnd {
+			t.Fatalf("the budget carries claim end %d", sub.budget.ClaimEnd)
+		}
 	}
 }
 

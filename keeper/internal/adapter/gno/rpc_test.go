@@ -87,6 +87,26 @@ func TestGasPriceCheck(t *testing.T) {
 	}
 }
 
+func TestGasPricePer1000(t *testing.T) {
+	for _, tc := range []struct {
+		p    GasPrice
+		want string
+	}{
+		{GasPrice{Gas: "1000", Price: "3ugnot"}, "3"},
+		{GasPrice{Gas: "400", Price: "1ugnot"}, "5/2"},
+		{GasPrice{Gas: "1", Price: "1ugnot"}, "1000"},
+	} {
+		got, err := tc.p.Per1000()
+		if err != nil || got.RatString() != tc.want {
+			t.Errorf("%+v: %v %v", tc.p, got, err)
+		}
+	}
+
+	if _, err := (GasPrice{Gas: "1000", Price: "1uatom"}).Per1000(); err == nil {
+		t.Error("another denom accepted")
+	}
+}
+
 func TestGnoIOFee_CapsTheAutoPrice(t *testing.T) {
 	data := base64.StdEncoding.EncodeToString([]byte(`{"gas":"1000","price":"4ugnot"}`))
 

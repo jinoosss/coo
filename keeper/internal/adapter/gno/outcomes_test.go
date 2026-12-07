@@ -329,3 +329,177 @@ func TestSubmitter_GoneRequesterInRevertedBatchIsBlamed(t *testing.T) {
 		t.Fatalf("the leaver's link is not held back: %v", err)
 	}
 }
+
+// With the default of two claims per transaction, a transaction that fails
+// on chain is paid for once (BatchReverted), its claims go one per
+// transaction, and the one that fails alone is blamed for it; the other
+// lands. No transaction carries more than two claims.
+func TestSubmitter_FailedTwoClaimTxIsChargedOnce(t *testing.T) {
+	var (
+		mu      sync.Mutex
+		maxMsgs int
+	)
+
+	io := &fakeIO{release: make(chan struct{}), started: make(chan struct{}, 10)}
+	io.onSim = func(n int) {
+		mu.Lock()
+		maxMsgs = max(maxMsgs, n)
+		mu.Unlock()
+	}
+	out := &recOutcomes{}
+
+	s, err := newSubmitter(io, testKeeper, SubmitterOptions{
+		Realm: "gno.land/r/jinoosss/coo", GasWanted: 25_000_000, Outcomes: out,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if s.maxBatch != DefaultMaxBatch || DefaultMaxBatch != 2 {
+		t.Fatalf("default batch %d", s.maxBatch)
+	}
+
+	results := map[string]error{}
+
+	var wg sync.WaitGroup
+
+	submit := func(id uint64, pk string) {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			_, err := s.Claim(context.Background(), reqOf(id, pk), budgetOf(id, "g1creator"))
+
+			mu.Lock()
+			results[pk] = err
+			mu.Unlock()
+		}()
+	}
+
+	submit(9, "first")
+	<-io.started
+
+	submit(2, "late")
+	waitQueued(t, s, 1)
+	submit(3, "ok")
+	waitQueued(t, s, 2)
+	submit(4, "ok2")
+	waitQueued(t, s, 3)
+
+	close(io.release)
+	wg.Wait()
+
+	if !errors.Is(results["late"], port.ErrFailedOnChain) || domain.CodeOf(results["late"]) != domain.CodeAlreadyClaimed {
+		t.Fatalf("late: %v", results["late"])
+	}
+
+	for _, pk := range []string{"first", "ok", "ok2"} {
+		if results[pk] != nil {
+			t.Fatalf("%s: %v", pk, results[pk])
+		}
+	}
+
+	landed, failed, blamed, reverted := out.snapshot()
+	if reverted != 1 || io.failed != 1 || len(failed) != 0 || len(blamed) != 1 || blamed[0].ID != 2 {
+		t.Fatalf("reverted %d (txs %d), failed %v, blamed %v", reverted, io.failed, failed, blamed)
+	}
+
+	if len(landed) != 3 {
+		t.Fatalf("landed %v", landed)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	if maxMsgs != 2 {
+		t.Fatalf("largest transaction: %d claims", maxMsgs)
+	}
+
+	// After the failed transaction its claims went one per transaction.
+	for _, b := range io.batches[1:] {
+		if len(b) != 1 {
+			t.Fatalf("batches %v", io.batches)
+		}
+	}
+}
+
+// A claim of a failed batch whose re-check cannot reach the chain is held
+// back too: it was not cleared of the failure, so it must not retry at once.
+func TestSubmitter_UncheckedClaimOfRevertedBatchIsHeld(t *testing.T) {
+	io := &flakyRevertIO{block: make(chan struct{})}
+	s := newReportingSubmitter(t, io, &recOutcomes{})
+	errs := make(chan error, 3)
+
+	submit := func(id uint64, pk string) {
+		go func() {
+			_, err := s.Claim(context.Background(), reqOf(id, pk), budgetOf(id, "g1c"))
+			errs <- err
+		}()
+	}
+
+	submit(9, "first")
+	waitFor(t, "the first transaction", func() bool {
+		io.mu.Lock()
+		defer io.mu.Unlock()
+
+		return io.sent > 0
+	})
+
+	submit(1, "a")
+	waitQueued(t, s, 1)
+	submit(1, "b")
+	waitQueued(t, s, 2)
+
+	close(io.block)
+
+	for range 3 {
+		<-errs
+	}
+
+	for _, pk := range []string{"a", "b"} {
+		if _, err := s.Claim(context.Background(), reqOf(1, pk), budgetOf(1, "g1c")); domain.CodeOf(err) !=
+			domain.CodeRateLimited {
+			t.Fatalf("%s is not held back: %v", pk, err)
+		}
+	}
+}
+
+// flakyRevertIO: the first transaction blocks until block is closed, a
+// transaction of several claims fails on chain, and simulating one claim
+// alone afterwards fails to reach the node.
+type flakyRevertIO struct {
+	mu    sync.Mutex
+	block chan struct{}
+	sent  int
+}
+
+func (f *flakyRevertIO) Simulate(_ context.Context, msgs []vm.MsgCall, _ int64) (int64, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.sent > 1 && len(msgs) == 1 {
+		return 0, "", errors.New("connection refused")
+	}
+
+	return 16_000_000, "", nil
+}
+
+func (f *flakyRevertIO) Broadcast(_ context.Context, msgs []vm.MsgCall, _ int64) (*broadcastResult, error) {
+	f.mu.Lock()
+	f.sent++
+	n := f.sent
+	f.mu.Unlock()
+
+	if n == 1 {
+		<-f.block
+
+		return &broadcastResult{Hash: "h1", Height: 1, Amounts: map[string]int64{}}, nil
+	}
+
+	if len(msgs) > 1 {
+		return &broadcastResult{Height: 5, Log: "coo: inactive: campaign is paused"}, errors.New("deliver tx failed")
+	}
+
+	return &broadcastResult{Hash: "h", Height: 6, Amounts: map[string]int64{}}, nil
+}

@@ -132,11 +132,12 @@ Treasury realm(`gno.land/r/<ns>/coo/treasury`): `Withdraw(to, amount, memo)`, `W
 | 변수 | 기본값 | 의미 | 운영 |
 | ---- | ------ | ---- | ---- |
 | `COO_GAS_FEE` | `auto` | `auto`는 tx마다 체인 gas price × 1.2로 계산하고 `COO_MAX_GAS_PRICE`를 지킨다. 고정 금액(`50000ugnot`)은 gas와 상관없이 tx마다 내고, `COO_MAX_GAS_PRICE`를 보지 않으며, 가득 찬 묶음 tx에 대한 체인 최소값도 넘어야 한다. | `auto`. |
-| `COO_MAX_GAS_PRICE` | (없음: 상한 없음) | 키퍼가 보내는 최고 체인 gas price. 단위는 1000 gas당 ugnot(`3`, `2.5`). 넘으면 claim은 `unavailable`이 되고 수령인은 자기 지갑으로 받는다. | 혼자 나가는 claim의 비용(gasWanted × gas price × 1.2, 1회용 ugnot claim은 약 27M gas)이 버는 돈, 즉 전달하는 캠페인의 claim 수수료와 1회용 링크의 카드 환불의 합보다 작게 정한다. |
+| `COO_MAX_GAS_PRICE` | `5` | 키퍼가 보내는 최고 체인 gas price. 단위는 1000 gas당 ugnot(`3`, `2.5`)이고, `0`이면 상한이 없다. 키퍼는 `COO_GAS_PRICE_INTERVAL`마다 gas price를 읽는다. 상한을 넘으면 새 claim은 `relay_paused`(이유 `gas_price_high`)를 받고, 큐의 claim은 가격이 상한 이하로 돌아오거나 요청 시간이 다 될 때까지 기다린다. 그동안 수령인은 자기 지갑으로 받을 수 있다. | 혼자 나가는 claim의 비용(gasWanted × gas price × 1.2, 1회용 ugnot claim은 약 27M gas)이 버는 돈, 즉 전달하는 캠페인의 claim 수수료와 1회용 링크의 카드 환불의 합보다 작게 정한다. |
 | `COO_MIN_CLAIM_FEE` | `0`(수수료 무관) | `claimFee`(ugnot)가 이보다 낮은 캠페인을 `fee_too_low`로 거절한다. 수령인은 자기 지갑으로 받는다. | `COO_MAX_GAS_PRICE`에서 혼자 나가는 claim을 메울 수 있는 가장 낮은 claim 수수료. |
 | `COO_ASSET_ALLOWLIST` | (없음: 모든 자산) | 이 키퍼가 전달할 GRC20 토큰 키(쉼표 구분). ugnot은 언제나 전달한다. 그 밖의 토큰은 `asset_not_served`. | 보유자에게 귀한 토큰만 넣는다. faucet이 있거나 공급이 싼 토큰은 넣지 않는다("수지" 참고). |
-| `COO_BATCH_MAX` | `8` | tx 하나에 묶는 claim 수(1–50, `1`: 묶지 않음). | 기본값. |
-| `COO_MAX_DEPOSIT` | `1000000ugnot` | claim 메시지 하나의 storage deposit 상한. | 기본값. |
+| `COO_BATCH_MAX` | `2` | tx 하나에 묶는 claim 수(1–50, `1`: 묶지 않음). claim 여러 개를 담은 tx가 시뮬레이션이나 체인에서 실패하면, 그 claim들을 tx 하나에 하나씩 다시 보낸다. | 기본값. |
+| `COO_MAX_DEPOSIT` | (없음: 체인 기본값) | claim 메시지 하나의 storage deposit 상한. 양수 ugnot 금액(`1000000ugnot`)이고, 다른 값이면 키퍼가 멈춘다. 정하지 않으면 claim 메시지에 상한을 싣지 않고 체인의 기본 deposit 한도가 적용된다. | 배포를 어떻게 운영하는지에 따라 정하는 운영 설정이다. 어떤 자산을 전달하는지, claim 하나에 키퍼가 storage deposit을 얼마까지 낼지에 따라 정한다. 예를 들어 GRC20 토큰을 처음 받는 주소가 있으면 키퍼가 토큰 realm에 약 0.2 GNOT를 맡긴다. |
+| `COO_CLAIM_END_MARGIN` | `30s` | claim 기간이 이 시간 안에 끝나는 캠페인의 claim은 들어올 때와 큐에서 나올 때 `inactive`로 거절한다. 그렇게 늦게 보낸 claim은 시뮬레이션을 통과하고도 끝난 뒤의 블록에 들어갈 수 있다. `0s`면 끈다. | 기본값. |
 | `COO_GAS_WANTED` / `COO_GAS_WANTED_GRC20` | `40000000` / `50000000` | ugnot / GRC20 claim 하나의 gas 상한이고, claim 비용이 아니다. 키퍼는 이 상한 안에서 시뮬레이션 gas + 20% + 0.5M을 요청하고, 체인은 실제로 쓴 양과 상관없이 요청한 gas 전체의 수수료를 받는다. | 기본값. |
 
 ### 체인 실패 예산
@@ -154,9 +155,11 @@ Treasury realm(`gno.land/r/<ns>/coo/treasury`): `Withdraw(to, amount, memo)`, `W
 
 | 변수 | 기본값 | 의미 | 운영 |
 | ---- | ------ | ---- | ---- |
-| `COO_MIN_BALANCE` | `1000000`(1 GNOT) | 잔고가 이보다 적으면 claim은 `keeper_low_balance`가 되고 `/readyz`는 503을 준다(`/healthz`는 200 그대로). `0`이면 끈다. | 기본값 이상. 바쁜 한 시간의 gas를 메울 만큼 올린다. |
+| `COO_MIN_BALANCE` | `1000000`(1 GNOT) | 잔고가 이보다 적으면 claim은 `relay_paused`(이유 `low_balance`)가 되고 `/readyz`는 503을 준다(`/healthz`는 200 그대로). `0`이면 끈다. | 기본값 이상. 바쁜 한 시간의 gas를 메울 만큼 올린다. |
 | `COO_BALANCE_INTERVAL` | `30s` | 잔고를 확인하는 간격. | 기본값. |
-| `COO_ALERT_WEBHOOK_URL` | (없음) | 잔고 부족, 회복, 차단기 열림을 알리는 webhook(본문 `{"text","content"}`: Slack과 Discord 형식). 잔고 부족이 이어지면 6시간마다 다시 알린다. | 설정한다. 비밀값으로 다룬다. |
+| `COO_ROLE_INTERVAL` | `60s` | 키퍼 계정에 키퍼 role이 있는지(`IsKeeper`) 확인하는 간격. role이 없으면 새 claim은 `relay_paused`(이유 `no_keeper_role`)를 받고, 큐의 claim은 role이 돌아올 때까지 기다린다. 0보다 커야 한다. | 기본값. |
+| `COO_GAS_PRICE_INTERVAL` | `10s` | `COO_MAX_GAS_PRICE`와 비교할 체인 gas price를 읽는 간격. 0보다 커야 한다. | 기본값. |
+| `COO_ALERT_WEBHOOK_URL` | (없음) | 잔고 부족, 회복, 차단기 열림, 키퍼 role을 잃거나 되찾음을 알리는 webhook(본문 `{"text","content"}`: Slack과 Discord 형식). 잔고 부족이 이어지면 6시간마다 다시 알린다. | 설정한다. 비밀값으로 다룬다. |
 
 ### 이벤트 인덱서
 
@@ -183,12 +186,12 @@ dev가 아닌 체인에서 키퍼는 다음 경우 시작하지 않는다.
 dev 체인은 이를 허용한다(일부는 경고를 남긴다). 어느 체인이든 `COO_CHAIN_ID`를 직접 정하지 않고 니모닉을 주면 키퍼가 멈춘다.
 
 - 참·거짓 값(`COO_TRUST_PROXY`, `COO_INDEXER`, `COO_SHARED`, `COO_CHALLENGE_BIND_IP`, `COO_SHARED_ALLOW_NO_CAPTCHA`)은 Go의 `strconv.ParseBool` 형식(`true`/`false`, `1`/`0`, …)이다. 그 밖의 값이면 키퍼가 멈춘다. 비우면 기본값이다.
-- 개수나 기간이 음수이거나, gas 상한이 0 이하면 키퍼가 멈춘다.
+- 개수나 기간이 음수이거나, gas 상한이 0 이하면 키퍼가 멈춘다. `COO_MAX_DEPOSIT`이 양수 ugnot 금액이 아니어도 멈춘다.
 - `COO_CLOSE_INTERVAL`, `COO_CLOSE_GRACE`, `COO_GAS_WANTED_CLOSE`, `COO_MIN_CARD_LEN`은 더 읽지 않는다. 설정돼 있으면 알림을 남기고 무시한다.
 
 ### 키퍼 role
 
-키퍼 계정은 키퍼 role을 가져야 한다(`GrantRole(1, <keeper address>)`, 1장). 없으면 realm이 claim 수수료를 주지 않고 shared 캠페인의 gatekeeper도 될 수 없다. 키퍼는 시작할 때 경고를 남기지만 계속 돈다. 클라이언트가 찾을 수 있게 `RegisterKeeper`로 URL을 등록하고, `https://keeper.example/v1/config`가 같은 `realm`과 `keeper` 주소를 알려 주는지 확인한다.
+키퍼 계정은 키퍼 role을 가져야 한다(`GrantRole(1, <keeper address>)`, 1장). 없으면 realm이 claim 수수료를 주지 않고 shared 캠페인의 gatekeeper도 될 수 없으므로, 키퍼는 claim을 전달하지 않는다. 시작할 때와 `COO_ROLE_INTERVAL`마다 role을 확인하고, role을 다시 받을 때까지 새 claim은 `relay_paused`(이유 `no_keeper_role`)로 응답하고 큐의 claim은 붙잡아 두며, role을 잃은 때와 되찾은 때 알린다. 지금 상태는 `GET /v1/status`로 본다. 클라이언트가 찾을 수 있게 `RegisterKeeper`로 URL을 등록하고, `https://keeper.example/v1/config`가 같은 `realm`과 `keeper` 주소를 알려 주는지 확인한다.
 
 ### 수지
 

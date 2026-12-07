@@ -228,10 +228,11 @@ func Load() (Config, error) {
 // loadGas reads the gas limits, fees and claim cost bounds.
 func loadGas(c *Config) error {
 	var err error
-	// Caps per claim, not the price: a tx asks for the simulated usage + 20%
-	// + 500k. Measured on gnodev (gno 4c8ca191a): ~22M for a ugnot claim,
-	// ~27M for a shared one (it checks the gatekeeper's role in the access
-	// realm), ~30M for a sealed one.
+	// Caps per claim, not what a claim costs: a tx asks for the simulated
+	// usage + 20% + 500k (GasWithMargin), and the chain charges the whole
+	// fee of what it asks for, used or not. A ugnot claim of a single-use
+	// link uses ~27M on gnodev; shared and sealed claims use a few M more,
+	// and a GRC20 gift more again (the transfer goes through grc20reg).
 	if c.GasWanted, err = posIntEnv("COO_GAS_WANTED", 40_000_000); err != nil {
 		return err
 	}
@@ -241,7 +242,13 @@ func loadGas(c *Config) error {
 	}
 	// Keepers are paid by the campaign's claim fee: the realm pays it to a
 	// submitter holding the keeper role (realm default 50000 ugnot, 0.05
-	// GNOT) against ~0.02–0.03 GNOT of gas. Campaigns paying less than
+	// GNOT). A claim of a single-use link also deletes its message card, and
+	// the VM refunds that storage to the signer (~100 ugnot per card char:
+	// ~37,500 ugnot for a 400-char card). Against that, the keeper pays
+	// gasWanted × gas price × 1.2 with COO_GAS_FEE=auto: ~40,000 ugnot for
+	// a ~27M ugnot claim at 1ugnot/1000gas. A shared claim earns no card
+	// refund and pays the claimant entry's deposit, so it nets close to
+	// nothing at the default fee. Campaigns paying less than
 	// COO_MIN_CLAIM_FEE are refused (0: any).
 	if c.MinClaimFee, err = nonNegIntEnv("COO_MIN_CLAIM_FEE", 0); err != nil {
 		return err

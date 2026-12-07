@@ -29,12 +29,14 @@ const (
 	// Storage bounds it far lower (see maxBucketKeys in gno.land/p/jinoosss/coo/v0).
 	MaxSequence int64 = 1<<24 - 1
 	// DefaultCardLength is the default message card size:
-	// 852 base64url chars = 639 bytes (nonce 12 + tag 16 + length 2 + 609 bytes of message).
-	// With the link's other bytes, a link costs its creator about 0.13 GNOT of storage deposit
-	// at 100 ugnot per byte.
-	DefaultCardLength = 852
+	// 400 base64url chars = 300 bytes (nonce 12 + tag 16 + length 2 + 270 bytes of message).
+	DefaultCardLength = 400
 	// MaxCardLength bounds the message card size.
 	MaxCardLength = 4096
+	// MaxClaimFee bounds the claim fee (ugnot): 1 GNOT.
+	MaxClaimFee int64 = 1_000_000
+	// ClaimWindowSeconds is the window the shared-claim limit counts in (one hour).
+	ClaimWindowSeconds int64 = 3600
 )
 
 // NativeDenom is the native coin.
@@ -85,10 +87,9 @@ func (s Status) String() string {
 // Campaign is a pot of gifts unlocked by links.
 // Each link carries an ed25519 secret key whose public key the creator registered.
 //
-// GiftReserve (in Asset units) holds the unclaimed gifts.
-// Keepers are not paid from the campaign: every link carries a fixed-size message card
-// whose storage deposit the creator pays when registering it,
-// and a claim deletes the card so the deposit goes to whoever signs the claim.
+// GiftReserve (in Asset units) holds the unclaimed gifts,
+// and FeeReserve (ugnot) the claim fees not paid yet:
+// each claim submitted by a keeper pays it ClaimFee, and Close refunds the rest.
 //
 // The rules and transitions of a live campaign are in rules.gno,
 // so that the frequent calls (claims, links, top-ups) only run code of that file.
@@ -126,6 +127,19 @@ type Campaign struct {
 	GiftReserve   int64
 	RefundedGift  int64
 
+	// ClaimFee is the ugnot paid to the keeper that submits a claim, fixed at creation.
+	// The creator deposits it for every gift; FeeReserve holds what is not paid yet
+	// (a claim submitted by an account without the keeper role pays none),
+	// and Close refunds it (RefundedFee).
+	ClaimFee    int64
+	FeeReserve  int64
+	RefundedFee int64
+
+	// WindowStart and WindowClaims count a shared campaign's claims
+	// in the current ClaimWindowSeconds window (see CheckClaimWindow).
+	WindowStart  int64
+	WindowClaims int64
+
 	CreatedAt int64
 	ClaimEnd  int64
 	Paused    bool
@@ -146,6 +160,7 @@ type Params struct {
 	MaxClaims  int64
 	ClaimEnd   int64
 	CardLength int
+	ClaimFee   int64 // ugnot per claim, 0..MaxClaimFee
 }
 
 // New validates params at unix time now and returns an unsaved campaign (ID 0; the store assigns it).
@@ -160,6 +175,7 @@ func New(params Params, now int64) (*Campaign, error) {
 		Pot:         params.Pot,
 		MaxClaims:   params.MaxClaims,
 		CardLength:  params.CardLength,
+		ClaimFee:    params.ClaimFee,
 		GiftReserve: params.Pot,
 		CreatedAt:   now,
 		ClaimEnd:    params.ClaimEnd,
@@ -173,6 +189,8 @@ func New(params Params, now int64) (*Campaign, error) {
 	if created.Mode != ModeSealed {
 		created.AmountPerClaim = created.Pot / created.MaxClaims
 	}
+
+	created.FeeReserve = created.ClaimFees(created.MaxClaims)
 
 	return created, nil
 }
@@ -210,6 +228,10 @@ func (c *Campaign) checkNew(now int64) error {
 
 	if c.CardLength < 0 || c.CardLength > MaxCardLength {
 		return fault.InvalidArgument("card length must be 0.." + strconv.Itoa(MaxCardLength))
+	}
+
+	if err := ValidateClaimFee(c.ClaimFee); err != nil {
+		return err
 	}
 
 	return c.checkMode()

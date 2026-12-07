@@ -1,0 +1,25 @@
+# Cloudflare response headers (copied to dist/ by vite).
+# X-Frame-Options: creators sign a link-derivation message here, so the app
+# must never render inside a frame. Referrer-Policy: claim URLs carry campaign
+# ids in the path (link secrets stay in the #fragment, which is never sent).
+# Content-Security-Policy: __COO_CSP__ (the site) and __COO_CSP_CLAIM__ (claim
+# pages, which also allow Cloudflare Turnstile) are filled in by the build from
+# VITE_RPC_URL and VITE_KEEPER_URL (src/lib/csp.ts; COO_CSP=report-only|off).
+# Strict-Transport-Security gets includeSubDomains with COO_HSTS_INCLUDE_SUBDOMAINS=true.
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Content-Security-Policy: __COO_CSP__
+  Strict-Transport-Security: max-age=31536000
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()
+
+# Claim pages: their own policy (rules apply in order, so this one detaches the
+# site policy set above before setting its own).
+/c/*
+  ! Content-Security-Policy
+  Content-Security-Policy: __COO_CSP_CLAIM__
+
+# Vite emits content-hashed file names under /assets.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

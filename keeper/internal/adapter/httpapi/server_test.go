@@ -113,7 +113,8 @@ func (f fakeRelay) Status() service.RelayStatus { return f.st }
 // alone, cacheable for a few seconds, with the same CORS headers.
 func TestRelayStatus(t *testing.T) {
 	const (
-		paused = `{"ready":false,"reason":"gas_price_high","keeperRole":true,"roleCheckedAt":"1800000000",` +
+		siteOrigin = "https://coo.example"
+		paused     = `{"ready":false,"reason":"gas_price_high","keeperRole":true,"roleCheckedAt":"1800000000",` +
 			`"gasPrice":"5.5","maxGasPrice":"5","gasCheckedAt":"1800000010"}`
 		unknown = `{"ready":true,"reason":"","keeperRole":false,"roleCheckedAt":"0",` +
 			`"gasPrice":"0","maxGasPrice":"0","gasCheckedAt":"0"}`
@@ -123,20 +124,20 @@ func TestRelayStatus(t *testing.T) {
 		Ready: false, Reason: domain.ReasonGasPriceHigh, KeeperRole: true, RoleCheckedAt: time.Unix(1_800_000_000, 0),
 		GasPrice: big.NewRat(11, 2), MaxGasPrice: big.NewRat(5, 1), GasCheckedAt: time.Unix(1_800_000_010, 0),
 	}}
-	h := NewHandler(Deps{Claims: &fakeClaims{}, Relay: relay, CORSOrigins: []string{"https://coo.example"}})
-	origin := map[string]string{"Origin": "https://coo.example"}
+	h := NewHandler(Deps{Claims: &fakeClaims{}, Relay: relay, CORSOrigins: []string{siteOrigin}})
+	origin := map[string]string{"Origin": siteOrigin}
 
 	w := do(h, "GET", "/v1/status", "", origin)
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != paused ||
 		w.Header().Get("Cache-Control") != "public, max-age=5" ||
-		w.Header().Get("Access-Control-Allow-Origin") != "https://coo.example" ||
+		w.Header().Get("Access-Control-Allow-Origin") != siteOrigin ||
 		w.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("status: %d %v %s", w.Code, w.Header(), w.Body)
 	}
 
 	w = do(h, "GET", "/v1/config", "", origin)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"relay":`+paused+`}`) ||
-		w.Header().Get("Access-Control-Allow-Origin") != "https://coo.example" {
+		w.Header().Get("Access-Control-Allow-Origin") != siteOrigin {
 		t.Fatalf("config: %d %s", w.Code, w.Body)
 	}
 

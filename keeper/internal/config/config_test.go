@@ -101,8 +101,8 @@ func TestLoad_AssetAllowlistAndGasPriceCap(t *testing.T) {
 	t.Setenv("COO_MAX_GAS_PRICE", "")
 	t.Setenv("COO_GAS_FEE", "50000ugnot")
 
-	if c, err = Load(); err != nil || c.MaxGasPrice != nil || len(c.Notices) != 0 {
-		t.Fatalf("fixed fee: %v %v %q", c.MaxGasPrice, err, c.Notices)
+	if c, fixedErr := Load(); fixedErr != nil || c.MaxGasPrice != nil || len(c.Notices) != 0 {
+		t.Fatalf("fixed fee: %v %v %q", c.MaxGasPrice, fixedErr, c.Notices)
 	}
 }
 
@@ -148,7 +148,8 @@ func TestLoad_MaxDeposit(t *testing.T) {
 		t.Fatalf("set: %q %v", c.MaxDeposit, err)
 	}
 
-	for _, bad := range []string{"0ugnot", "0", "-5ugnot", "+5ugnot", "5000", "5000uatom", "1.5ugnot", "ugnot", "5 ugnot"} {
+	bad := []string{"0ugnot", "0", "-5ugnot", "+5ugnot", "5000", "5000uatom", "1.5ugnot", "ugnot", "5 ugnot"}
+	for _, bad := range bad {
 		t.Setenv("COO_MAX_DEPOSIT", bad)
 
 		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "COO_MAX_DEPOSIT") {

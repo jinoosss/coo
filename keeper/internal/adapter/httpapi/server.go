@@ -490,7 +490,9 @@ func writeErr(w http.ResponseWriter, err error) {
 		de = domain.Errorf(domain.CodeInternal, "internal error")
 	}
 
-	writeJSON(w, StatusOf(de.Code), errBody{Error: errDetail{Code: string(de.Code), Message: de.Message, Reason: de.Reason}})
+	writeJSON(w, StatusOf(de.Code), errBody{Error: errDetail{
+		Code: string(de.Code), Message: de.Message, Reason: de.Reason,
+	}})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

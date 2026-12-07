@@ -9,8 +9,5 @@ bin/
 *.env.local
 .env.*.local
 *.local.*
-# …except the committed templates (e.g. config/dev-gnoswap.env.local.example).
+# …except the committed templates.
 !*.example
-# Cloudflare wrangler state and local Worker secrets
-.wrangler/
-.dev.vars*

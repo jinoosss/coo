@@ -5,14 +5,12 @@ on:
     paths:
       - 'keeper/**'
       - 'config/**'
-      - 'scripts/env-file.sh'
       - '.github/workflows/ci-keeper.yml'
   push:
     branches: [main]
     paths:
       - 'keeper/**'
       - 'config/**'
-      - 'scripts/env-file.sh'
       - '.github/workflows/ci-keeper.yml'
 
 concurrency:

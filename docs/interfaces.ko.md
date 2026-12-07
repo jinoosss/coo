@@ -109,7 +109,7 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 | 함수 | 권한 | 설명 |
 | --- | --- | --- |
 | `CreateCampaign(title, asset, mode, pot, maxClaims, claimEnd, gatekeeper, options, expectedCardLen) uint64` | 누구나(기본). `openCreation`을 끄면 admin, governance 멤버, allowlist만 | 아래 "예치" 참고. `gatekeeper`는 shared 모드에서만 넣고 **키퍼 role을 가진 계정**(`IsKeeper`)이어야 한다. 다른 모드는 `""`. `options`는 클라이언트용 플래그(`pin` 등, `[a-z0-9,=-]`, 64자 이하). `expectedCardLen`은 현재 카드 길이(`ConfigJSON().cardLen`)와 같아야 한다. 캠페인은 그 길이를 쓰고 그 길이가 링크마다의 storage deposit을 정하므로, 생성자가 읽은 뒤에 값이 바뀌면 생성자 비용을 올리는 대신 `invalid_argument: card length changed: …`로 실패한다. `title`은 앞뒤 공백을 뺀 1–80바이트 UTF-8이고, 제어 문자(C0, DEL, C1)와 양방향 제어 문자(U+202A–U+202E, U+2066–U+2069)는 받지 않는다. |
-| `AddLinks(id, entries) int64` | 생성자 | 링크를 한 번에 1–200개 등록한다. 형식은 아래 "링크 항목". 활성 링크 수 ≤ maxClaims. 취소한 링크 키도 저장소 버킷에 남아 등록 누계에 들어간다. 버킷 하나에는 키가 1,000개까지 들어가므로, maxClaims가 500 이하인(shard 없는) 캠페인은 평생 1,000개, 500을 넘는(shard된) 캠페인은 공개키 첫 16진 글자별로 1,000개씩 16개 버킷, 합쳐 최대 16,000개까지 등록할 수 있다(무작위 키 기준, TopUp으로 500을 넘기면 그때 shard된다). shared 모드는 활성 링크가 최대 1개다. 카드 storage deposit을 생성자가 낸다. |
+| `AddLinks(id, entries) int64` | 생성자 | 링크를 한 번에 1–200개 등록한다. 형식은 아래 "링크 항목". 활성 링크 수 ≤ maxClaims. 취소한 링크 키도 저장소 버킷에 남아 등록 누계에 들어간다. 버킷 하나에는 키가 256개까지 들어가고, 버킷 수는 maxClaims가 정한다("저장 구조와 비용" 참고). maxClaims가 128 이하인(버킷 하나) 캠페인은 평생 256개, 129–2,048인 캠페인은 공개키 첫 16진 글자별로 256개씩(버킷 16개), 2,048을 넘는 캠페인은 첫 16진 두 글자별로 256개씩(버킷 256개) 등록할 수 있다. TopUp으로 128이나 2,048을 넘기면 그때 링크를 새 버킷으로 옮긴다. 한도를 넘는 키는 `invalid_argument`(`too many keys starting with <prefix>: …` 또는 `this campaign can register at most 256 link keys over its lifetime, revoked ones included`)로 실패한다. 카드는 base64url 텍스트여야 한다(아래 "링크 항목"). shared 모드는 활성 링크가 최대 1개다. 카드 storage deposit을 생성자가 낸다. |
 | `RevokeLink(id, pubKey)` | 생성자 | 아직 claim되지 않은 링크를 무효화하고 카드를 지운다(deposit은 생성자에게 환불). |
 | `TopUp(id, addClaims, addPot) int64` | 생성자 | 선물 수와 pot을 늘린다. fixed/shared 모드는 `addPot = addClaims × amountPerClaim`이어야 한다. sealed 모드는 생성 때처럼 `pot + addPot ≥ maxClaims + addClaims`(링크당 최소 1)를 지켜야 한다. 반환값은 늘어난 뒤의 maxClaims다. |
 | `Extend(id, newClaimEnd)` | 생성자 | 마감을 늦춘다. 아직 종료하지 않은 만료 캠페인도 되살릴 수 있다. halt 중에도 된다(정지 동안 캠페인이 만료되지 않게). |
@@ -142,6 +142,7 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 - 관리자 함수는 캠페인 자금을 건드리지 못한다.
 - 주소 인자(claim의 `recipient`·`keeper`, `gatekeeper`, 생성자 allowlist, 키퍼 목록, fee collector, `Sweep`과 treasury 인출의 `to`, access realm의 admin·role 주소)는 소문자 bech32만 받는다. 대문자(`G1…`)도 같은 계정을 가리키는 유효한 주소지만, realm은 주소를 문자열로 비교하고 저장하므로 `invalid_argument`(`… address must be lowercase`)로 거절한다.
 - 링크 항목(`entries`): 쉼표로 구분하며 항목마다 고정 폭이다. `pubKey`(hex 64) [`:seal`(sealed 모드, hex 48)] [`:card`(정확히 `cardLen`자, `cardLen > 0`일 때)]. 웹은 메시지를 링크 비밀값으로 봉인해 카드로 만든다(`web/src/lib/card.ts`).
+  - 카드는 base64url 텍스트(`A–Z a–z 0–9 - _`) 뒤를 `.`로 채운 형태여야 한다. `card.ts`가 만드는 형태다. 그 밖의 값은 `invalid_argument: a card must be base64url chars (A-Z a-z 0-9 - _) right-padded with "."`로 실패한다. 조회와 이벤트가 카드를 그대로 돌려주므로, 이 평문 텍스트만 저장한다.
 
 ### 예치
 
@@ -246,12 +247,16 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
   - **claim 기록 칸은 링크를 등록할 때 공백으로 미리 만든다.** 그래서 저장 비용을 생성자가 내고, claim은 그 칸을 덮어쓰기만 한다.
     - 키퍼가 내는 deposit이 거의 0이다.
     - 생성자가 데이터를 지울 때 돌려받는 deposit은 생성자가 직접 낸 것뿐이다. 그래서 키퍼가 낸 deposit을 생성자가 가져가는 일이 생기지 않는다.
-  - `maxClaims > 500`인 캠페인은 공개키의 첫 hex 문자로 16개 bucket에 나눈다.
-    - 이 판단은 `Sharded` 플래그로 고정한다.
-    - TopUp으로 500을 넘기면 기존 링크와 수령인을 새 bucket으로 옮긴다.
-  - bucket 하나에는 최대 1000개만 넣는다. 생성자가 키를 골라 한 bucket에 몰아넣는 것을 막기 위해서다.
+  - claim은 bucket 전체를 다시 쓰므로 gas가 bucket 크기에 따라 늘어난다. 로컬 gnodev에서 키 하나당 약 7.6k gas였다(링크 1개 캠페인 22.6M, 링크 500개가 bucket 하나에 모두 있을 때 26.4M). 그래서 캠페인이 커질수록 링크를 더 많은 bucket에 나눠, 무작위 키라면 bucket 하나가 약 128개 이하로 유지된다.
+    - `maxClaims ≤ 128`: bucket 하나.
+    - `129–2,048`: 공개키의 첫 hex 문자로 16개 bucket.
+    - `> 2,048`: 첫 hex 두 문자로 256개 bucket.
+    - 이 판단은 캠페인의 `ShardDepth`(bucket을 정하는 앞쪽 hex 문자 수: 0, 1, 2)로 고정한다. 이 값은 늘어나기만 한다.
+    - TopUp으로 128이나 2,048을 넘기면 기존 링크를 새 bucket으로 옮긴다(128을 넘길 때는 shared 모드의 수령인도 옮긴다).
+    - 이제 claim은 캠페인 크기와 상관없이 약 23.7–24.0M gas다(링크 128개, 500개, 2,101개에서 측정).
+  - bucket 하나에는 취소한 키를 포함해 최대 256개만 넣는다. 생성자가 키를 골라 한 bucket에 몰아넣는 것을 막기 위해서다.
 - **shared 모드의 수령인 집합**
-  - 정렬된 주소 문자열이다. 큰 캠페인은 주소 끝 문자 기준으로 8개로 나눈다.
+  - 정렬된 주소 문자열이다. 선물이 128개를 넘는 캠페인은 주소 끝 문자 기준으로 32개로 나눈다(bech32 문자마다 하나).
   - 노드(개당 약 2KB)는 캠페인을 만들 때 생성자의 tx에서 미리 만든다. claim은 주소 40바이트만 추가한다.
 - deposit이 없는 호출(Claim, AddLinks, Close 등)에 붙인 coin은 체인이 거절한다. 첨부한 coin을 읽지 않은 호출은 실패한다("coins were sent but the called function never read them").
 - deposit은 직접 MsgCall에서만 받는다. 트랜잭션에 붙인 coin은 처음 호출된 realm으로 가므로, 다른 realm이나 `MsgRun`을 거친 deposit은 `payment`로 거절한다.
@@ -263,13 +268,15 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
 | 작업                                                    | storage deposit                         | gas                 |
 | ------------------------------------------------------- | --------------------------------------- | ------------------- |
 | 링크 200개 등록 (fixed)                                 | 31–34KB / 약 3.1–3.4 GNOT               | 430–457M            |
-| 500개 캠페인에 claim 1회 (ugnot)                        | 0–24B                                   | 15.5–17.8M          |
+| 128 / 500 / 2,101개 캠페인에 claim 1회 (ugnot)          | 0–24B                                   | 약 23.7–24.0M       |
 | sealed(봉인) claim 1회 (ugnot)                          | 0–24B                                   | 약 16.3M            |
 | sealed(봉인) claim 8개를 tx 하나로 (키퍼 묶음 전송) | 0–24B씩                                 | 58.4M, claim당 7.3M |
 | shared claim 1회                                        | 41–88B                                  | 약 27M (gno 4c8ca191a 기준) |
 | GRC20 claim 1회, 토큰을 처음 받는 주소                  | 토큰 realm에 약 2KB(0.2 GNOT) + coo 24B | 약 20.4M            |
 | 종료 (Close, 캠페인 크기와 무관)                        | 0. 단 GRC20 캠페인에서 생성자의 토큰 잔고 칸이 없으면(잔고가 0이 되어 지워진 경우 등) 환불 전송이 그 칸(약 2KB, 0.2 GNOT)을 다시 만들고, Close한 생성자가 낸다 | 약 14M              |
 | 데이터 삭제 (Purge 1회, 2000링크 캠페인)                | 생성자(Purge 서명자)에게 환불(25개면 최대 약 48 GNOT) | 10개 약 24M, 25개 약 37M, 50개 약 59M, 100개 약 101M |
+
+- claim 행은 지금의 bucket 구조에서 측정했다. 나머지 행은 그 전, 카드 검사 전에 측정해서 gas를 바로 비교할 수 없다. 링크 등록은 이제 카드 검사 비용도 낸다(아래 AddLinks 참고).
 
 - VM은 저장 공간을 지운 tx의 호출자에게 deposit을 환불한다. 그래서 claim은 카드 환불을 키퍼에게 준다. Purge는 생성자만 할 수 있으므로 남은 데이터의 환불은 생성자가 받는다. shared 모드에서 claim이 수령인 집합에 더한 주소(claim당 약 40B)는 gatekeeper가 deposit을 내지만, 그 환불도 Purge한 생성자가 받는다.
 - 단, ugnot이 restricted denom인(전송이 잠긴) 체인에서는 VM이 이 환불을 서명자에게 주지 않고 보류한다(`StorageUnlockEvent.refund_withheld`). 이런 체인에서 키퍼의 claim은 환불 없이 gas만 드는 순수 비용이고, 생성자의 Purge도 deposit을 돌려받지 못한다.
@@ -284,10 +291,13 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
 | CreateCampaign 고정·sealed(크기 무관)                 | 15.4M                                          |
 | GRC20 Approve + CreateCampaign                        | 23.4M                                          |
 | CreateCampaign shared, 선물 100 / 400 / 1,000 / 5,000개 | 29–33M / 50M / 97M / 389M(선물당 약 75K)       |
-| TopUp 고정 400 → 500 / 400 → 600, 링크 400개          | 13.2M / 32.0M(뒤쪽은 링크를 다시 shard한다)     |
+| TopUp 고정 400 → 500 / 400 → 600, 링크 400개          | 13.2M / 32.0M(뒤쪽은 이전 기준 500에서 링크를 다시 shard했다) |
 | TopUp shared 400 → 500 / 400 → 600                    | 26.9M / 37.5M                                  |
-| AddLinks 링크 1 / 100 / 200개                         | 16.6M / 160M / 307M                            |
+| AddLinks 링크 100개                                   | 약 310–370M(카드 검사 포함, 검사 전에는 160M)  |
 | RevokeLink / SetPaused / Extend / SetGatekeeper       | 19.0M / 10.3M / 10.7M / 13.0M                  |
+
+- shared CreateCampaign 행과 TopUp 행은 이전 구조(선물 500개 초과 시 링크 bucket 16개, 수령인 집합 8개)에서 측정했고 다시 측정하지 않았다. 지금은 TopUp이 선물 128개나 2,048개를 넘길 때 다시 shard하고, 선물이 128개를 넘는 shared 캠페인은 수령인 집합 32개를 미리 만든다.
+- AddLinks는 카드의 글자마다 표 조회로 검사한다. 글자당 약 4.5k gas다. 검사 전에는 AddLinks 링크 1개와 200개가 16.6M, 307M이었다.
 
 - storage deposit은 메시지마다 정산된다. `max_deposit`가 없는 메시지는 체인의 vm `default_deposit`(gno.land 100 GNOT, `storage_price` 100ugnot/byte에서 1MB)까지만 잠글 수 있다. shared 캠페인은 선물마다 카드 크기의 claim 슬롯을 저장하고(852자 카드로 선물당 약 935바이트, 측정값: 선물 1,000개 0.97MB, 3,000개 2.82MB), 이 슬롯은 CreateCampaign과 TopUp이 쓴다. 그래서 웹은 큰 shared 캠페인을 나눠서 만든다. 첫 부분의 선물로 CreateCampaign, 나머지는 부분마다 TopUp(`addClaims`, `addClaims × amountPerClaim`) 하나씩이며, 각각 별도 메시지다. 총액과 서비스 수수료는 CreateCampaign 한 번으로 만들 때와 정확히 같다(캠페인 수수료 한 번, 선물마다 링크 수수료). 5장의 "큰 QR 캠페인"을 본다.
 

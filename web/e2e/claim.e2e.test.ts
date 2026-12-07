@@ -103,7 +103,7 @@ describe('coo v2 e2e', () => {
     const keys = await Promise.all([0, 1, 2].map((i) => deriveLink(m, id, i, false)));
     const again = await deriveLink(await master(alice), id, 1, false);
     expect(again.pubKey).toBe(keys[1]!.pubKey);
-    await alice.call(cooCalls.addLinks(REALM, id, await entries(id, keys)), { gasWanted: addLinksGas(3) });
+    await alice.call(cooCalls.addLinks(REALM, id, await entries(id, keys)), { gasWanted: addLinksGas(3, 4096) });
     expect((await coo.allLinks(id)).length).toBe(3);
     // Only the link secret opens the card.
     const card0 = await coo.linkCard(id, keys[0]!.pubKey);
@@ -182,8 +182,8 @@ describe('coo v2 e2e', () => {
     const keys = await Promise.all([0, 1, 2].map((i) => deriveLink(m, id, i, false)));
     const amounts = randomSplit(10_000n, 3);
     const seals = keys.map((k, i) => sealAmount(id, k.pubKey, k.seed, amounts[i]!));
-    await expect(alice.call(cooCalls.addLinks(REALM, id, keys.map((k, i) => `${k.pubKey}:${amounts[i]}`)), { gasWanted: addLinksGas(3) })).rejects.toThrow(/seal/);
-    await alice.call(cooCalls.addLinks(REALM, id, await entries(id, keys, seals)), { gasWanted: addLinksGas(3) });
+    await expect(alice.call(cooCalls.addLinks(REALM, id, keys.map((k, i) => `${k.pubKey}:${amounts[i]}`)), { gasWanted: addLinksGas(3, 4096) })).rejects.toThrow(/seal/);
+    await alice.call(cooCalls.addLinks(REALM, id, await entries(id, keys, seals)), { gasWanted: addLinksGas(3, 4096) });
     // Before the claim the chain shows only the seal, not the amount.
     const before = (await coo.link(id, keys[1]!.pubKey))!;
     expect(before).toMatchObject({ amount: 0n, sealed: seals[1] });
@@ -237,7 +237,7 @@ describe('coo v2 e2e', () => {
     const id = await create(platform, { title: 'Booth', asset: 'ugnot', mode: 'shared', pot: 400_000n, maxClaims: 4, gatekeeper: info.keeper });
     const m = await master(platform);
     const qr = await deriveLink(m, id, 0, false);
-    await platform.call(cooCalls.addLinks(REALM, id, await entries(id, [qr])), { gasWanted: addLinksGas(1) });
+    await platform.call(cooCalls.addLinks(REALM, id, await entries(id, [qr])), { gasWanted: addLinksGas(1, 4096) });
 
     const claim = async (to: string, withProof = true) => {
       const signature = signClaim(qr.seed, claimMessage(CHAIN, REALM, id, to, info.keeper));
@@ -271,7 +271,7 @@ describe('coo v2 e2e', () => {
     const id = await create(alice, { title: 'PIN gift', asset: 'ugnot', mode: 'fixed', pot: 100_000n, maxClaims: 1, options: 'pin' });
     expect((await coo.campaign(id))!.options).toBe('pin');
     const l = await deriveLink(await master(alice), id, 0, true);
-    await alice.call(cooCalls.addLinks(REALM, id, await entries(id, [l])), { gasWanted: addLinksGas(1) });
+    await alice.call(cooCalls.addLinks(REALM, id, await entries(id, [l])), { gasWanted: addLinksGas(1, 4096) });
 
     // The URL secret alone is not the key.
     const to = freshAddress();
@@ -295,7 +295,7 @@ describe('coo v2 e2e', () => {
     const origin = 'http://localhost:5175';
     const m2 = async () => masterFromSignature((await alice.signArbitrary(campaignMasterMessage(CHAIN, REALM, alice.address, origin, id, keyNonce(c.options)!))).signature);
     const l = await deriveLink(await m2(), id, 0, true);
-    await alice.call(cooCalls.addLinks(REALM, id, await entries(id, [l])), { gasWanted: addLinksGas(1) });
+    await alice.call(cooCalls.addLinks(REALM, id, await entries(id, [l])), { gasWanted: addLinksGas(1, 4096) });
     // Recovery: signing the same campaign message again finds the registered key; the v1 master does not.
     expect((await deriveLink(await m2(), id, 0, true)).pubKey).toBe(l.pubKey);
     expect((await deriveLink(await master(alice), id, 0, true)).pubKey).not.toBe(l.pubKey);
@@ -319,7 +319,7 @@ describe('coo v2 e2e', () => {
     clearMasters();
     const m = await getMaster(alice, CHAIN, REALM, origin, c);
     const l = await deriveLink(m, id, 0, false);
-    await alice.call(cooCalls.addLinks(REALM, id, await entries(id, [l])), { gasWanted: addLinksGas(1) });
+    await alice.call(cooCalls.addLinks(REALM, id, await entries(id, [l])), { gasWanted: addLinksGas(1, 4096) });
     // Recovery: a fresh master (another device) finds the registered key.
     clearMasters();
     expect((await deriveLink(await getMaster(alice, CHAIN, REALM, origin, c), id, 0, false)).pubKey).toBe(l.pubKey);

@@ -109,7 +109,7 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 | Function | Permission | Description |
 | --- | --- | --- |
 | `CreateCampaign(title, asset, mode, pot, maxClaims, claimEnd, gatekeeper, options, expectedCardLen) uint64` | Anyone (default). With `openCreation` off, only the admin, governance members and the allowlist | See "Deposits" below. `gatekeeper` is set only in shared mode and must be **an account with the keeper role** (`IsKeeper`). Other modes pass `""`. `options` are client flags (`pin` etc., `[a-z0-9,=-]`, at most 64 characters). `expectedCardLen` must equal the current card length (`ConfigJSON().cardLen`); the campaign takes that size, which sets every link's storage deposit, so a change made after the creator read it fails with `invalid_argument: card length changed: …` instead of raising the creator's costs. `title` is 1–80 bytes of UTF-8 after trimming leading and trailing spaces, and control characters (C0, DEL, C1) and bidirectional control characters (U+202A–U+202E, U+2066–U+2069) are rejected. |
-| `AddLinks(id, entries) int64` | Creator | Registers 1–200 links at a time. Format: see "Link entries" below. Active links ≤ maxClaims. Revoked link keys stay in the storage bucket and count toward the registration total. A bucket holds up to 1,000 keys, so a campaign with maxClaims of 500 or less (not sharded) can register 1,000 in its lifetime, and a campaign over 500 (sharded) gets 16 buckets of 1,000 each by the first hex character of the public key, up to 16,000 in total (for random keys; a campaign that goes over 500 with TopUp is sharded at that point). Shared mode has at most 1 active link. The creator pays the card storage deposit. |
+| `AddLinks(id, entries) int64` | Creator | Registers 1–200 links at a time. Format: see "Link entries" below. Active links ≤ maxClaims. Revoked link keys stay in the storage bucket and count toward the registration total. A bucket holds up to 256 keys, and maxClaims sets the buckets (see "Storage layout and costs"): a campaign with maxClaims of 128 or less (one bucket) can register 256 keys in its lifetime, one with 129–2,048 gets 256 per first hex character of the public key (16 buckets), and one over 2,048 gets 256 per first two hex characters (256 buckets); a TopUp that crosses 128 or 2,048 moves the links to the new buckets at that point. A key over the limit fails with `invalid_argument` (`too many keys starting with <prefix>: …`, or `this campaign can register at most 256 link keys over its lifetime, revoked ones included`). Cards must be base64url text (see "Link entries" below). Shared mode has at most 1 active link. The creator pays the card storage deposit. |
 | `RevokeLink(id, pubKey)` | Creator | Invalidates a link that has not been claimed yet and deletes its card (the deposit is refunded to the creator). |
 | `TopUp(id, addClaims, addPot) int64` | Creator | Adds gifts and pot. Fixed/shared mode requires `addPot = addClaims × amountPerClaim`. Sealed mode must keep `pot + addPot ≥ maxClaims + addClaims` (at least 1 per link), as at creation. Returns maxClaims after the increase. |
 | `Extend(id, newClaimEnd)` | Creator | Moves the deadline later. Can also revive an expired campaign that has not been closed yet. Works during a halt (so campaigns do not expire while halted). |
@@ -142,6 +142,7 @@ Queries: `PendingAdmin()`, `IsAdmin(addr)`, `IsAuthority(addr)` (admin or govern
 - Admin functions cannot touch campaign funds.
 - Address arguments (claim `recipient` and `keeper`, `gatekeeper`, the creator allowlist, the keeper list, the fee collector, `to` of `Sweep` and treasury withdrawals, admin and role addresses in the access realm) accept only lowercase bech32. Uppercase (`G1…`) is also a valid address for the same account, but the realm compares and stores addresses as strings, so it rejects them with `invalid_argument` (`… address must be lowercase`).
 - Link entries (`entries`): comma-separated, each entry fixed width. `pubKey` (hex 64) [`:seal` (sealed mode, hex 48)] [`:card` (exactly `cardLen` characters, when `cardLen > 0`)]. The web app seals the message with the link secret to make the card (`web/src/lib/card.ts`).
+  - A card must be base64url text (`A–Z a–z 0–9 - _`) right-padded with `.`, the form `card.ts` produces; anything else fails with `invalid_argument: a card must be base64url chars (A-Z a-z 0-9 - _) right-padded with "."`. Queries and events return cards, so only this plain text is stored.
 
 ### Deposits
 
@@ -246,12 +247,16 @@ The format is `coo: <code>: <detail>`. The codes are:
   - **Claim record slots are pre-created as blanks when links are registered.** So the creator pays the storage cost, and a claim only overwrites the slot.
     - The deposit the keeper pays is close to 0.
     - When the creator deletes data, the only deposit it gets back is the deposit it paid itself. So the creator never takes deposit the keeper paid.
-  - Campaigns with `maxClaims > 500` are split into 16 buckets by the first hex character of the public key.
-    - The `Sharded` flag fixes this decision.
-    - Going over 500 with TopUp moves the existing links and recipients to the new buckets.
-  - A bucket holds at most 1000 entries. This stops the creator from picking keys to pile them into one bucket.
+  - A claim rewrites its whole bucket, so its gas grows with the bucket: about 7.6k gas per key on a local gnodev (22.6M for a 1-link campaign, 26.4M at 500 links when all of them shared one bucket). So campaigns spread their links over more buckets as they grow, keeping a bucket at about 128 keys or fewer for random keys:
+    - `maxClaims ≤ 128`: one bucket.
+    - `129–2,048`: 16 buckets by the first hex character of the public key.
+    - `> 2,048`: 256 buckets by the first two hex characters.
+    - The campaign's `ShardDepth` (how many leading hex characters pick the bucket: 0, 1 or 2) fixes this decision. It only grows.
+    - A TopUp that crosses 128 or 2,048 moves the existing links to the new buckets (crossing 128 also moves the shared-mode recipients).
+    - A claim now stays at about 23.7–24.0M gas whatever the campaign size (measured at 128, 500 and 2,101 links).
+  - A bucket holds at most 256 entries, revoked keys included. This stops the creator from picking keys to pile them into one bucket.
 - **Shared-mode recipient set**
-  - A sorted string of addresses. Large campaigns split it into 8 by the last character of the address.
+  - A sorted string of addresses. A campaign with more than 128 gifts splits it into 32 by the last character of the address (one set per bech32 character).
   - The nodes (about 2KB each) are pre-created in the creator's tx when the campaign is created. A claim only adds the 40-byte address.
 - Coins attached to a call with no deposit (Claim, AddLinks, Close, etc.) are rejected by the chain: a call that never reads its attached coins fails ("coins were sent but the called function never read them").
 - Deposits are taken only in a direct MsgCall: coins attached to a transaction go to the realm it calls first, so a deposit through another realm or `MsgRun` is refused with `payment`.
@@ -263,13 +268,15 @@ The format is `coo: <code>: <detail>`. The codes are:
 | Operation                                               | storage deposit                         | gas                 |
 | ------------------------------------------------------- | --------------------------------------- | ------------------- |
 | Register 200 links (fixed)                              | 31–34KB / about 3.1–3.4 GNOT            | 430–457M            |
-| 1 claim in a 500-link campaign (ugnot)                  | 0–24B                                   | 15.5–17.8M          |
+| 1 claim in a 128 / 500 / 2,101-link campaign (ugnot)    | 0–24B                                   | about 23.7–24.0M    |
 | 1 sealed claim (ugnot)                         | 0–24B                                   | about 16.3M         |
 | 8 sealed claims in one tx (keeper batching)    | 0–24B each                              | 58.4M, 7.3M per claim |
 | 1 shared claim                                          | 41–88B                                  | about 27M (as of gno 4c8ca191a) |
 | 1 GRC20 claim, address receiving the token for the first time | about 2KB in the token realm (0.2 GNOT) + 24B in coo | about 20.4M |
 | Close (independent of campaign size)                    | 0. But in a GRC20 campaign, if the creator's token balance slot is missing (for example, it was deleted when the balance reached 0), the refund transfer creates that slot again (about 2KB, 0.2 GNOT), and the creator who closes pays for it | about 14M |
 | Delete data (1 Purge, 2000-link campaign)               | Refunded to the creator (the Purge signer) (up to about 48 GNOT for 25 entries) | about 24M for 10, about 37M for 25, about 59M for 50, about 101M for 100 |
+
+- The claim row was measured with the current bucket layout. The other rows were measured before it and before the card check, so their gas is not directly comparable; registering links now also pays the card check (see AddLinks below).
 
 - The VM refunds a deposit to the caller of the tx that deleted the storage. So a claim gives the card refund to the keeper. Only the creator can Purge, so the creator receives the refund for the remaining data. In shared mode, the gatekeeper pays the deposit for the address a claim adds to the recipient set (about 40B per claim), but that refund also goes to the creator who purges.
 - However, on chains where ugnot is a restricted denom (transfers locked), the VM withholds this refund instead of giving it to the signer (`StorageUnlockEvent.refund_withheld`). On such chains a keeper's claim is a pure gas cost with no refund, and the creator's Purge does not get the deposit back either.
@@ -284,10 +291,13 @@ The format is `coo: <code>: <detail>`. The codes are:
 | CreateCampaign fixed or sealed (any size)             | 15.4M                                          |
 | GRC20 Approve + CreateCampaign                        | 23.4M                                          |
 | CreateCampaign shared, 100 / 400 / 1,000 / 5,000 gifts | 29–33M / 50M / 97M / 389M (about 75K per gift) |
-| TopUp fixed 400 → 500 / 400 → 600, 400 links          | 13.2M / 32.0M (the second re-shards the links)  |
+| TopUp fixed 400 → 500 / 400 → 600, 400 links          | 13.2M / 32.0M (the second re-sharded the links at the earlier 500 threshold) |
 | TopUp shared 400 → 500 / 400 → 600                    | 26.9M / 37.5M                                  |
-| AddLinks 1 / 100 / 200 links                          | 16.6M / 160M / 307M                            |
+| AddLinks 100 links                                    | about 310–370M (with the card check; 160M before it) |
 | RevokeLink / SetPaused / Extend / SetGatekeeper       | 19.0M / 10.3M / 10.7M / 13.0M                  |
+
+- The shared CreateCampaign and the TopUp rows were measured with the earlier layout (16 link buckets and 8 recipient sets above 500 gifts) and have not been re-measured. Now a TopUp re-shards when it crosses 128 or 2,048 gifts, and a shared campaign over 128 gifts pre-creates 32 recipient sets.
+- AddLinks checks every card character with a table lookup, about 4.5k gas per character. Before the check, AddLinks of 1 and 200 links took 16.6M and 307M.
 
 - The storage deposit is settled per message: a message without `max_deposit` may lock at most the chain's vm `default_deposit` (100 GNOT on gno.land, 1MB at a `storage_price` of 100ugnot/byte). A shared campaign stores one card-sized claim slot per gift, about 935 bytes per gift at 852 characters (measured: 0.97MB for 1,000 gifts, 2.82MB for 3,000), written by CreateCampaign and by TopUp. So the web app builds a large shared campaign in parts: CreateCampaign with a first part of the gifts, then one TopUp per further part (`addClaims`, `addClaims × amountPerClaim`), each a message of its own. The pot and the service fees add up to exactly what one CreateCampaign would take (campaign fee once, link fee per gift). See "Large QR campaigns" in section 5.
 

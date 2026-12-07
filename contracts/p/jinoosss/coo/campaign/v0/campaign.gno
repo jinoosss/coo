@@ -113,9 +113,10 @@ type Campaign struct {
 	// fixed at creation.
 	// 0 means no cards.
 	CardLength int
-	// Sharded is a storage layout flag: link keys and claimants are spread over buckets.
+	// ShardDepth is a storage layout setting: how many leading hex chars of a public key
+	// pick its link bucket (0: one bucket), and whether claimants are spread over sets (> 0).
 	// Only the storage package sets it.
-	Sharded bool
+	ShardDepth int
 
 	LinkCount    int64 // registered keys, revoked ones included
 	RevokedCount int64

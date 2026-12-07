@@ -64,11 +64,16 @@ func TestLinkStore_BucketKey(t *testing.T) {
 
 	expectString(t, "00000000000000000012/", links.bucketKey(c, testKey("a", "1")))
 
-	c.Sharded = true
+	c.ShardDepth = 1
 	expectString(t, "00000000000000000012/a", links.bucketKey(c, testKey("a", "1")))
 	expectString(t, "00000000000000000012/0", links.bucketKey(c, testKey("0", "1")))
 	expectTrue(t, links.bucketKey(c, testKey("f", "f")) < "000000000000000000120",
 		"shard keys fall inside the campaign range")
+
+	c.ShardDepth = 2
+	expectString(t, "00000000000000000012/a1", links.bucketKey(c, testKey("a", "1")))
+	expectTrue(t, links.bucketKey(c, testKey("f", "f")) < "000000000000000000120",
+		"deep shard keys fall inside the campaign range")
 }
 
 func TestLinkStore_AddCapacity(t *testing.T) {
@@ -83,16 +88,16 @@ func TestLinkStore_AddCapacity(t *testing.T) {
 
 	err := links.Add(c, testKey("a", "f"), "", 1000)
 	expectError(t, err, fault.CodeInvalidArgument,
-		"this campaign can register at most 1000 link keys over its lifetime, revoked ones included")
+		"this campaign can register at most 256 link keys over its lifetime, revoked ones included")
 	expectInt(t, maxBucketKeys, int64(bucket.size()))
 
-	// Once sharded, the limit holds per first hex char.
-	c.Sharded = true
+	// Once sharded, the limit holds per key prefix.
+	c.ShardDepth = 1
 	links.buckets.Set(links.bucketKey(c, testKey("a", "1")), bucket)
 
 	err = links.Add(c, testKey("a", "f"), "", 1000)
 	expectError(t, err, fault.CodeInvalidArgument, "too many keys starting with a: a campaign registers at most "+
-		"1000 link keys per first hex char over its lifetime, revoked ones included")
+		"256 link keys per 1-hex-char prefix over its lifetime, revoked ones included")
 }
 
 func TestLinkStore_CorruptBucket(t *testing.T) {
@@ -103,9 +108,9 @@ func TestLinkStore_CorruptBucket(t *testing.T) {
 	expectPanic(t, "corrupt link bucket", func() { links.Get(c, testKey("a", "1")) })
 	expectPanic(t, "corrupt link bucket", func() { links.Iterate(c, "", func(*campaign.Link) bool { return false }) })
 
-	c.Sharded = true
+	c.ShardDepth = 1
 
-	expectPanic(t, "corrupt link bucket", func() { links.reshard(c) })
+	expectPanic(t, "corrupt link bucket", func() { links.reshard(c, 0) })
 
 	var empty *linkBucket
 
@@ -158,7 +163,7 @@ func TestLinkStore_Iterate(t *testing.T) {
 	links := newLinkStore()
 	c := savedCampaign(t, campaign.ModeFixed, 10, 10, 1)
 	other := savedCampaign(t, campaign.ModeFixed, 10, 10, 2)
-	c.Sharded = true
+	c.ShardDepth = 1
 
 	for index, key := range []string{testKey("c", "1"), testKey("a", "2"), testKey("a", "1"), testKey("b", "1")} {
 		expectNoError(t, links.Add(c, key, "", int64(index)))
@@ -207,10 +212,10 @@ func TestLinkStore_Reshard(t *testing.T) {
 	links.MarkRevoked(c, testKey("a", "2"))
 	links.MarkClaimed(c, &campaign.Link{PublicKey: testKey("f", "0"), Recipient: carol, Keeper: bob, Amount: 9})
 
-	expectPanic(t, "reshard of an unsharded campaign", func() { links.reshard(c) })
+	expectPanic(t, "reshard to a shallower depth", func() { links.reshard(c, 0) })
 
-	c.Sharded = true
-	links.reshard(c)
+	c.SetShardDepth(1)
+	links.reshard(c, 0)
 	expectInt(t, 3, int64(links.buckets.Size()))
 
 	expected := map[string]string{
@@ -233,25 +238,42 @@ func TestLinkStore_Reshard(t *testing.T) {
 	expectString(t, testSeal("1"), links.Get(c, testKey("f", "1")).Seal)
 	expectInt(t, 0, links.Get(c, testKey("f", "1")).Sequence)
 
+	// Deeper shards split the first-char buckets by the second char.
+	c.SetShardDepth(2)
+	expectPanic(t, "bucket of another depth", func() { links.reshard(c, 0) })
+	links.reshard(c, 1)
+	expectInt(t, 5, int64(links.buckets.Size()))
+	expectString(t, testKey("a", "1"), links.buckets.Get(links.bucketKey(c, testKey("a", "1"))).(*linkBucket).keys)
+	expectTrue(t, links.Get(c, testKey("a", "2")).Revoked, "revoked survives a deeper reshard")
+	expectTrue(t, links.Get(c, testKey("f", "0")).Claimed, "claim survives a deeper reshard")
+
+	collected := ""
+	links.Iterate(c, "", func(link *campaign.Link) bool {
+		collected += link.PublicKey[:2]
+
+		return false
+	})
+	expectString(t, "01a1a2f0f1", collected)
+
 	// A campaign without links has nothing to move.
 	empty := savedCampaign(t, campaign.ModeFixed, 10, 10, 2)
-	empty.Sharded = true
-	links.reshard(empty)
-	expectInt(t, 3, int64(links.buckets.Size()))
+	empty.ShardDepth = 1
+	links.reshard(empty, 0)
+	expectInt(t, 5, int64(links.buckets.Size()))
 
 	corrupt := &linkBucket{keys: testKey("a", "1")}
 	unsharded := savedCampaign(t, campaign.ModeFixed, 10, 10, 3)
 	links.buckets.Set(links.bucketKey(unsharded, ""), corrupt)
-	unsharded.Sharded = true
+	unsharded.ShardDepth = 1
 
-	expectPanic(t, "corrupt link bucket", func() { links.reshard(unsharded) })
+	expectPanic(t, "corrupt link bucket", func() { links.reshard(unsharded, 0) })
 }
 
 func TestLinkStore_Purge(t *testing.T) {
 	links := newLinkStore()
 	c := savedCampaign(t, campaign.ModeFixed, 10, 10, 1)
 	neighbour := savedCampaign(t, campaign.ModeFixed, 10, 10, 10)
-	c.Sharded = true
+	c.ShardDepth = 1
 
 	expectNoError(t, links.Add(c, testKey("a", "1"), "", 0))
 	expectNoError(t, links.Add(c, testKey("b", "1"), "", 1))

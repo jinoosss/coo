@@ -187,7 +187,7 @@ func TestStore_Open(t *testing.T) {
 	expectInt(t, 10, s.Reserves().Of(campaign.NativeDenom))
 	expectInt(t, 6, s.Reserves().Of(tokenKey))
 	expectTrue(t, s.Campaigns().Get(1) == first, "campaign 1 stored")
-	expectTrue(t, !first.Sharded, "small campaign unsharded")
+	expectInt(t, 0, int64(first.ShardDepth))
 
 	expectPanic(t, "nil campaign", func() { s.Open(nil) })
 	expectPanic(t, "campaign already saved", func() { s.Open(first) })
@@ -198,36 +198,49 @@ func TestStore_Open(t *testing.T) {
 	expectPanic(t, "campaign reserve mismatch", func() { s.Open(mismatched) })
 }
 
-func TestStore_OpenShardsAbove500(t *testing.T) {
+func TestStore_OpenShardDepths(t *testing.T) {
 	s := New()
 
-	atLimit := openCampaign(t, s, campaign.ModeFixed, shardAbove, shardAbove)
-	expectTrue(t, !atLimit.Sharded, "500 gifts unsharded")
+	expectInt(t, 0, int64(openCampaign(t, s, campaign.ModeFixed, shallowShardsAbove, shallowShardsAbove).ShardDepth))
+	expectInt(t, 1, int64(openCampaign(t, s, campaign.ModeFixed, shallowShardsAbove+1, shallowShardsAbove+1).ShardDepth))
+	expectInt(t, 1, int64(openCampaign(t, s, campaign.ModeFixed, deepShardsAbove, deepShardsAbove).ShardDepth))
+	expectInt(t, 2, int64(openCampaign(t, s, campaign.ModeFixed, deepShardsAbove+1, deepShardsAbove+1).ShardDepth))
 
-	aboveLimit := openCampaign(t, s, campaign.ModeFixed, shardAbove+1, shardAbove+1)
-	expectTrue(t, aboveLimit.Sharded, "501 gifts sharded")
+	shared := openCampaign(t, s, campaign.ModeShared, shallowShardsAbove+1, shallowShardsAbove+1)
+	expectInt(t, 1, int64(shared.ShardDepth))
+	expectInt(t, int64(len(bech32Alphabet)), int64(s.claimants.sets.Size()))
+	// 129 slots: 8 full groups of 16 and one of a single slot.
+	expectInt(t, 9, int64(s.cards.slots.Size()))
+}
 
-	shared := openCampaign(t, s, campaign.ModeShared, shardAbove+1, shardAbove+1)
-	expectTrue(t, shared.Sharded, "shared 501 gifts sharded")
-	expectInt(t, int64(len(claimantShardIDs)), int64(s.claimants.sets.Size()))
-	// 501 slots of 4 bytes: 31 full groups and one of 5 slots.
-	expectInt(t, 32, int64(s.cards.slots.Size()))
+func TestShardDepthFor(t *testing.T) {
+	expectInt(t, 0, int64(shardDepthFor(1)))
+	expectInt(t, 0, int64(shardDepthFor(128)))
+	expectInt(t, 1, int64(shardDepthFor(129)))
+	expectInt(t, 1, int64(shardDepthFor(2048)))
+	expectInt(t, 2, int64(shardDepthFor(2049)))
+	expectInt(t, 2, int64(shardDepthFor(campaign.MaxLinksPerCampaign)))
 }
 
 func TestStore_TopUp(t *testing.T) {
 	s := New()
 	c := openCampaign(t, s, campaign.ModeShared, 18, 18)
 
-	s.TopUp(c, shardAbove-18, shardAbove-18, startTime)
-	expectTrue(t, !c.Sharded, "500 gifts stay unsharded")
-	expectInt(t, shardAbove, s.Reserves().Of(campaign.NativeDenom))
-	expectInt(t, shardAbove, slotCount(s, c))
+	s.TopUp(c, shallowShardsAbove-18, shallowShardsAbove-18, startTime)
+	expectInt(t, 0, int64(c.ShardDepth))
+	expectInt(t, shallowShardsAbove, s.Reserves().Of(campaign.NativeDenom))
+	expectInt(t, shallowShardsAbove, slotCount(s, c))
 
 	s.TopUp(c, 1, 1, startTime)
-	expectTrue(t, c.Sharded, "501 gifts reshard")
-	expectInt(t, shardAbove+1, s.Reserves().Of(campaign.NativeDenom))
-	expectInt(t, shardAbove+1, slotCount(s, c))
-	expectInt(t, int64(len(claimantShardIDs)), int64(s.claimants.sets.Size()))
+	expectInt(t, 1, int64(c.ShardDepth))
+	expectInt(t, shallowShardsAbove+1, s.Reserves().Of(campaign.NativeDenom))
+	expectInt(t, shallowShardsAbove+1, slotCount(s, c))
+	expectInt(t, int64(len(bech32Alphabet)), int64(s.claimants.sets.Size()))
+
+	// Going deep spreads only the links: the claimant sets stay.
+	s.TopUp(c, deepShardsAbove, deepShardsAbove, startTime)
+	expectInt(t, 2, int64(c.ShardDepth))
+	expectInt(t, int64(len(bech32Alphabet)), int64(s.claimants.sets.Size()))
 
 	expectPanic(t, "nil campaign", func() { s.TopUp(nil, 1, 1, startTime) })
 	expectPanic(t, "unchecked top-up", func() { s.TopUp(c, 0, 0, startTime) })
@@ -248,9 +261,14 @@ func TestStore_TopUpReshardsLinksAndClaimants(t *testing.T) {
 
 	before := linkKeys(s, c)
 
-	s.TopUp(c, shardAbove-5, 0, startTime)
-	expectTrue(t, c.Sharded, "resharded")
+	s.TopUp(c, shallowShardsAbove-5, 0, startTime)
+	expectInt(t, 1, int64(c.ShardDepth))
 	expectInt(t, 3, int64(s.links.buckets.Size()))
+	expectString(t, before, linkKeys(s, c))
+
+	s.TopUp(c, deepShardsAbove, deepShardsAbove, startTime)
+	expectInt(t, 2, int64(c.ShardDepth))
+	expectInt(t, 5, int64(s.links.buckets.Size()))
 	expectString(t, before, linkKeys(s, c))
 
 	s.links.buckets.Iterate("", "", func(_ string, value any) bool {
@@ -296,9 +314,9 @@ func TestStore_TopUpReshardsClaimants(t *testing.T) {
 		expectTrue(t, s.HasClaimed(c, recipient), "claimed")
 	}
 
-	s.TopUp(c, shardAbove, shardAbove, startTime)
-	expectTrue(t, c.Sharded, "resharded")
-	expectInt(t, int64(len(claimantShardIDs)), int64(s.claimants.sets.Size()))
+	s.TopUp(c, shallowShardsAbove, shallowShardsAbove, startTime)
+	expectInt(t, 1, int64(c.ShardDepth))
+	expectInt(t, int64(len(bech32Alphabet)), int64(s.claimants.sets.Size()))
 
 	for _, recipient := range recipients {
 		expectTrue(t, s.HasClaimed(c, recipient), "claimant survives the reshard")
@@ -422,22 +440,23 @@ func TestStore_AddLinksShared(t *testing.T) {
 func TestStore_AddLinksBucketCapacity(t *testing.T) {
 	s := New()
 	c := openCampaign(t, s, campaign.ModeFixed, campaign.MaxLinksPerCampaign, campaign.MaxLinksPerCampaign)
-	expectTrue(t, c.Sharded, "big campaign sharded")
+	expectInt(t, 2, int64(c.ShardDepth))
 
-	// Grind maxBucketKeys-1 keys into shard "a".
-	s.links.buckets.Set(s.links.bucketKey(c, testKey("a", "1")), fullBucket(maxBucketKeys-1, true))
+	// Grind maxBucketKeys-1 keys into shard "a0" (numbered keys a000…).
+	s.links.buckets.Set(s.links.bucketKey(c, numberedKey("a", 0)), fullBucket(maxBucketKeys-1, true))
 	c.LinkCount = maxBucketKeys - 1
+	next, last := numberedKey("a", maxBucketKeys-1), numberedKey("a", maxBucketKeys)
 
-	_, err := s.AddLinks(c, newEntries(c, testKey("a", "e"), testKey("a", "f")), startTime)
-	expectError(t, err, fault.CodeInvalidArgument, "too many keys starting with a")
-	expectTrue(t, s.Link(c, testKey("a", "e")) == nil, "nothing of a rejected batch is stored")
+	_, err := s.AddLinks(c, newEntries(c, next, last), startTime)
+	expectError(t, err, fault.CodeInvalidArgument, "too many keys starting with a0")
+	expectTrue(t, s.Link(c, next) == nil, "nothing of a rejected batch is stored")
 
-	_, err = s.AddLinks(c, newEntries(c, testKey("a", "e")), startTime)
+	_, err = s.AddLinks(c, newEntries(c, next), startTime)
 	expectNoError(t, err)
-	expectInt(t, maxBucketKeys, int64(s.links.bucketAt(s.links.bucketKey(c, testKey("a", "e"))).size()))
+	expectInt(t, maxBucketKeys, int64(s.links.bucketAt(s.links.bucketKey(c, next)).size()))
 
-	_, err = s.AddLinks(c, newEntries(c, testKey("a", "f")), startTime)
-	expectError(t, err, fault.CodeInvalidArgument, "too many keys starting with a")
+	_, err = s.AddLinks(c, newEntries(c, last), startTime)
+	expectError(t, err, fault.CodeInvalidArgument, "too many keys starting with a0")
 
 	_, err = s.AddLinks(c, newEntries(c, testKey("b", "f")), startTime)
 	expectNoError(t, err)
@@ -447,13 +466,13 @@ func TestStore_AddLinksBucketCapacity(t *testing.T) {
 // over its lifetime, however few are active.
 func TestStore_AddLinksLifetimeLimit(t *testing.T) {
 	s := New()
-	c := openCampaign(t, s, campaign.ModeFixed, 200, 200)
-	expectTrue(t, !c.Sharded, "small campaign unsharded")
+	c := openCampaign(t, s, campaign.ModeFixed, 64, 64)
+	expectInt(t, 0, int64(c.ShardDepth))
 
-	for round := 0; round < maxBucketKeys/200; round++ {
-		keys := make([]string, 200)
+	for round := 0; round < maxBucketKeys/64; round++ {
+		keys := make([]string, 64)
 		for index := range keys {
-			keys[index] = numberedKey("a", round*200+index)
+			keys[index] = numberedKey("a", round*64+index)
 		}
 
 		_, err := s.AddLinks(c, newEntries(c, keys...), startTime)
@@ -468,7 +487,7 @@ func TestStore_AddLinksLifetimeLimit(t *testing.T) {
 
 	_, err := s.AddLinks(c, newEntries(c, testKey("b", "1")), startTime)
 	expectError(t, err, fault.CodeInvalidArgument,
-		"this campaign can register at most 1000 link keys over its lifetime, revoked ones included")
+		"this campaign can register at most 256 link keys over its lifetime, revoked ones included")
 }
 
 func TestStore_LinkAndCard(t *testing.T) {
@@ -495,7 +514,7 @@ func TestStore_IterateLinksPages(t *testing.T) {
 	want := testKey("0", "e") + "," + testKey("a", "1") + "," + testKey("a", "3") + "," + testKey("a", "5") +
 		"," + testKey("a", "7") + "," + testKey("a", "9") + "," + testKey("f", "0")
 
-	for _, maxClaims := range []int64{shardAbove, shardAbove + 1} {
+	for _, maxClaims := range []int64{shallowShardsAbove, shallowShardsAbove + 1, deepShardsAbove + 1} {
 		s := New()
 		c := openCampaign(t, s, campaign.ModeFixed, maxClaims, maxClaims)
 

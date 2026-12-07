@@ -279,12 +279,15 @@ func TestAddLinks(cur realm, t *testing.T) {
 	uassert.Equal(t, int64(2), AddLinks(cross(cur), created, withCard(link1+","+strings.ToUpper(link2), card)))
 	uassert.Equal(t, card, LinkCard(created, link2))
 
-	// Registered keys are duplicates; cards are opaque, separators included.
+	// Registered keys are duplicates; a card is base64url text padded with ".".
 	uassert.AbortsContains(t, cur, "coo: invalid_argument: duplicate public key "+link2, func() {
 		AddLinks(cross(cur), created, withCard(link2, card))
 	})
-	uassert.Equal(t, int64(3), AddLinks(cross(cur), created, link3+":,:,:,:,:"))
-	uassert.Equal(t, ",:,:,:,:", LinkCard(created, link3))
+	uassert.AbortsContains(t, cur, "coo: invalid_argument: a card must be base64url chars", func() {
+		AddLinks(cross(cur), created, link3+":,:,:,:,:")
+	})
+	uassert.Equal(t, int64(3), AddLinks(cross(cur), created, link3+":Qx-_9..."))
+	uassert.Equal(t, "Qx-_9...", LinkCard(created, link3))
 
 	config.halted = true
 

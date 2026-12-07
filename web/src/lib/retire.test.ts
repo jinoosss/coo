@@ -84,8 +84,8 @@ describe('ending a campaign', () => {
   });
 
   it('bounds the storage a campaign leaves', () => {
-    expect(purgeEntriesBound({ linkCount: 10_000, maxClaims: 10_000, mode: 'fixed' })).toBe(34 + 625);
-    expect(purgeEntriesBound({ linkCount: 1, maxClaims: 160, mode: 'shared' })).toBe(34 + 1 + 10);
+    expect(purgeEntriesBound({ linkCount: 10_000, maxClaims: 10_000, mode: 'fixed' })).toBe(288 + 625);
+    expect(purgeEntriesBound({ linkCount: 1, maxClaims: 160, mode: 'shared' })).toBe(288 + 1 + 10);
     expect(purgePageGas(100)).toBe(160_000_000);
     expect(purgePageGas(500)).toBe(160_000_000);
   });

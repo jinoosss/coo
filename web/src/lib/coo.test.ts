@@ -116,13 +116,17 @@ describe('amounts', () => {
     above(shared(5000), 388_875_055);
     const fixed = { asset: 'ugnot', mode: 'fixed' as const, maxClaims: 400, cardLen: 852, linkCount: 400, claimed: 0 };
     above(topUpGas(fixed, 100), 13_162_913);
-    above(topUpGas(fixed, 200), 31_997_982); // over 500 gifts: the 400 links are re-sharded
-    expect(topUpGas({ ...fixed, maxClaims: 600 }, 100)).toBe(topUpGas(fixed, 100)); // already sharded
+    // A re-shard of 400 links measured 32.0M (then at the 500-gift threshold).
+    above(topUpGas({ ...fixed, maxClaims: 2048 }, 1), 31_997_982);
+    expect(topUpGas({ ...fixed, maxClaims: 600 }, 100)).toBe(topUpGas({ ...fixed, maxClaims: 1000 }, 100)); // no threshold crossed
+    expect(topUpGas({ ...fixed, maxClaims: 128 }, 1)).toBeGreaterThan(topUpGas({ ...fixed, maxClaims: 129 }, 1)); // 128 -> 129 re-shards
+    expect(topUpGas({ ...fixed, maxClaims: 2048 }, 1)).toBeGreaterThan(topUpGas({ ...fixed, maxClaims: 2049 }, 1)); // 2048 -> 2049 re-shards
     const sharedC = { ...fixed, mode: 'shared' as const, linkCount: 1 };
     above(topUpGas(sharedC, 100), 26_947_472);
     above(topUpGas(sharedC, 200), 37_525_207);
-    above(addLinksGas(1), 16_586_715);
-    above(addLinksGas(200), 307_462_009);
+    above(addLinksGas(1, 852), 16_586_715);
+    above(addLinksGas(200, 852), 307_462_009);
+    above(addLinksGas(100, 852), 377_097_936); // with the card check, deepest shards
     above(CALL_GAS, 19_017_469);
   });
 });

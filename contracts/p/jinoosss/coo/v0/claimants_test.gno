@@ -37,16 +37,16 @@ func TestClaimantStore_ShardOf(t *testing.T) {
 	claimants := newClaimantStore()
 
 	expectInt(t, 0, int64(claimants.shardOf("g1q")))
-	expectInt(t, 7, int64(claimants.shardOf("g1l")))
-	expectInt(t, 0, int64(claimants.shardOf("g1s")))
-	expectInt(t, 1, int64(claimants.shardOf(carol.String())))
+	expectInt(t, 31, int64(claimants.shardOf("g1l")))
+	expectInt(t, 16, int64(claimants.shardOf("g1s")))
+	expectInt(t, 9, int64(claimants.shardOf(carol.String())))
 	// A char outside the bech32 alphabet falls in shard 0.
 	expectInt(t, 0, int64(claimants.shardOf("g1B")))
 	expectPanic(t, "empty address", func() { claimants.shardOf("") })
 
 	for _, account := range []address{alice, bob, carol, dave, erin} {
 		shard := claimants.shardOf(account.String())
-		expectTrue(t, shard >= 0 && shard < len(claimantShardIDs), "shard in range")
+		expectTrue(t, shard >= 0 && shard < len(bech32Alphabet), "shard in range")
 	}
 }
 
@@ -56,9 +56,9 @@ func TestClaimantStore_SetKey(t *testing.T) {
 
 	expectString(t, "00000000000000000012/", claimants.setKey(shared, 3))
 
-	shared.Sharded = true
-	expectString(t, "00000000000000000012/0", claimants.setKey(shared, 0))
-	expectString(t, "00000000000000000012/7", claimants.setKey(shared, len(claimantShardIDs)-1))
+	shared.ShardDepth = 1
+	expectString(t, "00000000000000000012/q", claimants.setKey(shared, 0))
+	expectString(t, "00000000000000000012/l", claimants.setKey(shared, len(bech32Alphabet)-1))
 }
 
 func TestClaimantStore_PrepareAndAdd(t *testing.T) {
@@ -109,20 +109,21 @@ func TestClaimantStore_PrepareAndAdd(t *testing.T) {
 func TestClaimantStore_PrepareSharded(t *testing.T) {
 	claimants := newClaimantStore()
 	shared := savedCampaign(t, campaign.ModeShared, 600, 600, 1)
-	shared.Sharded = true
+	shared.ShardDepth = 1
 
 	claimants.prepare(shared)
-	expectInt(t, int64(len(claimantShardIDs)), int64(claimants.sets.Size()))
+	expectInt(t, int64(len(bech32Alphabet)), int64(claimants.sets.Size()))
 
 	for _, account := range []address{alice, bob, carol, dave, erin} {
 		expectNoError(t, claimants.Add(shared, account))
 	}
 
-	expectInt(t, int64(len(claimantShardIDs)), int64(claimants.sets.Size()))
+	expectInt(t, int64(len(bech32Alphabet)), int64(claimants.sets.Size()))
 
-	set := claimants.set(claimants.setKey(shared, 1))
-	expectInt(t, 3, int64(set.size()))
-	expectString(t, dave.String()+erin.String()+carol.String(), set.addresses)
+	// Each address sits in the set of its last char: dave (p) 1, carol (f) 9, erin (e) 25.
+	expectString(t, dave.String(), claimants.set(claimants.setKey(shared, 1)).addresses)
+	expectString(t, carol.String(), claimants.set(claimants.setKey(shared, 9)).addresses)
+	expectString(t, erin.String(), claimants.set(claimants.setKey(shared, 25)).addresses)
 }
 
 func TestClaimantStore_Reshard(t *testing.T) {
@@ -137,27 +138,27 @@ func TestClaimantStore_Reshard(t *testing.T) {
 
 	expectPanic(t, "reshard of an unsharded campaign", func() { claimants.reshard(shared) })
 
-	shared.Sharded = true
+	shared.ShardDepth = 1
 	claimants.reshard(shared)
-	expectInt(t, int64(len(claimantShardIDs)), int64(claimants.sets.Size()))
+	expectInt(t, int64(len(bech32Alphabet)), int64(claimants.sets.Size()))
 	expectTrue(t, claimants.set(decimalKey(shared.ID)+keySeparator) == nil, "unsharded set removed")
 
 	for _, account := range accounts {
 		expectTrue(t, claimants.Has(shared, account), "claimant kept")
 	}
 
-	sorted := claimants.set(claimants.setKey(shared, 1))
-	expectString(t, dave.String()+erin.String()+carol.String(), sorted.addresses)
+	expectString(t, dave.String(), claimants.set(claimants.setKey(shared, 1)).addresses)
+	expectString(t, erin.String(), claimants.set(claimants.setKey(shared, 25)).addresses)
 
 	// Nothing to move: the shard sets are only prepared.
 	fresh := savedCampaign(t, campaign.ModeShared, 10, 10, 2)
-	fresh.Sharded = true
+	fresh.ShardDepth = 1
 	claimants.reshard(fresh)
-	expectInt(t, 2*int64(len(claimantShardIDs)), int64(claimants.sets.Size()))
+	expectInt(t, 2*int64(len(bech32Alphabet)), int64(claimants.sets.Size()))
 
 	corrupt := savedCampaign(t, campaign.ModeShared, 10, 10, 3)
 	claimants.sets.Set(claimants.setKey(corrupt, 0), "corrupt")
-	corrupt.Sharded = true
+	corrupt.ShardDepth = 1
 
 	expectPanic(t, "corrupt claimant set", func() { claimants.reshard(corrupt) })
 }
@@ -166,12 +167,12 @@ func TestClaimantStore_Purge(t *testing.T) {
 	claimants := newClaimantStore()
 	shared := savedCampaign(t, campaign.ModeShared, 10, 10, 1)
 	neighbour := savedCampaign(t, campaign.ModeShared, 10, 10, 2)
-	shared.Sharded = true
+	shared.ShardDepth = 1
 
 	claimants.prepare(shared)
 	claimants.prepare(neighbour)
 	expectNoError(t, claimants.Add(neighbour, carol))
 
-	expectInt(t, int64(len(claimantShardIDs)), int64(removeCampaignKeys(claimants.sets, shared, 1000)))
+	expectInt(t, int64(len(bech32Alphabet)), int64(removeCampaignKeys(claimants.sets, shared, 1000)))
 	expectTrue(t, claimants.Has(neighbour, carol), "neighbour kept")
 }

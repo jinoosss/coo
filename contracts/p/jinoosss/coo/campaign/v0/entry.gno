@@ -51,9 +51,7 @@ func (c *Campaign) entryWidth() int {
 // ParseEntries splits comma-separated AddLinks entries.
 // Every entry has the same width
 // (pubkey, then ":<seal>" in sealed mode and ":<card>" with message cards),
-// so entries are cut at fixed offsets:
-// scanning the cards for separators would cost about 8k gas per char.
-// Cards are opaque and may contain "," or ":".
+// so entries are cut at fixed offsets instead of searched for separators.
 // Duplicate keys within the call are rejected.
 func (c *Campaign) ParseEntries(entries string) ([]Entry, error) {
 	width := c.entryWidth()
@@ -121,8 +119,57 @@ func (c *Campaign) parseEntry(record string, malformed error) (Entry, error) {
 			return Entry{}, malformed
 		}
 
-		entry.Card = record[offset+1:]
+		card := record[offset+1:]
+		if !IsCard(card) {
+			return Entry{}, fault.InvalidArgument(
+				"a card must be base64url chars (A-Z a-z 0-9 - _) right-padded with \".\"")
+		}
+
+		entry.Card = card
 	}
 
 	return entry, nil
+}
+
+// cardChars marks the bytes of a card's base64url text: A-Z, a-z, 0-9, "-" and "_".
+// A table lookup is the cheapest per-char check the VM runs.
+var cardChars = func() [256]bool {
+	var chars [256]bool
+	for character := 'A'; character <= 'Z'; character++ {
+		chars[character] = true
+	}
+
+	for character := 'a'; character <= 'z'; character++ {
+		chars[character] = true
+	}
+
+	for character := '0'; character <= '9'; character++ {
+		chars[character] = true
+	}
+
+	chars['-'] = true
+	chars['_'] = true
+
+	return chars
+}()
+
+// cardPadding pads a card to its fixed length.
+const cardPadding = '.'
+
+// IsCard reports whether card is base64url text (unpadded alphabet) right-padded with ".":
+// the encrypted message card the web app builds.
+// Cards are echoed by queries and events, so only this plain text is stored.
+func IsCard(card string) bool {
+	end := len(card)
+	for end > 0 && card[end-1] == cardPadding {
+		end--
+	}
+
+	for index := 0; index < end; index++ {
+		if !cardChars[card[index]] {
+			return false
+		}
+	}
+
+	return true
 }

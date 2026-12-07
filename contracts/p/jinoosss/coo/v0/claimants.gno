@@ -8,12 +8,10 @@ import (
 	"gno.land/p/nt/bptree/v0"
 )
 
-const (
-	// bech32Alphabet orders the chars of a bech32 checksum.
-	bech32Alphabet = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
-	// claimantShardIDs names the claimant shards of a sharded campaign.
-	claimantShardIDs = "01234567"
-)
+// bech32Alphabet orders the chars of a bech32 checksum.
+// A sharded campaign keeps one claimant set per char: an address goes to the set of its last char.
+// A shared claim rewrites its set, so 32 sets keep each one near 300 addresses at the 10k gift limit.
+const bech32Alphabet = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 
 // addressSet is a packed sorted set of addresses.
 // Its nodes are created with the campaign (prepare), so the node deposit is the creator's;
@@ -71,8 +69,8 @@ func newClaimantStore() *ClaimantStore {
 	return &ClaimantStore{sets: bptree.NewBPTree32()}
 }
 
-// shardOf is the shard of an address in a sharded campaign, as a position in claimantShardIDs:
-// its last (checksum) char, folded into len(claimantShardIDs) groups.
+// shardOf is the shard of an address in a sharded campaign:
+// the position of its last (checksum) char in bech32Alphabet.
 func (s *ClaimantStore) shardOf(account string) int {
 	fault.Invariant(account != "", "empty address")
 
@@ -81,18 +79,18 @@ func (s *ClaimantStore) shardOf(account string) int {
 		position = 0
 	}
 
-	return position % len(claimantShardIDs)
+	return position
 }
 
-// setKey is the key of shard's set (a position in claimantShardIDs):
-// the campaign prefix, followed by the shard id when the campaign is sharded.
+// setKey is the key of shard's set (a position in bech32Alphabet):
+// the campaign prefix, followed by the shard's char when the campaign is sharded.
 func (s *ClaimantStore) setKey(c *campaign.Campaign, shard int) string {
 	prefix := decimalKey(c.ID) + keySeparator
-	if !c.Sharded {
+	if c.ShardDepth == 0 {
 		return prefix
 	}
 
-	return prefix + claimantShardIDs[shard:shard+1]
+	return prefix + bech32Alphabet[shard:shard+1]
 }
 
 // set returns the address set stored at key, or nil.
@@ -115,8 +113,8 @@ func (s *ClaimantStore) prepare(c *campaign.Campaign) {
 	}
 
 	shardCount := 1
-	if c.Sharded {
-		shardCount = len(claimantShardIDs)
+	if c.ShardDepth > 0 {
+		shardCount = len(bech32Alphabet)
 	}
 
 	for shard := 0; shard < shardCount; shard++ {
@@ -174,16 +172,17 @@ func (s *ClaimantStore) Add(c *campaign.Campaign, account address) error {
 	return nil
 }
 
-// reshard moves the unsharded set into per-shard sets (c.Sharded must already be set).
+// reshard moves the unsharded set into per-shard sets (c.ShardDepth must already be positive).
+// Deeper link shards leave the claimant sets as they are.
 // The source is sorted, so each shard stays sorted.
 func (s *ClaimantStore) reshard(c *campaign.Campaign) {
-	fault.Invariant(c.Sharded, "reshard of an unsharded campaign")
+	fault.Invariant(c.ShardDepth > 0, "reshard of an unsharded campaign")
 
 	if value, removed := s.sets.Remove(decimalKey(c.ID) + keySeparator); removed {
 		source, ok := value.(*addressSet)
 		fault.Invariant(ok && source != nil, "corrupt claimant set")
 
-		targets := make([]*addressSet, len(claimantShardIDs))
+		targets := make([]*addressSet, len(bech32Alphabet))
 
 		for index := 0; index < source.size(); index++ {
 			account := source.at(index)

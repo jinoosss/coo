@@ -822,9 +822,11 @@ func TestAssignID(t *testing.T) {
 
 func TestMarkShardedAndPurged(t *testing.T) {
 	created := mustNew(t, newParams(ModeFixed, 10, 2))
-	created.MarkSharded()
-	created.MarkSharded()
-	expectTrue(t, created.Sharded, "sharding is idempotent")
+	created.SetShardDepth(1)
+	created.SetShardDepth(1)
+	created.SetShardDepth(2)
+	expectInt(t, 2, int64(created.ShardDepth))
+	expectPanic(t, "shard depth cannot shrink", func() { created.SetShardDepth(1) })
 
 	expectPanic(t, "only a closed campaign is purged", created.MarkPurged)
 

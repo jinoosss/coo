@@ -24,11 +24,12 @@ const (
 	// "recipient keeper claimedAt" as 40 + 40 + 10 chars, blank until claimed.
 	recordLength = 2*addressLength + claimTimeLength
 	// maxBucketKeys bounds one bucket.
-	// Keys are chosen by the creator, so they could be ground into one shard.
-	// Random keys put about 625 in a shard at the 10k link limit.
-	// Revoked keys keep their place, so this bounds every key a campaign registers over its lifetime:
-	// 1000 for an unsharded campaign, 1000 per first hex char (16 buckets) once sharded.
-	maxBucketKeys = 1000
+	// A claim rewrites its whole bucket (about 7.6k gas per key on chain),
+	// so buckets stay small: see the shard depths in store.gno.
+	// Keys are chosen by the creator, so they could be ground into one bucket;
+	// this cap is about twice the expected size at each depth.
+	// Revoked keys keep their place, so it bounds every key a bucket receives over the campaign's lifetime.
+	maxBucketKeys = 256
 
 	// blankAddress pads a claim record field by slicing; it is addressLength spaces.
 	blankAddress = "                                        "
@@ -52,14 +53,9 @@ func newLinkStore() *LinkStore {
 }
 
 // bucketKey is the key of the bucket holding publicKey:
-// the campaign prefix, followed by the key's first char when the campaign is sharded.
+// the campaign prefix, followed by the key's first c.ShardDepth chars.
 func (s *LinkStore) bucketKey(c *campaign.Campaign, publicKey string) string {
-	prefix := decimalKey(c.ID) + keySeparator
-	if !c.Sharded {
-		return prefix
-	}
-
-	return prefix + publicKey[:1]
+	return decimalKey(c.ID) + keySeparator + publicKey[:c.ShardDepth]
 }
 
 // bucketAt returns the bucket stored at key, or nil.
@@ -92,13 +88,16 @@ func (s *LinkStore) lookup(c *campaign.Campaign, publicKey string) (*linkBucket,
 // Revoked keys count too: they stay in their bucket.
 func (s *LinkStore) errBucketFull(c *campaign.Campaign, publicKey string) error {
 	limit := strconv.Itoa(maxBucketKeys)
-	if !c.Sharded {
+	if c.ShardDepth == 0 {
 		return fault.InvalidArgument("this campaign can register at most " + limit +
 			" link keys over its lifetime, revoked ones included")
 	}
 
-	return fault.InvalidArgument("too many keys starting with " + publicKey[:1] + ": a campaign registers at most " +
-		limit + " link keys per first hex char over its lifetime, revoked ones included")
+	prefix := publicKey[:c.ShardDepth]
+
+	return fault.InvalidArgument("too many keys starting with " + prefix + ": a campaign registers at most " +
+		limit + " link keys per " + strconv.Itoa(c.ShardDepth) +
+		"-hex-char prefix over its lifetime, revoked ones included")
 }
 
 // Add registers a normalized public key as link number sequence; seal is set in sealed mode only.
@@ -173,8 +172,8 @@ func (s *LinkStore) Iterate(c *campaign.Campaign, after string, visit func(link 
 	id := decimalKey(c.ID)
 
 	start := id + keySeparator
-	if after != "" && c.Sharded {
-		start += after[:1]
+	if after != "" {
+		start += after[:c.ShardDepth]
 	}
 
 	s.buckets.Iterate(start, id+"0", func(_ string, value any) bool {
@@ -196,32 +195,46 @@ func (s *LinkStore) Iterate(c *campaign.Campaign, after string, visit func(link 
 	})
 }
 
-// reshard moves an unsharded campaign's single bucket into per-shard buckets
-// (c.Sharded must already be set).
-// Keys sharing a first char are contiguous in the sorted source,
-// so each shard is filled in one run and stays sorted.
-func (s *LinkStore) reshard(c *campaign.Campaign) {
-	fault.Invariant(c.Sharded, "reshard of an unsharded campaign")
+// reshard moves a campaign's links from the buckets of depth from
+// into the buckets of the campaign's (deeper) c.ShardDepth.
+// The buckets are visited in key order and each is sorted,
+// so keys sharing a new prefix are contiguous: each target is filled in one run and stays sorted.
+func (s *LinkStore) reshard(c *campaign.Campaign, from int) {
+	fault.Invariant(c.ShardDepth > from, "reshard to a shallower depth")
 
-	value, removed := s.buckets.Remove(decimalKey(c.ID) + keySeparator)
-	if !removed {
-		return
+	id := decimalKey(c.ID)
+
+	var keys []string
+	var sources []*linkBucket
+
+	s.buckets.Iterate(id+keySeparator, id+"0", func(key string, value any) bool {
+		source, ok := value.(*linkBucket)
+		fault.Invariant(ok && source != nil, "corrupt link bucket")
+		fault.Invariant(len(key)-len(id)-len(keySeparator) == from, "bucket of another depth")
+		source.checkColumns()
+
+		keys = append(keys, key)
+		sources = append(sources, source)
+
+		return false
+	})
+
+	for _, key := range keys {
+		s.buckets.Remove(key)
 	}
-
-	source, ok := value.(*linkBucket)
-	fault.Invariant(ok && source != nil, "corrupt link bucket")
-	source.checkColumns()
 
 	var target *linkBucket
 
-	for index := 0; index < source.size(); index++ {
-		publicKey := source.key(index)
-		if target == nil || target.key(0)[:1] != publicKey[:1] {
-			target = &linkBucket{}
-			s.buckets.Set(s.bucketKey(c, publicKey), target)
-		}
+	for _, source := range sources {
+		for index := 0; index < source.size(); index++ {
+			publicKey := source.key(index)
+			if target == nil || target.key(0)[:c.ShardDepth] != publicKey[:c.ShardDepth] {
+				target = &linkBucket{}
+				s.buckets.Set(s.bucketKey(c, publicKey), target)
+			}
 
-		target.appendFrom(source, index)
+			target.appendFrom(source, index)
+		}
 	}
 }
 

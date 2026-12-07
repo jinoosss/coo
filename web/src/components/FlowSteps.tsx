@@ -12,14 +12,11 @@ import { currentStep, walletAsk, type FlowStep } from '../lib/flowSteps';
 export function FlowSteps({
   steps,
   site,
-  perTx,
   cost,
 }: {
   steps: FlowStep[];
   /** The site the link-key message names. */
   site: string;
-  /** Gifts per transaction of a QR campaign built in parts. */
-  perTx?: number;
   /** What a step costs (transactions), or null. */
   cost?: (s: FlowStep) => ReactNode;
 }) {
@@ -29,9 +26,7 @@ export function FlowSteps({
   const title = (s: FlowStep): string => {
     switch (s.kind) {
       case 'create':
-        return s.gifts !== undefined && steps.some((x) => x.kind === 'topUp') ? t('flow.step.createPart', { n: s.gifts }) : t('flow.step.create');
-      case 'topUp':
-        return t('flow.step.topUp', { n: s.gifts ?? 0, i: s.part?.i ?? 1, of: s.part?.of ?? 1 });
+        return t('flow.step.create');
       case 'sign':
         return t('flow.step.sign');
       case 'register':
@@ -45,8 +40,6 @@ export function FlowSteps({
     switch (s.kind) {
       case 'create':
         return t('flow.why.create');
-      case 'topUp':
-        return t('flow.why.topUp', { max: perTx ?? 0 });
       case 'sign':
         return t('flow.why.sign', { site });
       case 'register':

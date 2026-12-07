@@ -11,7 +11,7 @@ import { keeperMatches, keeperServes, keeperServesAsset } from '../lib/keeper';
 import { useI18n } from '../i18n/react';
 import { GNOT, parseUnits, type AssetInfo } from '../lib/amount';
 import { maxMessageBytes, messageBytes } from '../lib/card';
-import { cooCalls, createDeposit, createGas, LINKS_PER_TX, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, parseTxNumber, realmSpender, serviceFee, storagePerLink, titleBytes, topUpDeposit, type Campaign, type CampaignMode } from '../lib/coo';
+import { cooCalls, createDeposit, createGas, LINKS_PER_TX, MAX_LINKS_PER_CAMPAIGN, MAX_TITLE_LEN, parseTxNumber, realmSpender, serviceFee, storagePerLink, titleBytes, type Campaign, type CampaignMode } from '../lib/coo';
 import { startSession } from '../lib/creatorSession';
 import { describeError, isCardLenChanged } from '../lib/errors';
 import { tierTotals, toStoredTiers, TIERS_OPTION, type TierRow } from '../lib/tiers';
@@ -20,8 +20,6 @@ import { LinkStore } from '../lib/linkStore';
 import { linkOrigin } from '../lib/siteOrigin';
 import { navigate } from '../router';
 import { planFlow, setStep, walletApprovals, withLive, type FlowStep } from '../lib/flowSteps';
-import { depositBudget, maxGiftsPerMessage, missingGifts, splitGifts, topUpParts } from '../lib/sharedSplit';
-import { txGasCap } from '../lib/simulate';
 import { sendSized, type TxPhase } from '../lib/txGas';
 import type { TxResult } from '../lib/signer';
 import { coo, keeper, rpc } from '../services';
@@ -93,10 +91,9 @@ export function CreatePage() {
   const [pin, setPin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  // The steps' live state (lib/flowSteps.ts), the step running, and the campaign once it is on chain.
+  // The steps' live state (lib/flowSteps.ts) and the step running.
   const [live, setLive] = useState<Record<string, Partial<FlowStep>>>({});
   const running = useRef<string | null>(null);
-  const [created, setCreated] = useState<{ id: string; have: number } | null>(null);
 
   const ctx = useAsync(async () => {
     if (!wallet.address) return null;
@@ -124,19 +121,11 @@ export function CreatePage() {
   const cardLen = cfg?.cardLen ?? 0;
   const fee = cfg && n > 0 ? serviceFee(cfg, n) : 0n;
   const deposit = pot !== null && n > 0 ? createDeposit({ asset, pot, serviceFee: fee }) : null;
-  // Storage deposit for the links (or, shared, the claim slots): refunded to whoever claims or closes.
-  const storage = useMemo(() => (n > 0 ? storagePerLink(cardLen) * BigInt(n) : 0n), [cardLen, n]);
-  const site = linkOrigin(config.siteOrigin, location.origin);
-  // A QR campaign stores a claim slot per gift; one transaction may lock only so much storage
-  // deposit (lib/sharedSplit.ts), so a large one is created in parts.
-  const budget = useAsync(async () => {
-    const [b, cap] = await Promise.all([depositBudget(rpc), txGasCap(rpc)]);
-    return { b, cap };
-  }, []);
-  const perTx = mode === 'shared' && budget.data ? maxGiftsPerMessage(cardLen, budget.data.b, budget.data.cap) : MAX_LINKS_PER_CAMPAIGN;
-  const parts = n > 0 && perTx > 0 ? splitGifts(n, perTx) : [n];
   const links = mode === 'shared' ? 1 : n;
-  const steps = withLive(planFlow({ created: false, parts, signed: false, links, linksPerTx: LINKS_PER_TX, shared: mode === 'shared' }), live);
+  // Storage deposit for the links (a shared campaign has one: its QR), back to the creator when the storage is deleted.
+  const storage = useMemo(() => (links > 0 ? storagePerLink(cardLen) * BigInt(links) : 0n), [cardLen, links]);
+  const site = linkOrigin(config.siteOrigin, location.origin);
+  const steps = withLive(planFlow({ created: false, gifts: n, signed: false, links, linksPerTx: LINKS_PER_TX, shared: mode === 'shared' }), live);
   const approvals = walletApprovals(steps);
   // The site's keeper, if it serves this site's chain and realm (else it can neither deliver nor gate claims).
   const kp = keeperQ.data && keeperMatches(keeperQ.data, config) ? keeperQ.data : null;
@@ -172,7 +161,6 @@ export function CreatePage() {
   else if (mode === 'shared' && !served) problems.push(t('create.p.sharedCards', { cardLen, min: kp!.minCardLen }));
   if (!site.canonical) problems.push(t('site.wrongOrigin', { site: site.origin }));
   if (info && !info.native && tokenData && pot !== null && tokenData.balance < pot) problems.push(t('create.p.balance', { symbol: info.symbol }));
-  if (mode === 'shared' && perTx === 0) problems.push(t('flow.tooBig'));
 
   /** Follows one step: its phases while it runs, done with its transaction. */
   const report = (id: string, state: FlowStep['state'], extra: Partial<FlowStep> = {}) => {
@@ -194,14 +182,7 @@ export function CreatePage() {
         <Gnot ugnot={d.ugnot} />
       </>
     );
-    if (step.kind === 'create' && deposit) {
-      if (parts.length === 1) return <p className="small">{tx('flow.cost', { amount: amountOf(deposit) })}</p>;
-      const first = parts[0]!;
-      return <p className="small">{tx('flow.cost', { amount: amountOf(createDeposit({ asset, pot: amountU * BigInt(first), serviceFee: serviceFee(cfg, first) })) })}</p>;
-    }
-    if (step.kind === 'topUp' && step.gifts) {
-      return <p className="small">{tx('flow.cost', { amount: amountOf(topUpDeposit({ asset }, amountU * BigInt(step.gifts), serviceFee(cfg, step.gifts, false))) })}</p>;
-    }
+    if (step.kind === 'create' && deposit) return <p className="small">{tx('flow.cost', { amount: amountOf(deposit) })}</p>;
     if (step.kind === 'register' && step.links && cardLen > 0) {
       const count = step.links.to - step.links.from + 1;
       return <p className="muted small">{tx('flow.deposit', { amount: <Gnot ugnot={storagePerLink(cardLen) * BigInt(count)} /> })}</p>;
@@ -210,114 +191,60 @@ export function CreatePage() {
   };
 
   /**
-   * Runs the steps this page owns: create the campaign (with its first part
-   * of gifts), then add the other parts. Each step says what Adena is about
-   * to ask before it asks. The links (signature, registration) follow on the
-   * campaign's manage page, which shows the same list and continues it. A
-   * step that fails stops the run where it is: run again to continue.
+   * Runs the step this page owns: create the campaign. The step says what
+   * Adena is about to ask before it asks. The links (signature,
+   * registration) follow on the campaign's manage page, which shows the same
+   * list and continues it. A step that fails stops the run where it is: run
+   * again to continue.
    */
   const submit = async () => {
-    if (!wallet.signer || !wallet.address || !ctx.data || amountU === null || pot === null) return;
-    if (!created && problems.length > 0) return;
+    if (!wallet.signer || !wallet.address || !ctx.data || amountU === null || pot === null || problems.length > 0) return;
     setErr('');
     setBusy(true);
     const store = new LinkStore(config.chainId, config.realm);
-    let id = created?.id ?? null;
     try {
-      if (!id) {
-        // The account that signs now (the one shown may have just been switched in Adena).
-        const me = await wallet.signer.getAddress();
-        const now = (await coo.config()).now;
-        // A fresh key nonce: this campaign's links get a signature of their own.
-        const nonce = newKeyNonce();
-        const first = parts[0]!;
-        const params = {
-          title: title.trim(),
-          asset,
-          mode: chainMode,
-          // A QR campaign in parts starts with its first part's gifts and pot.
-          pot: parts.length > 1 ? amountU * BigInt(first) : pot,
-          maxClaims: first,
-          claimEnd: now + Math.round(d * 86400),
-          gatekeeper: mode === 'shared' ? kp!.keeper : '',
-          options: [...(pin ? ['pin'] : []), ...(mode === 'tiers' ? [TIERS_OPTION] : []), keyNonceOption(nonce)].join(','),
-          serviceFee: serviceFee(ctx.data.cfg, first),
-          // The card size the deposit and message limit above were computed with: the realm refuses another.
-          cardLen: ctx.data.cfg.cardLen,
-        };
-        const calls = cooCalls.createCampaign(config.realm, realmSpender(config.realm, ctx.data.cfg.address), params);
-        // Simulated with the deposit attached (and the Approve first, for a token), so the gas fits what it stores.
-        const sent = await sendSized(wallet.signer, rpc, calls, createGas(params), phases('create'));
-        id = parseTxNumber(sent.data);
-        if (!id) id = (await findCreated(me, nonce))?.id ?? null;
-        if (!id) throw new Error(t('create.err.noId'));
-        report('create', 'done', { txHash: sent.hash });
-        store.saveMessage(id, message);
-        // Gifts by amount: the manage page makes the links from this plan.
-        if (mode === 'tiers') store.saveTiers(id, toStoredTiers(tiers, info!.decimals));
-        // A campaign in parts: the total asked for, until it is reached (the manage page continues from it).
-        if (parts.length > 1) store.saveGiftsTarget(id, n);
-        // The wallet has just signed for this account: its manage page opens without a sign-in.
-        startSession(config.chainId, config.realm, me, 'create');
-        setCreated({ id, have: first });
-      }
-      // The other parts: what the chain says is still missing.
-      const now = await coo.campaign(id);
-      const rest = now ? splitGifts(missingGifts(n, now.maxClaims), perTx) : [];
-      const ids = steps.filter((x) => x.kind === 'topUp' && x.state !== 'done').map((x) => x.id);
-      await topUpParts({
-        signer: wallet.signer,
-        rpc,
-        reader: coo,
-        realm: config.realm,
-        id,
-        parts: rest,
-        onStep: (i, _n, phase, sent) => {
-          const sid = ids[i] ?? `topUp-${i}`;
-          if (phase === 'done') report(sid, 'done', sent ? { txHash: sent.hash } : {});
-          else phases(sid)(phase, sent);
-        },
-      });
-      for (const sid of ids.slice(rest.length)) report(sid, 'done');
-      store.saveGiftsTarget(id, null);
+      // The account that signs now (the one shown may have just been switched in Adena).
+      const me = await wallet.signer.getAddress();
+      const now = (await coo.config()).now;
+      // A fresh key nonce: this campaign's links get a signature of their own.
+      const nonce = newKeyNonce();
+      const params = {
+        title: title.trim(),
+        asset,
+        mode: chainMode,
+        pot,
+        maxClaims: n,
+        claimEnd: now + Math.round(d * 86400),
+        gatekeeper: mode === 'shared' ? kp!.keeper : '',
+        options: [...(pin ? ['pin'] : []), ...(mode === 'tiers' ? [TIERS_OPTION] : []), keyNonceOption(nonce)].join(','),
+        serviceFee: serviceFee(ctx.data.cfg, n),
+        // The card size the deposit and message limit above were computed with: the realm refuses another.
+        cardLen: ctx.data.cfg.cardLen,
+      };
+      const calls = cooCalls.createCampaign(config.realm, realmSpender(config.realm, ctx.data.cfg.address), params);
+      // Simulated with the deposit attached (and the Approve first, for a token), so the gas fits what it stores.
+      const sent = await sendSized(wallet.signer, rpc, calls, createGas(params), phases('create'));
+      let id = parseTxNumber(sent.data);
+      if (!id) id = (await findCreated(me, nonce))?.id ?? null;
+      if (!id) throw new Error(t('create.err.noId'));
+      report('create', 'done', { txHash: sent.hash });
+      store.saveMessage(id, message);
+      // Gifts by amount: the manage page makes the links from this plan.
+      if (mode === 'tiers') store.saveTiers(id, toStoredTiers(tiers, info!.decimals));
+      // The wallet has just signed for this account: its manage page opens without a sign-in.
+      startSession(config.chainId, config.realm, me, 'create');
       // The links: signature and registration, on the manage page (it continues the same steps).
-      navigate(`/campaigns/${id}/manage?generate=${mode === 'shared' ? 1 : n}`);
+      navigate(`/campaigns/${id}/manage?generate=${links}`);
     } catch (e) {
       const message = describeError(e);
       if (running.current) report(running.current, 'failed', { error: message });
       setErr(message);
       // The realm's card size changed: read it again, so the form quotes the new deposit and message limit.
       if (isCardLenChanged(e)) ctx.reload();
-      if (id) {
-        const now = await coo.campaign(id).catch(() => null);
-        if (now) setCreated({ id, have: now.maxClaims });
-      }
     } finally {
       setBusy(false);
     }
   };
-
-  // On chain with fewer gifts than asked (a part was refused or failed): say so, and continue from there.
-  if (created && missingGifts(n, created.have) > 0) {
-    return (
-      <section className="narrow">
-        <h1>{t('create.title')}</h1>
-        <div className="card">
-          <Notice kind="warn">{t('flow.partial', { id: created.id, have: created.have, target: n })}</Notice>
-          {err && <Notice kind="error">{err}</Notice>}
-          <FlowSteps steps={steps} site={site.origin} perTx={perTx} cost={stepCost} />
-          <div className="row gap-sm">
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void submit()}>
-              {busy ? t('create.waiting') : t('flow.continue', { n: approvals })}
-            </button>
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => navigate(`/campaigns/${created.id}/manage`)}>
-              {t('flow.open')}
-            </button>
-          </div>
-        </div>
-      </section>
-    );
-  }
 
   if (!wallet.address) {
     return (
@@ -498,8 +425,7 @@ export function CreatePage() {
             </small>
           )}
         </div>
-        {mode === 'shared' && parts.length > 1 && <Notice kind="info">{t('flow.split', { max: perTx, steps: parts.length })}</Notice>}
-        {n > 0 && <FlowSteps steps={steps} site={site.origin} perTx={perTx} cost={stepCost} />}
+        {n > 0 && <FlowSteps steps={steps} site={site.origin} cost={stepCost} />}
         {problems.length > 0 && <p className="muted small">{problems[0]}</p>}
         {err && <Notice kind="error">{err}</Notice>}
         <button className="btn btn-primary btn-lg" disabled={busy || problems.length > 0 || ctx.data?.allowed === false}>

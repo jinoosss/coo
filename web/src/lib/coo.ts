@@ -454,9 +454,7 @@ export const cooCalls = {
  *
  *   CreateCampaign fixed or sealed (any size)         15.4M
  *   GRC20 Approve + CreateCampaign                    23.4M
- *   CreateCampaign shared, 100 / 400 / 1,000 / 5,000  29-33M / 50M / 97M / 389M
  *   TopUp fixed 400 -> 500 / 400 -> 600 (400 links)   13.2M / 32.0M (re-shard)
- *   TopUp shared 400 -> 500 / 400 -> 600              26.9M / 37.5M (re-shard)
  *   AddLinks 1 / 100 / 200 (852-char cards)           16.6M / 160M / 307M
  *   RevokeLink / SetPaused / Extend / SetGatekeeper   19.0M / 10.3M / 10.7M / 13.0M
  */
@@ -478,12 +476,11 @@ export const CALL_GAS = 30_000_000;
 const APPROVE_GAS = 15_000_000;
 
 /**
- * Gas per character of shared-mode claim slots, one card-sized slot per
- * gift: about 88 per character when CreateCampaign writes them (75K per
- * gift at 852 characters), about 160 when TopUp appends them (137K).
+ * Extra gas of a shared CreateCampaign: above 128 gifts it creates the
+ * campaign's 32 claimant sets. It stores nothing per gift, so its cost does
+ * not grow with maxClaims.
  */
-const SLOT_GAS_PER_CHAR = 135;
-export const TOPUP_SLOT_GAS_PER_CHAR = 240;
+const SHARED_CREATE_GAS = 15_000_000;
 
 /** Gas per registered link (and shared claimant) moved when a campaign is re-sharded (about 47K measured). */
 const RESHARD_GAS_PER_ENTRY = 75_000;
@@ -500,23 +497,21 @@ export function crossesShardThreshold(maxClaims: number, addClaims: number): boo
   return SHARD_THRESHOLDS.some((t) => maxClaims <= t && maxClaims + addClaims > t);
 }
 
-/** Gas for CreateCampaign (with its Approve for a GRC20 gift). */
-export function createGas(p: Pick<CreateParams, 'asset' | 'mode' | 'maxClaims' | 'cardLen'>): number {
+/** Gas for CreateCampaign (with its Approve for a GRC20 gift): the same for any number of gifts. */
+export function createGas(p: Pick<CreateParams, 'asset' | 'mode'>): number {
   const approve = p.asset === DENOM ? 0 : APPROVE_GAS;
-  const slots = p.mode === 'shared' ? 15_000_000 + p.maxClaims * p.cardLen * SLOT_GAS_PER_CHAR : 0;
-  return 25_000_000 + approve + slots;
+  return 25_000_000 + approve + (p.mode === 'shared' ? SHARED_CREATE_GAS : 0);
 }
 
 /**
- * Gas for TopUp (with its Approve for a GRC20 gift): shared claim slots for
- * the added gifts, and re-sharding every registered link (and shared
- * claimant) when the campaign crosses a shard threshold.
+ * Gas for TopUp (with its Approve for a GRC20 gift), with re-sharding every
+ * registered link (and shared claimant) when the campaign crosses a shard
+ * threshold.
  */
-export function topUpGas(c: Pick<Campaign, 'asset' | 'mode' | 'maxClaims' | 'cardLen' | 'linkCount' | 'claimed'>, addClaims: number): number {
+export function topUpGas(c: Pick<Campaign, 'asset' | 'maxClaims' | 'linkCount' | 'claimed'>, addClaims: number): number {
   const approve = c.asset === DENOM ? 0 : APPROVE_GAS;
-  const slots = c.mode === 'shared' ? addClaims * c.cardLen * TOPUP_SLOT_GAS_PER_CHAR : 0;
   const reshard = crossesShardThreshold(c.maxClaims, addClaims) ? 10_000_000 + (c.linkCount + c.claimed) * RESHARD_GAS_PER_ENTRY : 0;
-  return 20_000_000 + approve + slots + reshard;
+  return 20_000_000 + approve + reshard;
 }
 
 /** Gas for Close: a fixed amount of work whatever the campaign's size (14.2M measured, gno 4c8ca191a). */

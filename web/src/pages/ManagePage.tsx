@@ -18,13 +18,12 @@ import { useI18n } from '../i18n/react';
 import { formatUnits, parseUnits, toInputUnits } from '../lib/amount';
 import { groupAmounts, isTiers, tierTotals, toStoredTiers, type TierRow } from '../lib/tiers';
 import { maxMessageBytes, messageBytes, openCard, sealCard } from '../lib/card';
-import { activeLinks, addLinksGas, CALL_GAS, cooCalls, DENOM, MAX_LINKS_PER_CAMPAIGN, storagePerLink, hasOption, realmSpender, LINKS_PER_TX, linkUrl, serviceFee, topUpDeposit, topUpGas, type Campaign, type LinkState, type RealmConfig } from '../lib/coo';
+import { activeLinks, addLinksGas, CALL_GAS, cooCalls, DENOM, storagePerLink, hasOption, realmSpender, LINKS_PER_TX, linkUrl, serviceFee, topUpDeposit, topUpGas, type Campaign, type LinkState, type RealmConfig } from '../lib/coo';
 import { describeError } from '../lib/errors';
 import { deriveLink, isDerivedBy } from '../lib/linkKeys';
 import { download, LinkStore, toCsv, type StoredLink } from '../lib/linkStore';
 import { getMaster, hasMaster } from '../lib/masterKey';
 import { planFlow, setStep, walletApprovals, withLive, currentStep, type FlowStep } from '../lib/flowSteps';
-import { depositBudget, maxGiftsPerMessage, missingGifts, splitGifts, topUpParts } from '../lib/sharedSplit';
 import { keeperMatches, type CooEvent } from '../lib/keeper';
 import { MAX_RETIRE_TXS, planRetire } from '../lib/retire';
 import { openSeal, sealAmount } from '../lib/seal';
@@ -201,32 +200,15 @@ export function ManagePage({ id }: { id: string }) {
   const pending = local.filter((l) => !l.registered);
   const remaining = c ? (shared ? (activeLinks(c) + pending.length === 0 ? 1 : 0) : c.maxClaims - activeLinks(c) - pending.length) : 0;
   const open = !!c && (c.status === 'active' || c.status === 'paused');
-  // QR campaigns built in parts (lib/sharedSplit.ts): gifts per transaction, and the gifts still missing
-  // against the total the creator asked for (kept in this browser until reached).
-  const budget = useAsync(async () => {
-    const [b, cap] = await Promise.all([depositBudget(rpc), txGasCap(rpc)]);
-    return { b, cap };
-  }, []);
-  const perTx = shared && c && budget.data ? maxGiftsPerMessage(c.cardLen, budget.data.b, budget.data.cap) : MAX_LINKS_PER_CAMPAIGN;
-  const [giftsTarget, setGiftsTarget] = useState(() => store.loadGiftsTarget(id));
-  const missing = c && open ? missingGifts(giftsTarget, c.maxClaims) : 0;
-  const missingParts = missing > 0 && perTx > 0 ? splitGifts(missing, perTx) : [];
-  // The setup steps left (lib/flowSteps.ts): missing gifts, then the link-key signature and the registrations.
+  // The setup steps left (lib/flowSteps.ts): the link-key signature and the registrations.
   const needsLinks = !!c && open && activeLinks(c) === 0;
   const setupLinkCount = shared ? 1 : pending.length > 0 ? pending.length : remaining;
   const keysReady = !!c && !!wallet.address && hasMaster(config.chainId, config.realm, site.origin, wallet.address, c);
   const setupSteps = withLive(
-    planFlow({ created: true, parts: missingParts, signed: keysReady, links: needsLinks ? setupLinkCount : 0, linksPerTx: LINKS_PER_TX, shared: !!shared }),
+    planFlow({ created: true, signed: keysReady, links: needsLinks ? setupLinkCount : 0, linksPerTx: LINKS_PER_TX, shared: !!shared }),
     flowLive,
   );
   const setupFailed = currentStep(setupSteps)?.state === 'failed';
-  useEffect(() => {
-    // Reached (or no longer reachable): forget the total.
-    if (c && giftsTarget !== null && (missingGifts(giftsTarget, c.maxClaims) === 0 || !open)) {
-      store.saveGiftsTarget(id, null);
-      setGiftsTarget(null);
-    }
-  }, [c, giftsTarget, open, store, id]);
   const localKeys = new Set(local.map((l) => l.pubKey));
   const missingSecrets = onChain.filter((l) => !localKeys.has(l.pubKey) && !l.claimed && !l.revoked).length;
 
@@ -468,38 +450,14 @@ export function ManagePage({ id }: { id: string }) {
   };
 
   /**
-   * A QR campaign built in parts (lib/sharedSplit.ts) that holds fewer gifts
-   * than asked: adds the missing ones, one TopUp transaction per part.
-   */
-  const addMissingNow = async () => {
-    if (missingParts.length === 0) return;
-    await topUpParts({
-      signer: wallet.signer!,
-      rpc,
-      reader: coo,
-      realm: config.realm,
-      id,
-      parts: missingParts,
-      onStep: (i, n, phase, tx) => {
-        const sid = `topUp-${i}`;
-        flowReport(sid, phase === 'done' ? 'done' : phase, tx ? { txHash: tx.hash } : {});
-        if (phase === 'preparing') setProgress({ phase: 'send', done: i, total: n, words: t('topup.part', { i: i + 1, n }) });
-      },
-    });
-    store.saveGiftsTarget(id, null);
-    setGiftsTarget(null);
-  };
-
-  /**
-   * Runs the setup steps left (lib/flowSteps.ts): the missing gifts of a QR
-   * campaign in parts, the link-key signature, the link registrations. Each
+   * Runs the setup steps left (lib/flowSteps.ts): the link-key signature and
+   * the link registrations. Each
    * step says what Adena is about to ask before it asks; one that fails
    * stops the run there, and running again continues from it.
    */
   const runSetup = () =>
     act(t('camp.generating'), async () => {
       try {
-        await addMissingNow();
         if (needsLinks) await setupLinksNow();
       } catch (e) {
         if (flowRunning.current) flowReport(flowRunning.current, 'failed', { error: describeError(e) });
@@ -510,7 +468,7 @@ export function ManagePage({ id }: { id: string }) {
   // Straight from the create form (?generate=n): carry on into making the
   // links, so a funded campaign does not sit there with none. Once per visit.
   useEffect(() => {
-    if (autoStarted.current || !c || !isCreator || !open || busy || activeLinks(c) > 0 || pending.length > 0 || !budget.data) return;
+    if (autoStarted.current || !c || !isCreator || !open || busy || activeLinks(c) > 0 || pending.length > 0) return;
     // Gifts by amount: only with the plan made on the create form (else the creator fills it in).
     if (tiers && !tierFits) return;
     const params = new URLSearchParams(location.search);
@@ -522,7 +480,7 @@ export function ManagePage({ id }: { id: string }) {
     // Arrived from the create page, which listed these steps and started them: carry on.
     void runSetup();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [c, isCreator, open, busy, pending.length, tierFits, budget.data]);
+  }, [c, isCreator, open, busy, pending.length, tierFits]);
 
   /**
    * Replaces the shared QR: revokes the old one and registers exactly one new
@@ -655,7 +613,6 @@ export function ManagePage({ id }: { id: string }) {
           <h2>{shared ? t('setup.titleShared') : t('setup.title', { n: setupCount })}</h2>
           <p className="muted">{t('setup.body')}</p>
           {!busy && !Object.keys(flowLive).length && <Notice kind="info">{t('flow.resume')}</Notice>}
-          {missing > 0 && <p className="small warn-text">{t('flow.missing', { have: c.maxClaims, target: giftsTarget ?? c.maxClaims })}</p>}
           {c.cardLen > 0 && pending.length === 0 && <MessageField value={message} onChange={setMessage} cardLen={c.cardLen} hint={t('msg.newLinksHint')} />}
           {tiers && pending.length === 0 && tierRows && (
             <TierPlanField rows={tierRows} onChange={setTierRows} info={info} remaining={remaining} unallocated={unallocated} unknown={unknownAmounts} fits={tierFits} />
@@ -663,28 +620,9 @@ export function ManagePage({ id }: { id: string }) {
           <FlowSteps
             steps={setupSteps}
             site={site.origin}
-            perTx={perTx}
             cost={(step) =>
               step.kind === 'register' && step.links && c.cardLen > 0 ? (
                 <p className="muted small">{tx('flow.deposit', { amount: <Gnot ugnot={storagePerLink(c.cardLen) * BigInt(step.links.to - step.links.from + 1)} /> })}</p>
-              ) : step.kind === 'topUp' && step.gifts ? (
-                <p className="small">
-                  {tx('flow.cost', {
-                    amount: (() => {
-                      const d = topUpDeposit(c, BigInt(step.gifts) * c.amountPerClaim, serviceFee(data.data!.cfg, step.gifts, false));
-                      return (
-                        <>
-                          {d.token > 0n && (
-                            <>
-                              <Amount value={d.token} info={info} /> +{' '}
-                            </>
-                          )}
-                          <Gnot ugnot={d.ugnot} />
-                        </>
-                      );
-                    })(),
-                  })}
-                </p>
               ) : null
             }
           />
@@ -694,14 +632,6 @@ export function ManagePage({ id }: { id: string }) {
               {setupFailed ? t('flow.retry') : t('flow.continue', { n: walletApprovals(setupSteps) })}
             </button>
           </div>
-        </div>
-      )}
-      {open && !needsSetup && missing > 0 && (
-        <div className="card actions">
-          <Notice kind="warn">{t('flow.missing', { have: c.maxClaims, target: giftsTarget ?? c.maxClaims })}</Notice>
-          <button className="btn btn-primary" disabled={!!busy} onClick={() => void act(t('camp.adding'), addMissingNow)}>
-            {t('flow.addMissing', { n: missing, steps: missingParts.length })}
-          </button>
         </div>
       )}
       {justMade && !needsSetup && activeLinks(c) > 0 && (
@@ -771,12 +701,6 @@ export function ManagePage({ id }: { id: string }) {
               store.saveTiers(id, toStoredTiers(rows, decimals));
               setTierRows(rows);
             }}
-            perTx={perTx}
-            onTarget={(target) => {
-              store.saveGiftsTarget(id, target);
-              setGiftsTarget(target);
-            }}
-            onProgress={setProgress}
           />
         </div>
       )}
@@ -1083,9 +1007,6 @@ function CreatorControls({
   openSlots,
   unallocated,
   onTiersAdded,
-  perTx,
-  onTarget,
-  onProgress,
 }: {
   c: Campaign;
   busy: boolean;
@@ -1097,11 +1018,6 @@ function CreatorControls({
   unallocated: bigint | null;
   /** Gifts by amount: the gifts just added (typed with the token's decimals), for the links to make next. */
   onTiersAdded: (rows: TierRow[], decimals: number) => void;
-  /** QR campaigns: gifts one transaction may add (lib/sharedSplit.ts). */
-  perTx: number;
-  /** QR campaigns in parts: the total the creator asked for, kept until reached (a stopped run is continued from it). */
-  onTarget: (target: number) => void;
-  onProgress: (p: TxProgressState) => void;
 }) {
   const wallet = useWallet();
   const { t, tx } = useI18n();
@@ -1134,24 +1050,9 @@ function CreatorControls({
   );
   const tokenShort = !!dep && dep.token > 0n && balance.data != null && balance.data < dep.token;
   const valid = dep !== null && n >= 0 && (n > 0 || (pot ?? 0n) > 0n) && !potShort && !tiersWait && !tokenShort;
-  // A QR campaign stores a claim slot per gift: more gifts than one transaction may pay storage for go in parts.
-  const parts = c.mode === 'shared' && n > 0 && perTx > 0 ? splitGifts(n, perTx) : [n];
-  /** TopUp (with its Approve for a token), gas sized by simulation; a QR top-up too big for one transaction, in parts. */
+  /** TopUp (with its Approve for a token), gas sized by simulation. */
   const topUp = async () => {
-    if (parts.length === 1) {
-      await sendSized(wallet.signer!, rpc, cooCalls.topUp(config.realm, realmSpender(config.realm, cfg.address), c, n, pot!, fees), topUpGas(c, Math.max(0, n)));
-      return;
-    }
-    onTarget(c.maxClaims + n);
-    await topUpParts({
-      signer: wallet.signer!,
-      rpc,
-      reader: coo,
-      realm: config.realm,
-      id: c.id,
-      parts,
-      onStep: (i, count, phase) => phase === 'preparing' && onProgress({ phase: 'send', done: i, total: count, words: t('topup.part', { i: i + 1, n: count }) }),
-    });
+    await sendSized(wallet.signer!, rpc, cooCalls.topUp(config.realm, realmSpender(config.realm, cfg.address), c, n, pot!, fees), topUpGas(c, Math.max(0, n)));
   };
 
   return (
@@ -1231,7 +1132,6 @@ function CreatorControls({
             )}
           </span>
           {tokenShort && <span className="small warn-text">{t('create.p.balance', { symbol: info?.symbol ?? c.asset })}</span>}
-          {parts.length > 1 && <p className="small warn-text">{t('topup.split', { max: perTx, n, steps: parts.length })}</p>}
           <button
             className="btn btn-primary btn-sm"
             disabled={busy || !valid}
@@ -1242,7 +1142,7 @@ function CreatorControls({
               })
             }
           >
-            {parts.length > 1 ? t('topup.payN', { steps: parts.length }) : t('camp.addPay')}
+            {t('camp.addPay')}
           </button>
         </div>
       )}

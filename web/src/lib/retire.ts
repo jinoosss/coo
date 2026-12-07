@@ -25,11 +25,10 @@ export const MAX_RETIRE_TXS = 12;
 /**
  * Upper bound of the storage entries a campaign leaves to Purge: link
  * buckets (at most 256: resharding replaces the shallower ones) and
- * claimant sets (at most 32), one card group per 16 links, and for a
- * shared campaign one claim-slot group per 16 gifts.
+ * claimant sets (at most 32), and one card group per 16 links.
  */
-export function purgeEntriesBound(c: Pick<Campaign, 'linkCount' | 'maxClaims' | 'mode'>): number {
-  return 288 + Math.ceil(c.linkCount / 16) + (c.mode === 'shared' ? Math.ceil(c.maxClaims / 16) : 0);
+export function purgeEntriesBound(c: Pick<Campaign, 'linkCount'>): number {
+  return 288 + Math.ceil(c.linkCount / 16);
 }
 
 /**
@@ -58,7 +57,7 @@ export interface RetirePlan {
  * would refuse the calls (e.g. the signer is not the creator).
  */
 export async function planRetire(
-  c: Pick<Campaign, 'id' | 'closed' | 'purged' | 'linkCount' | 'maxClaims' | 'mode'>,
+  c: Pick<Campaign, 'id' | 'closed' | 'purged' | 'linkCount'>,
   realm: string,
   cap: number,
   sim: Simulator,

@@ -105,25 +105,19 @@ describe('amounts', () => {
   });
 
   it('falls back to gas limits above what gnodev measured for each transaction', () => {
-    const shared = (maxClaims: number) => createGas({ asset: 'ugnot', mode: 'shared', maxClaims, cardLen: 852 });
     // Measured with .app/simulate (gno 71169cb6e): the fallback must stay above each, with headroom.
     const above = (limit: number, measured: number) => expect(limit).toBeGreaterThan(measured * 1.3);
-    above(createGas({ asset: 'ugnot', mode: 'fixed', maxClaims: 10_000, cardLen: 852 }), 15_434_079);
-    above(createGas({ asset: FOO, mode: 'fixed', maxClaims: 400, cardLen: 852 }), 23_375_946);
-    above(shared(100), 33_262_449);
-    above(shared(400), 50_248_349);
-    above(shared(1000), 96_672_144);
-    above(shared(5000), 388_875_055);
-    const fixed = { asset: 'ugnot', mode: 'fixed' as const, maxClaims: 400, cardLen: 852, linkCount: 400, claimed: 0 };
+    above(createGas({ asset: 'ugnot', mode: 'fixed' }), 15_434_079);
+    above(createGas({ asset: FOO, mode: 'fixed' }), 23_375_946);
+    // A shared campaign stores no claim slots: one CreateCampaign of any size, its claimant sets on top.
+    expect(createGas({ asset: 'ugnot', mode: 'shared' })).toBeGreaterThanOrEqual(40_000_000);
+    const fixed = { asset: 'ugnot', maxClaims: 400, linkCount: 400, claimed: 0 };
     above(topUpGas(fixed, 100), 13_162_913);
     // A re-shard of 400 links measured 32.0M (then at the 500-gift threshold).
     above(topUpGas({ ...fixed, maxClaims: 2048 }, 1), 31_997_982);
     expect(topUpGas({ ...fixed, maxClaims: 600 }, 100)).toBe(topUpGas({ ...fixed, maxClaims: 1000 }, 100)); // no threshold crossed
     expect(topUpGas({ ...fixed, maxClaims: 128 }, 1)).toBeGreaterThan(topUpGas({ ...fixed, maxClaims: 129 }, 1)); // 128 -> 129 re-shards
     expect(topUpGas({ ...fixed, maxClaims: 2048 }, 1)).toBeGreaterThan(topUpGas({ ...fixed, maxClaims: 2049 }, 1)); // 2048 -> 2049 re-shards
-    const sharedC = { ...fixed, mode: 'shared' as const, linkCount: 1 };
-    above(topUpGas(sharedC, 100), 26_947_472);
-    above(topUpGas(sharedC, 200), 37_525_207);
     above(addLinksGas(1, 852), 16_586_715);
     above(addLinksGas(200, 852), 307_462_009);
     above(addLinksGas(100, 852), 377_097_936); // with the card check, deepest shards

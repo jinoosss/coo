@@ -6,13 +6,11 @@ import type { SimResult } from './simulate';
 import type { ContractCall } from './signer';
 
 const REALM = 'gno.land/r/jinoosss/coo';
-const camp = (o: Partial<{ closed: boolean; linkCount: number; maxClaims: number; mode: 'fixed' | 'sealed' | 'shared' }> = {}) => ({
+const camp = (o: Partial<{ closed: boolean; linkCount: number }> = {}) => ({
   id: '7',
   closed: false,
   purged: false,
   linkCount: 10,
-  maxClaims: 10,
-  mode: 'fixed' as const,
   ...o,
 });
 
@@ -84,8 +82,9 @@ describe('ending a campaign', () => {
   });
 
   it('bounds the storage a campaign leaves', () => {
-    expect(purgeEntriesBound({ linkCount: 10_000, maxClaims: 10_000, mode: 'fixed' })).toBe(288 + 625);
-    expect(purgeEntriesBound({ linkCount: 1, maxClaims: 160, mode: 'shared' })).toBe(288 + 1 + 10);
+    expect(purgeEntriesBound({ linkCount: 10_000 })).toBe(288 + 625);
+    // A shared campaign of any size: one QR (its claimant sets are in the 288).
+    expect(purgeEntriesBound({ linkCount: 1 })).toBe(288 + 1);
     expect(purgePageGas(100)).toBe(160_000_000);
     expect(purgePageGas(500)).toBe(160_000_000);
   });

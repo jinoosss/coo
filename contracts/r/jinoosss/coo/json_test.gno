@@ -60,6 +60,8 @@ func TestConfigJSON(cur realm, t *testing.T) {
 		`,"campaignFee":"0"`+
 		`,"linkFee":"0"`+
 		`,"cardLen":"0"`+
+		`,"claimFee":"0"`+
+		`,"sharedClaimsPerHour":"300"`+
 		`,"feeCollector":"`+config.feeCollector.String()+`"`+
 		`,"campaigns":"0"`+
 		`,"maxLinksPerCall":"200"`+
@@ -68,7 +70,7 @@ func TestConfigJSON(cur realm, t *testing.T) {
 
 	initialize()
 	createFixed(cur, platform, 1, 1)
-	uassert.True(t, strings.Contains(ConfigJSON(), `"cardLen":"852","feeCollector":`))
+	uassert.True(t, strings.Contains(ConfigJSON(), `"cardLen":"400","claimFee":"50000","sharedClaimsPerHour":"300",`))
 	uassert.True(t, strings.Contains(ConfigJSON(), `"campaigns":"1"`))
 }
 
@@ -94,7 +96,7 @@ func TestCampaignJSON(cur realm, t *testing.T) {
 	attachUgnot(30)
 
 	created := CreateCampaign(cross(cur), "Say \"hi\" \\ \u2028 👋", Denom, modeSealed, 30, 3, deadline(), "", "pin",
-		config.cardLength)
+		config.cardLength, config.claimFee)
 
 	detachCoins()
 
@@ -115,6 +117,11 @@ func TestCampaignJSON(cur realm, t *testing.T) {
 		`,"claimedAmount":"0"`+
 		`,"giftReserve":"30"`+
 		`,"refundedGift":"0"`+
+		`,"claimFee":"0"`+
+		`,"feeReserve":"0"`+
+		`,"refundedFee":"0"`+
+		`,"windowStart":"0"`+
+		`,"windowClaims":"0"`+
 		`,"cardLen":"0"`+
 		`,"createdAt":"`+strconv.FormatInt(target.CreatedAt, 10)+`"`+
 		`,"claimEnd":"`+strconv.FormatInt(target.ClaimEnd, 10)+`"`+
@@ -126,7 +133,8 @@ func TestCampaignJSON(cur realm, t *testing.T) {
 
 	Close(cross(cur), created)
 	uassert.True(t, strings.HasSuffix(CampaignJSON(created),
-		`"refundedGift":"30","cardLen":"0","createdAt":"`+strconv.FormatInt(target.CreatedAt, 10)+`","claimEnd":"`+
+		`"refundedGift":"30","claimFee":"0","feeReserve":"0","refundedFee":"0","windowStart":"0","windowClaims":"0",`+
+			`"cardLen":"0","createdAt":"`+strconv.FormatInt(target.CreatedAt, 10)+`","claimEnd":"`+
 			strconv.FormatInt(target.ClaimEnd, 10)+`","closedAt":"`+strconv.FormatInt(blockTime(), 10)+
 			`","paused":false,"closed":true,"purged":false,"status":"closed"}`))
 
@@ -165,7 +173,7 @@ func TestReservesJSON(cur realm, t *testing.T) {
 	testing.SetRealm(user(platform))
 	foo20.Faucet(cross(cur))
 	foo20.Approve(cross(cur), Address(), 10)
-	CreateCampaign(cross(cur), "Tokens", fooKey, modeFixed, 10, 1, deadline(), "", "", config.cardLength)
+	CreateCampaign(cross(cur), "Tokens", fooKey, modeFixed, 10, 1, deadline(), "", "", config.cardLength, config.claimFee)
 
 	foo := `{"asset":"` + fooKey + `","reserve":"10","balance":"` +
 		strconv.FormatInt(foo20.BalanceOf(Address()), 10) + `","solvent":true}`

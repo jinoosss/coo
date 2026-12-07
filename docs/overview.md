@@ -12,17 +12,17 @@ This page describes what Coo offers and how it is used. For how it is built, see
 | ---- | ------------ |
 | **Creator** | Connects a wallet (Adena), creates a campaign with a deposit, generates and registers links, hands them out, and later closes the campaign for a refund. |
 | **Recipient** | Opens a link on any device, enters (or fills from Adena) a `g1…` address and claims. Needs no wallet, balance or gas. |
-| **Keeper** | A server that submits claims for recipients and pays their gas. It earns the storage refund of each claimed link's message card. It also gatekeeps shared QR campaigns and serves live events to the dashboard. |
-| **Admin / governance** | Hold the access realm. Set creation permissions, service fees, card size, the keeper list and the emergency halt. The admin is the root of trust; governance is a role of operators it appoints, who cannot move funds or the admin seat. Neither touches campaign funds. |
+| **Keeper** | A server that submits claims for recipients and pays their gas. The realm pays it the campaign's claim fee for each claim it submits, as long as its account holds the keeper role. It also gatekeeps shared QR campaigns and serves live events to the dashboard. |
+| **Admin / governance** | Hold the access realm. Set creation permissions, service fees, the claim fee, card size, the shared QR hourly limit, the keeper list and the emergency halt. The admin is the root of trust; governance is a role of operators it appoints, who cannot move funds or the admin seat. Neither touches campaign funds. |
 | **Treasury manager** | A role granted by the admin that withdraws the collected service fees from the treasury realm. |
 
 ## How a gift travels
 
-1. **Create**: the creator picks a mode, an asset, the number of gifts, the pot and a deadline, and deposits the pot in one transaction (`CreateCampaign`). For a GRC20 token, `Approve` and `CreateCampaign` go in the same transaction.
+1. **Create**: the creator picks a mode, an asset, the number of gifts, the pot and a deadline, and deposits the pot, the service fees and one claim fee per gift in one transaction (`CreateCampaign`). For a GRC20 token, `Approve` and `CreateCampaign` go in the same transaction.
 2. **Generate links**: the wallet signs one message (not a transaction, free). Every link secret (and PIN) of the campaign is derived from that signature, and only each link's public key is registered on chain (`AddLinks`), together with an encrypted message card.
 3. **Hand out**: the creator copies links, exports a CSV (PINs go in a separate file), or prints QR cards.
 4. **Claim**: the recipient opens `https://<site>/c/<id>#k=<secret>`. The browser signs a claim with the link key and sends it to the keeper, which submits it on chain. Alternatively the recipient claims with their own wallet.
-5. **Close**: the creator closes the campaign at any time. Unclaimed gifts are refunded to the creator, and the web app deletes the campaign's link data right after (`Purge`), which returns its storage deposit to the creator.
+5. **Close**: the creator closes the campaign at any time. Unclaimed gifts and unpaid claim fees are refunded to the creator, and the web app deletes the campaign's link data right after (`Purge`), which returns its storage deposit to the creator.
 
 ## Features
 
@@ -36,7 +36,7 @@ This page describes what Coo offers and how it is used. For how it is built, see
 | **Shared QR** | `shared` | one public QR for many people | `pot / maxClaims`; each address claims once |
 
 - **Sealed amounts**: in lucky and tiered campaigns, only the link holder and the creator know a link's amount before it is claimed. Nobody else can tell which link holds the big gift. The amount is revealed and checked against an on-chain commitment at claim time.
-- **Shared QR**: the keeper acts as the gatekeeper and stops bots with proof-of-work, per-IP limits and (off the dev chain, required) Cloudflare Turnstile. The realm accepts shared claims only from that gatekeeper, so the checks cannot be bypassed by submitting to the chain directly.
+- **Shared QR**: the keeper acts as the gatekeeper and stops bots with proof-of-work, per-IP limits and (off the dev chain, required) Cloudflare Turnstile. The realm accepts shared claims only from that gatekeeper, so the checks cannot be bypassed by submitting to the chain directly. The realm also takes at most `sharedClaimsPerHour` claims per shared campaign an hour (300 by default), which bounds what a compromised or dishonest gatekeeper can pay out before the creator pauses or moves the campaign.
 
 ### Assets
 
@@ -48,7 +48,7 @@ This page describes what Coo offers and how it is used. For how it is built, see
 - **Deterministic links**: every link of a campaign is derived from one wallet signature, so a lost browser can recover all links and PINs by signing again with the same wallet.
 - **Per-campaign keys**: each new campaign gets its own random key nonce, so one signature unlocks one campaign only.
 - **PIN links**: a link and its 6-digit PIN are handed out separately, so a leaked link alone cannot be claimed right away.
-- **Message cards**: every link carries the creator's message, encrypted for that link's holder and padded to a fixed size, so the chain sees neither the text nor its length.
+- **Message cards**: every link carries the creator's message, encrypted for that link's holder and padded to a fixed size, so the chain sees neither the text nor its length. The card stays after the claim, so the recipient can read the message again; it is deleted when the creator revokes the link or purges the closed campaign.
 - **CSV and print**: links export to CSV (PINs to a separate CSV); the print page lays out QR cards, or one poster for a shared QR.
 
 ### Campaign management
@@ -56,12 +56,12 @@ This page describes what Coo offers and how it is used. For how it is built, see
 | Action | Call | Notes |
 | ------ | ---- | ----- |
 | Revoke a link | `RevokeLink` | The link stops working and its card deposit goes back to the creator. |
-| Add gifts | `TopUp` | Raises the number of gifts and the pot. |
+| Add gifts | `TopUp` | Raises the number of gifts and the pot (with one claim fee per added gift). |
 | Extend | `Extend` | Moves the deadline; also revives an expired, unclosed campaign. |
 | Pause / resume | `SetPaused` | |
 | Replace a shared QR | `RevokeLink` + `AddLinks` | One transaction. |
 | Change gatekeeper | `SetGatekeeper` | Shared QR only; the new gatekeeper must hold the keeper role. |
-| Close | `Close` | Creator only, at any time. Refunds the unclaimed gifts. |
+| Close | `Close` | Creator only, at any time. Refunds the unclaimed gifts and the unpaid claim fees. |
 | Delete data | `Purge` | Creator only, after close. Refunds the storage deposit; the web app sends it with `Close`. |
 
 An expired campaign is not closed automatically: its remaining gifts stay reserved for the creator in the realm until the creator closes or extends it. No keeper or admin can close a campaign.
@@ -77,13 +77,16 @@ An expired campaign is not closed automatically: its remaining gifts stay reserv
 
 - Works on phones without a wallet: enter an address, or fill it from Adena (extension, in-app browser or the Adena mobile app).
 - Shows the sealed amount (lucky gifts) and the creator's message before claiming.
-- Falls back to self-claim with the recipient's own wallet when the keeper is unavailable or does not serve the campaign.
+- Falls back to self-claim with the recipient's own wallet when the keeper is unavailable or does not serve the campaign. The recipient then pays the gas, and no claim fee is paid: it stays with the campaign and goes back to the creator at close.
+- A shared QR that reached its hourly limit asks the visitor to try again later, with the time it opens again.
 
 ### Administration
 
 - **Creation**: open to anyone by default; the admin can restrict it to an allowlist (`SetOpenCreation(false)`, `AddCreator`).
 - **Service fees**: a campaign fee and a fee per gift (both `0` by default), paid in ugnot at creation and top-up, sent to the Coo treasury.
-- **Card size**: `SetCardLength` (default 852 chars) sets the size of new campaigns' message cards, and with it the storage deposit per link and the keeper's refund per claim.
+- **Claim fee**: `SetClaimFee` (default 50,000 ugnot = 0.05 GNOT, 0..1,000,000) sets what new campaigns pay per claim to the keeper that submits it. The creator deposits it for every gift; each campaign keeps the fee it was created with.
+- **Card size**: `SetCardLength` (default 400 chars) sets the size of new campaigns' message cards, and with it the creator's storage deposit per link.
+- **Shared QR hourly limit**: `SetSharedClaimsPerHour` (default 300, 1..10,000) caps the claims each shared campaign takes per hour.
 - **Emergency halt**: `SetHalted(true)` stops claims, link registration, top-ups and creation. Close, Purge, RevokeLink, Extend, SetPaused, SetGatekeeper and Sweep keep working, so creators can always get their funds back.
 - **Keepers**: the admin grants the keeper role and lists keeper URLs in the realm.
 
@@ -100,16 +103,17 @@ Storage costs 100 ugnot per byte on the measured chain (gnodev), refunded to who
 
 | Item | Cost |
 | ---- | ---- |
-| Register a link (default 852-char card) | ≈1,280 bytes of storage deposit ≈ **0.13 GNOT**, paid by the creator |
-| Register 50 links in one tx | ≈88M gas |
-| One claim (GNOT), keeper P/L | ≈16M gas; the card refund (≈0.08 GNOT) minus the fee → keeper **+0.045–0.055 GNOT** |
-| One claim (GRC20, existing holder) | keeper **+0.04 GNOT** |
-| One claim (GRC20, first-time holder) | keeper **−0.17 GNOT** (the recipient's ≈2KB balance entry in the token realm) |
+| Register a link (default 400-char card) | ≈830 bytes of storage deposit ≈ **0.08 GNOT** (the web app's estimate: the card plus ≈430 bytes), paid by the creator and returned when the creator purges |
+| Register 50 links in one tx | ≈88M gas (measured with the earlier 852-char cards) |
+| Claim fee | `claimFee` per gift (default **0.05 GNOT**), deposited by the creator, paid to the keeper that submits the claim; unpaid fees are refunded at close |
+| One claim (GNOT, fixed link), keeper P/L | ≈26–27M gas ≈ 0.027 GNOT at 1 ugnot per 1,000 gas, plus ≈2,400 ugnot of storage deposit; with the default fee the keeper nets **≈ +0.02 GNOT** |
+| One claim (GRC20, first-time holder) | the keeper also pays ≈0.17 GNOT for the recipient's ≈2KB balance entry in the token realm, more than the default claim fee |
 | Service fees | `campaignFee + maxClaims × linkFee` (ugnot), set by the admin, `0` by default |
 
-- The creator's costs are the gifts, the service fees, and the card deposits (returned for links that are revoked or never claimed when the campaign is purged).
-- The keeper's only income is the card refund of each claim it relays. It does not aim to make a profit today; see "Keeper economics" in [deploy.md](deploy.md).
-- On chains where storage refunds are withheld (ugnot is a restricted denom), refunds never reach the keeper or the creator.
-- A smaller card (`SetCardLength`, e.g. ≈576 chars ≈ 0.1 GNOT per link) lowers the creator's cost and the keeper's margin together.
+- The claim row was measured on a local gnodev (`-simulate only`, 400-char cards, a fixed ugnot link, a keeper holding the role): 26.0M gas in a 1-link campaign, 26.6M at 500 links, 27.0M at 2,101 links.
+- The creator's costs are the gifts, the service fees, the claim fees of the claims a keeper submits (unpaid fees come back at close), and the storage deposit of links and cards (returned when the creator purges the closed campaign; the web app purges right after closing).
+- The keeper's income is the claim fee of each claim it submits, paid only while its account holds the keeper role. See "Keeper economics" in [deploy.md](deploy.md).
+- On chains where storage refunds are withheld (ugnot is a restricted denom), the creator's Purge gets no deposit back. Keeper pay does not depend on storage refunds.
+- A smaller card (`SetCardLength`) lowers the creator's storage deposit per link; it does not change keeper pay.
 
 Detailed gas and storage measurements are in [interfaces.md](interfaces.md) ("Storage layout and costs", "Batching").

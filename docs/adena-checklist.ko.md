@@ -32,7 +32,8 @@
   - 팝업 하나에 메시지 두 개(`Approve`, `CreateCampaign`)가 보이는지 확인한다.
   - 승인 후 토큰 잔고가 pot만큼 줄었는지 확인한다.
   - 테스트 토큰은 dev 체인 기준 `gno.land/r/demo/defi/foo20.FOO`이고, 먼저 `Faucet`을 호출해 받는다.
-- [ ] **Shared QR** 캠페인을 만든다. 안내 문구에 keeper 주소가 표시되는지 확인한다.
+- [ ] **Shared QR** 캠페인을 만든다. 안내 문구에 keeper 주소와 시간당 claim 한도가 표시되는지, 큰 캠페인(예: 선물 1,000개)도 `CreateCampaign` 팝업 하나로 끝나는지 확인한다.
+- [ ] 예치 요약에 선물당 claim 수수료와 그 합계가 표시되고, Adena의 보내는 금액에 포함되는지 확인한다.
 - [ ] PIN 옵션을 켜고 캠페인을 만든다.
 - [ ] 팝업에서 거절하면 "Request rejected in Adena." 메시지가 뜨고 상태가 바뀌지 않는다.
 
@@ -65,7 +66,7 @@
 - [ ] Pause/Resume, Extend, Add gifts(GNOT과 GRC20 모두)가 각각 팝업 한 번으로 끝나는지 확인한다. GRC20 Add gifts는 Approve와 TopUp 두 메시지다.
 - [ ] Revoke를 누르면 해당 링크가 `revoked`로 바뀐다. 그 링크를 열면 "This link was cancelled"가 보인다.
 - [ ] Shared QR의 `Replace QR`을 누르면 팝업 하나에 RevokeLink와 AddLinks가 들어 있다. 실행 후 옛 QR은 cancelled로 보인다.
-- [ ] Close & refund를 누르면 팝업 하나(대형 캠페인은 몇 개)에 `Close`와 `Purge` 메시지가 함께 들어 있다. 팝업의 gasWanted가 예전 고정값(40M + 250M × 페이지)이 아니라 캠페인 크기에 맞는 값인지 확인한다(10링크 캠페인은 약 30M). 승인하면 남은 선물과 storage deposit 반환이 Adena 잔고에 반영된다.
+- [ ] Close & refund를 누르면 팝업 하나(대형 캠페인은 몇 개)에 `Close`와 `Purge` 메시지가 함께 들어 있다. 팝업의 gasWanted가 예전 고정값(40M + 250M × 페이지)이 아니라 캠페인 크기에 맞는 값인지 확인한다(10링크 캠페인은 약 30M). 승인하면 남은 선물, 지급되지 않은 claim 수수료, storage deposit 반환이 Adena 잔고에 반영된다.
 - [ ] 만료된 캠페인을 생성자가 아닌 Adena 계정으로 공개 화면에서 연다. 종료 버튼이 없고 "생성자가 닫아야 한다"는 안내만 보인다. 생성자 계정으로 관리 화면에서 Close & refund를 누른다.
 - [ ] Close & refund 도중 팝업을 거절하거나 tx가 실패하면, 다시 열었을 때 `Reclaim storage deposit`으로 남은 Purge를 이어서 할 수 있다.
 
@@ -76,7 +77,7 @@
 - [ ] 폰 브라우저(Adena 앱 설치)에서 `Get my address from Adena`를 누른다. 앱에서 승인하면 링크로 돌아와 "Adena shared this address" 확인이 뜨고, `Use this address`를 눌러야 수령인 칸이 채워진다. 앱이 연 주소창의 콜백에 `#k=`(링크 secret)가 없는지 확인한다.
 - [ ] 다른 사람이 만든 `?response=…`를 링크 앞에 붙여 열면 아무 주소도 제안되지 않는다.
 - [ ] 폰에서 Adena 앱으로 직접 받기(self-claim)를 누르면 앱에 gasWanted와 수수료가 함께 보이고, 같은 gasWanted로 계산한 수수료인지 확인한다.
-- [ ] `Claim with my own wallet`(self-claim)을 누르면 Adena 팝업이 뜬다. gasWanted가 고정 25M/35M이 아니라 시뮬레이션에 여유를 더한 값(ugnot 고정 선물 약 30M)인지 확인한다. claim 후 선물과 이 링크의 storage deposit 환불을 함께 받는다. 완료 화면의 금액은 체인 기록(claim 결과)과 같다.
+- [ ] `Claim with my own wallet`(self-claim)을 누르면 Adena 팝업이 뜬다. gasWanted가 고정 25M/35M이 아니라 시뮬레이션에 여유를 더한 값(ugnot 고정 선물 약 30M)인지 확인한다. claim 후 선물을 받는다. 가스는 직접 냈고, claim 수수료나 storage 환불은 함께 오지 않는다. 완료 화면의 금액은 체인 기록(claim 결과)과 같다.
 - [ ] PIN 링크에서 틀린 PIN을 넣으면 오류가 나고, 맞는 PIN을 넣으면 claim이 진행된다.
 - [ ] Lucky gifts 링크를 열면 claim 전에 금액이 보이고, claim 후 받은 금액이 그 값과 같다.
   - 같은 링크의 `LinkJSON`(gnoweb나 qeval)에는 claim 전 `amount`가 `"0"`이고 `sealed`만 보인다.

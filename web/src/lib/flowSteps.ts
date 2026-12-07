@@ -1,8 +1,7 @@
 /**
  * The steps of setting up a campaign, in order, as the creator sees them
- * before anything is asked of the wallet: create the campaign (with its
- * first part of gifts), add the other parts (large QR campaigns, see
- * sharedSplit.ts), sign the link-key message, register the links, done.
+ * before anything is asked of the wallet: create the campaign, sign the
+ * link-key message, register the links, done.
  *
  * The plan comes from what is left to do, so the same list serves a fresh
  * campaign and one whose setup stopped midway (a refused request, a reload):
@@ -10,7 +9,7 @@
  * first step that is not.
  */
 
-export type StepKind = 'create' | 'topUp' | 'sign' | 'register' | 'done';
+export type StepKind = 'create' | 'sign' | 'register' | 'done';
 
 /** What a step asks of the wallet. */
 export type WalletAsk = 'transaction' | 'signature' | null;
@@ -18,13 +17,11 @@ export type WalletAsk = 'transaction' | 'signature' | null;
 export type StepState = 'todo' | 'preparing' | 'wallet' | 'confirming' | 'done' | 'failed';
 
 export interface FlowStep {
-  /** Stable id: create, topUp-<i>, sign, register-<i>, done. */
+  /** Stable id: create, sign, register-<i>, done. */
   id: string;
   kind: StepKind;
-  /** create / topUp: the gifts this transaction adds. */
+  /** create: the gifts the campaign holds. */
   gifts?: number;
-  /** topUp: which part (from 1) of how many. */
-  part?: { i: number; of: number };
   /** register: the links (from 1) this transaction registers. */
   links?: { from: number; to: number };
   /** register: the campaign is a shared QR (one link). */
@@ -37,8 +34,8 @@ export interface FlowStep {
 export interface FlowInput {
   /** The campaign is already on chain (its create step is done). */
   created: boolean;
-  /** Gifts per transaction still to send: [first, …] for a new campaign (create, then top-ups); the missing parts for an existing one. */
-  parts: number[];
+  /** A new campaign: the gifts CreateCampaign deposits. */
+  gifts?: number;
   /** The link-key signature is not needed again in this session (master key at hand), or no link is left to make. */
   signed: boolean;
   /** Links still to register (0: registered). */
@@ -52,16 +49,14 @@ export interface FlowInput {
 /** The steps from what is left to do; steps already done are included as done when the campaign exists. */
 export function planFlow(o: FlowInput): FlowStep[] {
   const steps: FlowStep[] = [];
-  const topUps = o.created ? o.parts : o.parts.slice(1);
-  steps.push({ id: 'create', kind: 'create', ...(o.created ? {} : { gifts: o.parts[0] ?? 0 }), state: o.created ? 'done' : 'todo' });
-  topUps.forEach((gifts, i) => steps.push({ id: `topUp-${i}`, kind: 'topUp', gifts, part: { i: i + 1, of: topUps.length }, state: 'todo' }));
+  steps.push({ id: 'create', kind: 'create', ...(o.created ? {} : { gifts: o.gifts ?? 0 }), state: o.created ? 'done' : 'todo' });
   if (o.links > 0) {
     steps.push({ id: 'sign', kind: 'sign', state: o.signed ? 'done' : 'todo' });
     for (let i = 0, from = 1; from <= o.links; i++, from += o.linksPerTx) {
       steps.push({ id: `register-${i}`, kind: 'register', links: { from, to: Math.min(o.links, from + o.linksPerTx - 1) }, ...(o.shared ? { qr: true } : {}), state: 'todo' });
     }
   }
-  steps.push({ id: 'done', kind: 'done', state: o.links > 0 || topUps.length > 0 || !o.created ? 'todo' : 'done' });
+  steps.push({ id: 'done', kind: 'done', state: o.links > 0 || !o.created ? 'todo' : 'done' });
   return steps;
 }
 

@@ -11,11 +11,11 @@ describe('message cards', () => {
 
   it('round-trips a message padded to the card size', () => {
     const msg = 'Thanks for coming! 🐦 고마워요';
-    const card = sealCard('7', seed, msg, 852);
-    expect(card).toHaveLength(852);
+    const card = sealCard('7', seed, msg, 400);
+    expect(card).toHaveLength(400);
     expect(card).toMatch(/^[A-Za-z0-9_-]+\.*$/);
     expect(openCard('7', seed, card)).toBe(msg);
-    expect(openCard('7', seed, sealCard('7', seed, '', 852))).toBe('');
+    expect(openCard('7', seed, sealCard('7', seed, '', 400))).toBe('');
   });
 
   it('hides the length and differs per link', () => {
@@ -36,10 +36,12 @@ describe('message cards', () => {
   });
 
   it('enforces the capacity', () => {
-    const max = maxMessageBytes(852);
-    expect(max).toBe(609);
-    expect(openCard('7', seed, sealCard('7', seed, 'x'.repeat(max), 852))).toHaveLength(max);
-    expect(() => sealCard('7', seed, 'x'.repeat(max + 1), 852)).toThrow();
+    // The realm's default card: 400 chars = 300 bytes, 270 of them message.
+    const max = maxMessageBytes(400);
+    expect(max).toBe(270);
+    expect(maxMessageBytes(852)).toBe(609);
+    expect(openCard('7', seed, sealCard('7', seed, 'x'.repeat(max), 400))).toHaveLength(max);
+    expect(() => sealCard('7', seed, 'x'.repeat(max + 1), 400)).toThrow();
     expect(messageBytes('가')).toBe(3);
     expect(maxMessageBytes(0)).toBe(0);
     expect(sealCard('7', seed, '', 0)).toBe('');

@@ -17,6 +17,7 @@ const (
 	CodeAlreadyClaimed  = "already_claimed"
 	CodeBadSignature    = "bad_signature"
 	CodeHalted          = "halted"
+	CodeRateLimited     = "rate_limited"
 	CodeInvariant       = "invariant"
 )
 
@@ -67,6 +68,11 @@ func AlreadyClaimed(detail string) *Error {
 // BadSignature returns a bad_signature error.
 func BadSignature(detail string) *Error {
 	return New(CodeBadSignature, detail)
+}
+
+// RateLimited returns a rate_limited error.
+func RateLimited(detail string) *Error {
+	return New(CodeRateLimited, detail)
 }
 
 // Fail panics with a coded message: "coo: <code>: <detail>".

@@ -61,8 +61,8 @@ func (s *Store) Reserves() *ReserveBook {
 	return s.reserves
 }
 
-// Open saves a new campaign (from campaign.New), assigns its id, prepares its claim slots
-// and books its pot as reserve.
+// Open saves a new campaign (from campaign.New), assigns its id, prepares its claimant sets
+// and books its pot and claim fees as reserves.
 // The caller has collected the deposit.
 func (s *Store) Open(c *campaign.Campaign) uint64 {
 	fault.Invariant(c != nil, "nil campaign")
@@ -72,8 +72,8 @@ func (s *Store) Open(c *campaign.Campaign) uint64 {
 
 	id := s.campaigns.insert(c)
 	s.claimants.prepare(c)
-	s.cards.AddSlots(c, 0, c.MaxClaims)
 	s.reserves.Change(c.Asset, c.Pot)
+	s.reserves.Change(campaign.NativeDenom, c.FeeReserve)
 
 	return id
 }
@@ -83,9 +83,7 @@ func (s *Store) Open(c *campaign.Campaign) uint64 {
 func (s *Store) TopUp(c *campaign.Campaign, addedClaims, addedPot, now int64) {
 	fault.Invariant(c != nil, "nil campaign")
 
-	previousMaxClaims := c.MaxClaims
 	c.ApplyTopUp(addedClaims, addedPot, now)
-	s.cards.AddSlots(c, previousMaxClaims, c.MaxClaims)
 
 	if depth := shardDepthFor(c.MaxClaims); depth > c.ShardDepth {
 		previous := c.ShardDepth
@@ -98,6 +96,7 @@ func (s *Store) TopUp(c *campaign.Campaign, addedClaims, addedPot, now int64) {
 	}
 
 	s.reserves.Change(c.Asset, addedPot)
+	s.reserves.Change(campaign.NativeDenom, c.ClaimFees(addedClaims))
 }
 
 // shardDepthFor is the shard depth of a campaign of maxClaims gifts (see shallowShardsAbove).
@@ -236,8 +235,8 @@ func (s *Store) Revoke(c *campaign.Campaign, link *campaign.Link) error {
 
 // Claim records a claim of link paying amount (from Campaign.ResolveClaim)
 // and returns the link's card.
-// A single-use link is marked claimed and loses its card;
-// a shared claim records the claimant and deletes one claim slot.
+// A single-use link is marked claimed; a shared claim records the claimant
+// and counts in the campaign's claim window. The card stays until Purge.
 // The caller pays the gift afterwards.
 func (s *Store) Claim(
 	c *campaign.Campaign, link *campaign.Link, recipient, keeper address, now, amount int64,
@@ -274,33 +273,40 @@ func (s *Store) Claim(
 	}
 
 	c.RecordClaim(amount)
+	c.RecordWindowClaim(now)
 	s.reserves.Change(c.Asset, -amount)
 
 	return card, nil
 }
 
+// PayClaimFee takes one claim fee of c out of the reserves, for the keeper that submitted a claim,
+// and returns it. The caller sends it.
+func (s *Store) PayClaimFee(c *campaign.Campaign) int64 {
+	fault.Invariant(c != nil, "nil campaign")
+
+	c.RecordFeePaid()
+	s.reserves.Change(campaign.NativeDenom, -c.ClaimFee)
+
+	return c.ClaimFee
+}
+
 // recordClaim writes the claim of link to the link or claimant storage
 // and returns the card the recipient gets.
+// The card stays until Purge, so its storage deposit goes back to the creator who paid it.
 func (s *Store) recordClaim(c *campaign.Campaign, link *campaign.Link) (string, error) {
 	if !c.IsShared() {
 		s.links.MarkClaimed(c, link)
 		link.MarkClaimed()
-
-		return s.cards.Drop(c, link.Sequence), nil
-	}
-
-	if err := s.claimants.Add(c, link.Recipient); err != nil {
+	} else if err := s.claimants.Add(c, link.Recipient); err != nil {
 		return "", err
 	}
-
-	s.cards.TakeSlot(c, c.ClaimedCount)
 
 	return s.cards.Get(c, link.Sequence), nil
 }
 
 // Close ends a campaign (checked with Campaign.CheckClose).
 // It records refund (0..GiftReserve, what the realm can actually pay back)
-// and releases the whole reserve.
+// and releases the whole gift reserve and the unpaid claim fees (c.RefundedFee, refunded in full).
 // It does a fixed amount of work whatever the campaign's size,
 // so returning the funds can never run out of gas: the link storage stays until Purge deletes it.
 func (s *Store) Close(c *campaign.Campaign, closer address, now, refund int64) {
@@ -309,10 +315,11 @@ func (s *Store) Close(c *campaign.Campaign, closer address, now, refund int64) {
 
 	released := c.RecordClose(now, refund)
 	s.reserves.Change(c.Asset, -released)
+	s.reserves.Change(campaign.NativeDenom, -c.RefundedFee)
 }
 
 // Purge deletes up to limit (>= 1) tree entries of a closed campaign's link storage
-// (link buckets, claimant sets, message cards and claim slots)
+// (link buckets, claimant sets and message cards)
 // and returns how many it deleted and whether none are left.
 // It is checked with Campaign.CheckPurge, and the last call marks the campaign purged.
 func (s *Store) Purge(c *campaign.Campaign, limit int) (int, bool) {
@@ -320,7 +327,7 @@ func (s *Store) Purge(c *campaign.Campaign, limit int) (int, bool) {
 	fault.Invariant(c.Closed && !c.Purged, "unchecked purge")
 	fault.Invariant(limit > 0, "purge limit must be positive")
 
-	trees := []*bptree.BPTree{s.links.buckets, s.claimants.sets, s.cards.cards, s.cards.slots}
+	trees := []*bptree.BPTree{s.links.buckets, s.claimants.sets, s.cards.cards}
 	deleted := 0
 
 	for _, tree := range trees {

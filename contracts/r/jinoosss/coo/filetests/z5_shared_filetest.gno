@@ -58,11 +58,13 @@ var platform = access.Address()
 
 func main(cur realm) {
 	testing.SetRealm(testing.NewUserRealm(platform))
+	// Claim fees are covered in z1; these flows run without them.
+	coo.SetClaimFee(cross(cur), 0)
 	coo.SetCardLength(cross(cur), len(card))
 	// Only a registered keeper can gatekeep a shared campaign.
 	expectAbort("shared/unregistered-gatekeeper", "is not a registered keeper", func() {
 		testing.SetOriginSend(chain.Coins{{"ugnot", 300}})
-		coo.CreateCampaign(cross(cur), "Booth QR", "ugnot", "shared", 300, 3, time.Now().Unix()+3600, keeper, "", len(card))
+		coo.CreateCampaign(cross(cur), "Booth QR", "ugnot", "shared", 300, 3, time.Now().Unix()+3600, keeper, "", len(card), 0)
 	})
 	testing.SetOriginSend(chain.Coins{})
 	// The keeper role comes from the access realm; the URL listing from coo.
@@ -70,7 +72,7 @@ func main(cur realm) {
 	coo.RegisterKeeper(cross(cur), keeper, "https://keeper.example")
 	testing.IssueCoins(coo.Address(), chain.Coins{{"ugnot", 300}})
 	testing.SetOriginSend(chain.Coins{{"ugnot", 300}})
-	id := coo.CreateCampaign(cross(cur), "Booth QR", "ugnot", "shared", 300, 3, time.Now().Unix()+3600, keeper, "", len(card))
+	id := coo.CreateCampaign(cross(cur), "Booth QR", "ugnot", "shared", 300, 3, time.Now().Unix()+3600, keeper, "", len(card), 0)
 	testing.SetOriginSend(chain.Coins{})
 	coo.AddLinks(cross(cur), id, cards(link1))
 
@@ -118,6 +120,6 @@ func main(cur realm) {
 // ok shared/all-taken
 // {"pubKey":"d1c07c74b576746cebd75432777724d532cfb6be8e67330dd411bd69e2d0f244","amount":"100","sealed":"","claimed":false,"revoked":false,"shared":true,"recipient":"","keeper":"","claimedAt":"0"}
 // shared card kept: true old card gone: true
-// {"id":"1","creator":"g1ne9pc6zqcsryzjksuq4qys6cx4aqdzzknatwm8","title":"Booth QR","asset":"ugnot","mode":"shared","options":"","gatekeeper":"g1umae3nc8r70qgvu9s4f2p7uexezhpxqtmfsxnx","pot":"300","amountPerClaim":"100","maxClaims":"3","linkCount":"2","revoked":"1","claimed":"3","claimedAmount":"300","giftReserve":"0","refundedGift":"0","cardLen":"8","createdAt":"1234567890","claimEnd":"1234571490","closedAt":"0","paused":false,"closed":false,"purged":false,"status":"active"}
+// {"id":"1","creator":"g1ne9pc6zqcsryzjksuq4qys6cx4aqdzzknatwm8","title":"Booth QR","asset":"ugnot","mode":"shared","options":"","gatekeeper":"g1umae3nc8r70qgvu9s4f2p7uexezhpxqtmfsxnx","pot":"300","amountPerClaim":"100","maxClaims":"3","linkCount":"2","revoked":"1","claimed":"3","claimedAmount":"300","giftReserve":"0","refundedGift":"0","claimFee":"0","feeReserve":"0","refundedFee":"0","windowStart":"1234567890","windowClaims":"3","cardLen":"8","createdAt":"1234567890","claimEnd":"1234571490","closedAt":"0","paused":false,"closed":false,"purged":false,"status":"active"}
 // refund 0 purged: true claimed bob after purge: false
 // solvent: true

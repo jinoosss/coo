@@ -160,7 +160,7 @@ func (c *Campaign) CheckCreator(account address, action string) error {
 // CheckSubmitter fails when submitter may not claim for keeper.
 //
 // The signed keeper must submit the claim itself:
-// the claim's storage refund goes to the transaction signer,
+// the claim fee goes to the transaction signer,
 // so a copy of the keeper's transaction sent by anyone else
 // (e.g. front-running it from the mempool) is refused.
 // Shared links are claimed only through the gatekeeper, which must also be the signed keeper,
@@ -345,6 +345,7 @@ func (c *Campaign) ApplyTopUp(addedClaims, addedPot, now int64) {
 	c.MaxClaims += addedClaims
 	c.Pot += addedPot
 	c.GiftReserve += addedPot
+	c.FeeReserve += c.ClaimFees(addedClaims)
 }
 
 // Extend moves the deadline to newClaimEnd, later only.
@@ -433,8 +434,80 @@ func (c *Campaign) RecordClose(now, refund int64) int64 {
 	c.ClosedAt = now
 	c.GiftReserve = 0
 	c.RefundedGift = refund
+	// Unpaid claim fees are always refunded in full: they are ugnot this realm holds.
+	c.RefundedFee = c.FeeReserve
+	c.FeeReserve = 0
 
 	return released
+}
+
+// ValidateClaimFee checks a claim fee: 0..MaxClaimFee ugnot.
+func ValidateClaimFee(fee int64) error {
+	if fee < 0 || fee > MaxClaimFee {
+		return fault.InvalidArgument("claim fee must be 0.." + strconv.FormatInt(MaxClaimFee, 10) + " ugnot")
+	}
+
+	return nil
+}
+
+// ClaimFees is the claim fee deposit of claims gifts.
+// ClaimFee <= MaxClaimFee and claims <= MaxLinksPerCampaign, so it cannot overflow.
+func (c *Campaign) ClaimFees(claims int64) int64 {
+	fault.Invariant(claims >= 0 && claims <= MaxLinksPerCampaign, "claim count out of range")
+	fault.Invariant(c.ClaimFee >= 0 && c.ClaimFee <= MaxClaimFee, "claim fee out of range")
+
+	return c.ClaimFee * claims
+}
+
+// RecordFeePaid takes one claim fee out of the fee reserve, paid to the keeper that submitted a claim.
+func (c *Campaign) RecordFeePaid() {
+	fault.Invariant(c.ClaimFee > 0 && c.FeeReserve >= c.ClaimFee, "claim fee exceeds the fee reserve")
+
+	c.FeeReserve -= c.ClaimFee
+}
+
+// CheckClaimWindow fails when a shared campaign already took limit claims
+// in the current window of ClaimWindowSeconds.
+// The limit caps what the gatekeeper can pay out in an hour,
+// so a compromised gatekeeper key leaves the creator time to pause the campaign or move it.
+// Other modes have no limit.
+func (c *Campaign) CheckClaimWindow(now, limit int64) error {
+	if !c.IsShared() {
+		return nil
+	}
+
+	fault.Invariant(limit > 0, "claim limit must be positive")
+
+	if c.windowClaimsAt(now) >= limit {
+		return fault.RateLimited("this shared link took its " + strconv.FormatInt(limit, 10) +
+			" claims of the hour; try again after " + strconv.FormatInt(c.WindowStart+ClaimWindowSeconds, 10))
+	}
+
+	return nil
+}
+
+// RecordWindowClaim counts a shared claim at now in the claim window,
+// starting a new window when the current one is over.
+func (c *Campaign) RecordWindowClaim(now int64) {
+	if !c.IsShared() {
+		return
+	}
+
+	if c.windowClaimsAt(now) == 0 {
+		c.WindowStart = now
+		c.WindowClaims = 0
+	}
+
+	c.WindowClaims++
+}
+
+// windowClaimsAt is the number of claims counted in the window that holds now (0 once it is over).
+func (c *Campaign) windowClaimsAt(now int64) int64 {
+	if c.WindowClaims == 0 || now >= c.WindowStart+ClaimWindowSeconds || now < c.WindowStart {
+		return 0
+	}
+
+	return c.WindowClaims
 }
 
 // AssignID sets the id storage gives a new campaign.

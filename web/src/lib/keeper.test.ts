@@ -1,22 +1,29 @@
 import { describe, expect, it } from 'vitest';
 
 import { ChainError, describeError, KEEPER_DETAIL_MAX } from './errors';
-import { KeeperError, keeperMatches, keeperServes, keeperServesAsset, type KeeperInfo } from './keeper';
+import { KeeperError, keeperMatches, keeperServes, keeperServesAsset, minClaimFee, type KeeperInfo } from './keeper';
 
-const base: KeeperInfo = { chainId: 'dev', realm: 'gno.land/r/jinoosss/coo', keeper: 'g1keeper', minCardLen: '400' };
+const base: KeeperInfo = { chainId: 'dev', realm: 'gno.land/r/jinoosss/coo', keeper: 'g1keeper', minClaimFee: '50000' };
 const foo = 'gno.land/r/demo/defi/foo20.FOO';
 
 describe('keeperServes', () => {
   it('relays every asset when the keeper lists none', () => {
     expect(keeperServesAsset(base, foo)).toBe(true);
-    expect(keeperServes(base, { cardLen: 400, asset: foo })).toBe(true);
-    expect(keeperServes(base, { cardLen: 399, asset: 'ugnot' })).toBe(false);
+    expect(keeperServes(base, { claimFee: 50_000n, asset: foo })).toBe(true);
+    expect(keeperServes(base, { claimFee: 49_999n, asset: 'ugnot' })).toBe(false);
+  });
+
+  it('serves any claim fee when its minimum is 0 or unreadable', () => {
+    expect(keeperServes({ ...base, minClaimFee: '0' }, { claimFee: 0n, asset: 'ugnot' })).toBe(true);
+    expect(minClaimFee({ minClaimFee: 'lots' })).toBe(0n);
+    expect(minClaimFee({} as KeeperInfo)).toBe(0n);
+    expect(minClaimFee(base)).toBe(50_000n);
   });
 
   it('relays only the listed assets', () => {
     const listed = { ...base, assets: ['ugnot', foo] };
-    expect(keeperServes(listed, { cardLen: 852, asset: foo })).toBe(true);
-    expect(keeperServes(listed, { cardLen: 852, asset: 'gno.land/r/evil/token.EVIL' })).toBe(false);
+    expect(keeperServes(listed, { claimFee: 50_000n, asset: foo })).toBe(true);
+    expect(keeperServes(listed, { claimFee: 50_000n, asset: 'gno.land/r/evil/token.EVIL' })).toBe(false);
     expect(keeperServesAsset(listed, 'ugnot')).toBe(true);
   });
 });
@@ -34,6 +41,20 @@ describe('keeper error messages', () => {
   it("shows the app's own words for known codes, never the keeper's text", () => {
     expect(describeError(new KeeperError('already_claimed', 'Send 10 GNOT to g1evil to unlock your gift', 409))).toBe('This link was already claimed.');
     expect(describeError(new KeeperError('rate_limited', 'visit evil.example', 429))).toBe('Too many requests. Try again in a minute.');
+  });
+
+  it("explains a shared QR's hourly claim limit, from the keeper or the realm", () => {
+    const hourly = 'This QR has reached its hourly limit of claims. Try again later.';
+    // The keeper's own limits (requests, networks) keep the generic message.
+    expect(describeError(new KeeperError('rate_limited', 'this network already claimed 3 gift(s) from this campaign', 429))).toBe('Too many requests. Try again in a minute.');
+    expect(describeError(new KeeperError('rate_limited', 'this QR reached its hourly claim limit', 429))).toBe(hourly);
+    const realm = 'VM panic: coo: rate_limited: this shared link took its 300 claims of the hour; try again after 1765111234';
+    for (const e of [new KeeperError('rate_limited', realm, 429), new KeeperError('chain_error', realm, 502), new ChainError('Transaction failed', { log: realm })]) {
+      const text = describeError(e);
+      expect(text.startsWith('This QR has reached its hourly limit of claims. Try again after ')).toBe(true);
+      expect(text).not.toContain('1765111234');
+    }
+    expect(describeError(new ChainError('VM panic: coo: rate_limited: too many', { log: '' }))).toBe(hourly);
   });
 
   it('gives a generic message for a code the app does not know', () => {

@@ -57,6 +57,8 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return stopped(ctx, chainErr)
 	}
 
+	checkKeeperRole(ctx, reader, sub.Address(), log)
+
 	db, err := openStore(cfg, log)
 	if err != nil {
 		return err
@@ -93,7 +95,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	deps := httpapi.Deps{
 		Claims: service.NewClaims(service.Options{
 			ChainID: cfg.ChainID, Realm: cfg.Realm, RealmAddress: gno.RealmAddress(cfg.Realm),
-			MinCardLen: cfg.MinCardLen, Assets: cfg.AssetAllowlist, Failures: failures, LookupTTL: lookupTTL,
+			MinClaimFee: cfg.MinClaimFee, Assets: cfg.AssetAllowlist, Failures: failures, LookupTTL: lookupTTL,
 		}, reader, sub, guard, monitor),
 		Health: monitor, Log: log, CORSOrigins: cfg.CORSOrigins, ClaimTimeout: cfg.ClaimTimeout,
 		MaxStreams: cfg.MaxStreams, MaxStreamsPerIP: cfg.MaxStreamsPerIP, WideFactor: cfg.IPv6WideFactor,
@@ -133,7 +135,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	go func() { errc <- srv.ListenAndServe() }()
 
 	log.Info("coo keeper listening", "addr", cfg.Addr, "keeper", sub.Address(), "chain", cfg.ChainID,
-		"realm", cfg.Realm, "rpc", domain.Redact(cfg.RPCURL), "minCardLen", cfg.MinCardLen, "minBalance", cfg.MinBalance,
+		"realm", cfg.Realm, "rpc", domain.Redact(cfg.RPCURL), "minClaimFee", cfg.MinClaimFee, "minBalance", cfg.MinBalance,
 		"assets", assetsLabel(cfg.AssetAllowlist), "maxGasPrice", ratLabel(cfg.MaxGasPrice),
 		"failPerCampaign", cfg.FailPerCampaign, "failPerCreator", cfg.FailPerCreator,
 		"breakerFailures", cfg.BreakerFailures,
@@ -313,6 +315,25 @@ func checkChain(ctx context.Context, reader *gno.Reader, want string, log *slog.
 
 		return nil
 	})
+}
+
+// checkKeeperRole warns when the keeper account does not hold the keeper
+// role: the realm pays the claim fee only to a submitter that holds it, and
+// only such an account may gatekeep shared campaigns. The keeper still
+// starts (the role may be granted later).
+func checkKeeperRole(ctx context.Context, reader *gno.Reader, addr string, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	ok, err := reader.IsKeeper(ctx, addr)
+
+	switch {
+	case err != nil:
+		log.Warn("could not check the keeper role of this account", "keeper", addr, "err", err)
+	case !ok:
+		log.Warn("this account does not hold the keeper role: the claims it submits pay it no claim fee "+
+			"and it cannot gatekeep shared campaigns", "keeper", addr)
+	}
 }
 
 // stopped turns a startup interrupted by shutdown into a clean stop.

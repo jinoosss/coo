@@ -107,12 +107,14 @@ flowchart TB
 
 ### 체인 상태
 
-- **캠페인**: 생성자, 제목, 자산, 모드, pot, claim당 금액, 최대 claim 수, 마감, gatekeeper, 옵션, 카드 길이, 카운터(링크, 철회, claim, claim된 금액), 예치금, 상태.
+- **캠페인**: 생성자, 제목, 자산, 모드, pot, claim당 금액, 최대 claim 수, 마감, gatekeeper, 옵션, 카드 길이, claim 수수료, 카운터(링크, 철회, claim, claim된 금액), 선물 예치금, 지급되지 않은 claim 수수료(수수료 예치금), shared 캠페인의 시간당 claim 구간, 상태.
 - **링크 버킷**: 링크마다 객체를 하나씩 두지 않고, 캠페인의 링크를 몇 개의 트리 노드 안에 고정 폭 문자열로 압축한다. 정렬된 공개키, 상태 플래그(`0` 열림, `1` claim됨, `r` 철회됨), 봉인과 지급 금액(sealed 모드), 90자 claim 기록(수령인, 키퍼, 시각)이 들어간다. claim은 버킷 전체를 다시 쓰므로 버킷을 작게 유지한다. 선물이 128개 이하면 버킷 하나, 2,048개 이하면 공개키 첫 16진 글자로 16개, 그보다 많으면 첫 16진 두 글자로 256개 버킷에 나눈다(TopUp으로 기준을 넘기면 링크를 옮긴다). 버킷 하나에는 취소한 키를 포함해 키가 최대 256개 들어간다.
-- **claim 기록은 미리 할당한다**: 링크를 등록할 때 빈칸으로 만들어 두므로 storage deposit은 생성자가 내고, claim은 그 칸을 덮어쓰기만 한다. 키퍼는 deposit을 거의 내지 않고, Purge하는 생성자는 자기가 낸 deposit만 돌려받는다.
-- **메시지 카드**: 링크마다 고정 크기 암호화 카드(base64url 텍스트 뒤를 `.`로 채운 형태, AddLinks가 다른 값은 거부한다)가 하나씩 있고, 노드 하나에 카드 16개가 들어간다. claim이 카드를 지우면 체인이 그 storage deposit을 트랜잭션 서명자에게 돌려준다. 이것이 키퍼가 보수를 받는 방식이다.
-- **shared 수령인**: 정렬된 주소 집합(선물 128개 초과면 주소 끝 글자로 32개로 나눔)이다. 생성자가 생성 때 미리 할당하므로 claim은 40바이트만 더한다.
-- **예치 합계**: 열린 캠페인 선물의 자산별 합계다. `Sweep`은 realm이 가진 것 중 이를 넘는 몫만 옮길 수 있다. `IsSolvent`와 `ReservesJSON`이 이 값을 알려 준다.
+- **claim 기록은 미리 할당한다**: 링크를 등록할 때 빈칸으로 만들어 두므로 storage deposit은 생성자가 내고, claim은 그 칸을 덮어쓰기만 한다. 키퍼는 deposit을 거의 내지 않고(고정 링크 claim이면 약 24바이트, 약 2,400 ugnot), Purge하는 생성자는 자기가 낸 deposit만 돌려받는다.
+- **메시지 카드**: 링크마다 고정 크기 암호화 카드(base64url 텍스트 뒤를 `.`로 채운 형태, AddLinks가 다른 값은 거부한다)가 하나씩 있고, 노드 하나에 카드 16개가 들어간다. claim은 카드를 지우지 않으므로 수령인이 다시 읽을 수 있다(`LinkCard`). `RevokeLink`가 카드를 지우고, 종료 뒤 `Purge`가 나머지를 지운다. 둘 다 생성자만 부르므로 카드의 storage deposit은 생성자에게 돌아간다. shared 링크는 모든 수령인이 카드 하나를 같이 쓰고, 생성 때 shared 선물마다 저장하는 것은 없다.
+- **shared 수령인**: 정렬된 주소 집합(선물 128개 초과면 주소 끝 글자로 32개로 나눔)이다. 생성자가 생성 때 미리 할당하므로 claim은 40바이트만 더한다(약 4,000 ugnot. gatekeeper가 내고 `Purge` 때 생성자에게 돌아간다).
+- **claim 수수료**: 캠페인마다 만들 때의 `claimFee`와 아직 지급되지 않은 수수료의 예치금을 가진다. 키퍼 role을 가진 계정이 제출한 claim은 수수료 하나를 꺼내 그 계정에 준다. 다른 계정이 제출한 claim은 수수료를 주지 않는다. `Close`는 남은 수수료를 생성자에게 환불한다(`refundedFee`).
+- **shared claim 구간**: shared 캠페인은 claim을 한 시간 구간으로 센다. 구간은 이전 구간이 끝난 뒤 첫 claim에서 시작한다(`windowStart`, `windowClaims`). 구간에 claim이 `sharedClaimsPerHour`개 쌓이면 구간이 끝날 때까지 다음 claim은 `rate_limited`로 실패한다.
+- **예치 합계**: 열린 캠페인 선물의 자산별 합계이고, 지급되지 않은 claim 수수료는 ugnot에 더해 센다. `Sweep`은 realm이 가진 것 중 이를 넘는 몫만 옮길 수 있다. `IsSolvent`와 `ReservesJSON`이 이 값을 알려 준다.
 
 바이트 단위 세부와 측정 비용: [interfaces.ko.md](interfaces.ko.md), "저장 구조와 비용".
 
@@ -152,11 +154,12 @@ sequenceDiagram
   K-->>B: {txHash, height, amount}
 ```
 
-- **싼 사전 검사부터**: 형식, 잔고, 실패 예산, 서명은 로컬에서 확인한다. shared QR 봇 검사는 링크를 조회하기 전에 한다.
+- **싼 사전 검사부터**: 형식, 잔고, 실패 예산, 서명은 로컬에서 확인한다. shared QR 봇 검사는 링크를 조회하기 전에 한다. 이번 시간의 claim을 다 받은 shared 캠페인의 claim은 사람 확인 전에 `rate_limited`로 거절한다.
 - **broadcast 전에 simulate**: 확정된 상태에서 실패하는 claim은 키퍼의 gas를 쓰지 않는다.
 - **묶음 전송(group commit)**: 송신자 하나가 계정 sequence 하나를 쓴다. 트랜잭션이 처리 중이면 새 claim은 대기열에 쌓였다가 다음 트랜잭션에 함께 나간다(기본 최대 8개). 한가한 키퍼는 claim을 바로 보낸다. 실패한 묶음은 나눠서 다시 simulate하고, 통과한 claim을 다시 묶는다.
 - **실패 예산**: simulate를 통과한 claim도 체인에서 실패할 수 있고(같은 블록 안의 경합), 그때도 수수료는 전부 낸다. 실패가 반복되면 그 캠페인이나 생성자를 멈추고, 실패 차단기가 모든 전달을 멈추고 알린다. 결과는 전송 작업자가 직접 세므로, 연결을 끊어도 실패를 숨길 수 없다. 실패한 묶음은 한 번 세고, 그 묶음에 있던 캠페인의 claim은 한동안 tx 하나에 하나씩 보낸다.
-- **self-claim 대안**: 일반 링크는 키퍼에 의존하지 않는다. 수령인이 `keeper = recipient`로 서명해 자기 지갑으로 제출할 수 있다.
+- **self-claim 대안**: 일반 링크는 키퍼에 의존하지 않는다. 수령인이 `keeper = recipient`로 서명해 자기 지갑으로 제출할 수 있다(gas는 수령인이 내고, claim 수수료는 지급되지 않는다).
+- **키퍼 보수**: realm은 제출한 쪽이 키퍼 role을 가질 때만 캠페인의 claim 수수료를 준다. 키퍼는 자기 계정에 role이 없으면 시작할 때 경고하고, `COO_MIN_CLAIM_FEE`를 정하면 그보다 적게 주는 캠페인을 거절한다(`fee_too_low`).
 
 ### 이벤트 인덱서
 
@@ -177,9 +180,9 @@ sequenceDiagram
 - 웹은 RPC로 체인과 직접 통신하고(`vm/qeval` 조회, gas는 `.app/simulate`), 트랜잭션 서명은 지갑에 맡긴다. 키퍼와는 claim, 키퍼 설정, PoW 챌린지, 이벤트만 주고받는다.
 - 링크 비밀값은 브라우저 밖으로 나가지 않는다. 생성자의 지갑 서명에서 유도하고, 생성자의 `localStorage`에 캐시하며, 수령인에게는 URL fragment로만 전달된다.
 - 모든 지갑 트랜잭션(GRC20 `Approve`를 포함한 생성, 선물 추가, 링크 등록, 취소, 일시정지, 연장, 게이트키퍼 변경, QR 교체, 종료와 purge, 직접 받기)의 gas는 실제와 같은 메시지와 첨부 코인으로 simulate한 값에 여유분(+25% + 2M)을 더하며, 블록 gas 한도의 절반을 넘지 않는다. realm이 거부하는 simulate 결과가 나오면 지갑에 묻기 전에 멈춘다. 로컬 gnodev 측정값([interfaces.ko.md](interfaces.ko.md)의 "저장 구조와 비용")으로 정한, 크기에 맞춘 고정 대체값은 simulate할 수 없을 때(체인이 아직 공개키를 모르는 계정)만 쓴다. `VITE_MAX_GAS_PRICE`를 정하면 체인 gas 가격이 그보다 높은 동안에는 아무것도 보내지 않는다.
-- 캠페인 준비는 지갑에 무엇이든 요청하기 전에 보여 주는 단계 목록이다(`src/lib/flowSteps.ts`, `components/FlowSteps.tsx`). 캠페인 만들기, 큰 QR 캠페인의 나머지 선물 넣기(`src/lib/sharedSplit.ts`: storage deposit은 메시지마다 정산되므로 QR 캠페인을 체인의 `default_deposit` 안에서 CreateCampaign과 TopUp들로 나눠 만든다), 링크 키 서명, 링크 등록. 생성 화면은 돈을 넣는 트랜잭션을, 관리 화면은 나머지를 진행하고, 멈춘 준비는 관리 화면이 체인에서 목록을 다시 만들어 이어 간다.
+- 캠페인 준비는 지갑에 무엇이든 요청하기 전에 보여 주는 단계 목록이다(`src/lib/flowSteps.ts`, `components/FlowSteps.tsx`). 캠페인 만들기, 링크 키 서명, 링크 등록. 생성 때 선물마다 저장하는 것이 없으므로, shared QR을 포함해 어떤 크기의 캠페인도 `CreateCampaign` 트랜잭션 하나로 만든다. 생성 화면은 돈을 넣는 트랜잭션을, 관리 화면은 나머지를 진행하고, 멈춘 준비는 관리 화면이 체인에서 목록을 다시 만들어 이어 간다.
 - 지갑 트랜잭션을 보낸 뒤에는 지갑이 다른 노드로 보냈을 수 있으므로, 앱의 RPC 노드가 그 블록을 가질 때까지 기다린 다음 다시 읽거나 다음 단계를 계획한다.
-- `CreateCampaign`은 생성자에게 안내한 카드 길이(`ConfigJSON`의 `cardLen`, storage deposit과 메시지 한도를 정한다)를 함께 보낸다. 그 사이 realm의 카드 길이가 바뀌었으면 realm이 캠페인을 거부하고, 생성 화면은 새 길이를 다시 읽는다.
+- `CreateCampaign`은 생성자에게 안내한 카드 길이(`ConfigJSON`의 `cardLen`, storage deposit과 메시지 한도를 정한다)와 claim 수수료(`claimFee`, 선물마다 예치한다)를 함께 보낸다. 그 사이 realm의 값 중 하나라도 바뀌었으면 realm이 캠페인을 거부하고, 생성 화면은 realm 설정을 다시 읽는다.
 
 ## 배포 구성
 

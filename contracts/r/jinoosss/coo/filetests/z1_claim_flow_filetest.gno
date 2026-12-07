@@ -1,6 +1,6 @@
-// Happy path, fixed ugnot gifts:
-// create -> AddLinks (with default-size message cards) -> keeper claim (the card is deleted)
-// -> self claim -> creator Close (refund), then Purge (link storage deleted).
+// Happy path, fixed ugnot gifts with the default claim fee:
+// create -> AddLinks (with default-size message cards) -> keeper claim (paid the claim fee)
+// -> self claim (no fee) -> creator Close (gift and unpaid fees refunded), then Purge (link storage deleted).
 // Signatures come from scripts/vectors (chain "dev").
 
 // PKGPATH: gno.land/r/jinoosss/coo/z1_claim_flow/main
@@ -31,7 +31,7 @@ const (
 
 func bal(a address) int64 { return banker.NewReadonlyBanker().GetCoin(a, "ugnot") }
 
-var card = strings.Repeat("Q", 852)
+var card = strings.Repeat("Q", 400)
 
 // cards appends the message card to each comma-separated AddLinks entry.
 func cards(entries string) string {
@@ -49,12 +49,15 @@ var platform = access.Address()
 func main(cur realm) {
 	testing.SetRealm(testing.NewUserRealm(platform))
 	coo.AddCreator(cross(cur), alice)
+	access.GrantRole(cross(cur), access.RoleKeeper, keeper)
 
-	// alice funds 3 gifts of 1000ugnot (no service fees by default).
+	// alice funds 3 gifts of 1000ugnot and 3 claim fees (no service fees by default).
+	fee := coo.DefaultClaimFee
+	deposit := 3000 + 3*fee
 	testing.SetRealm(testing.NewUserRealm(alice))
-	testing.IssueCoins(coo.Address(), chain.Coins{{"ugnot", 3000}})
-	testing.SetOriginSend(chain.Coins{{"ugnot", 3000}})
-	id := coo.CreateCampaign(cross(cur), "Meetup gifts", "ugnot", "fixed", 3000, 3, time.Now().Unix()+3600, "", "", len(card))
+	testing.IssueCoins(coo.Address(), chain.Coins{{"ugnot", deposit}})
+	testing.SetOriginSend(chain.Coins{{"ugnot", deposit}})
+	id := coo.CreateCampaign(cross(cur), "Meetup gifts", "ugnot", "fixed", 3000, 3, time.Now().Unix()+3600, "", "", len(card), fee)
 	testing.SetOriginSend(chain.Coins{})
 	println("created", id, "links", coo.AddLinks(cross(cur), id, cards(link1+","+link2+","+link3)))
 
@@ -63,7 +66,7 @@ func main(cur realm) {
 	testing.SetRealm(testing.NewUserRealm(keeper))
 	coo.Claim(cross(cur), id, link1, bob, keeper, "92c78b74124fd24773d500cc2b58c317d9ca4f20336068b8806363189668eb8a7b2ca154ee11dac7c131344d43d382ac0140cfe8219d74bc8da3200f1d01a201", 0, "")
 	println("bob +", bal(bob)-before, "keeper +", bal(keeper)-beforeKeeper)
-	println("card gone:", coo.LinkCard(id, link1) == "", "card kept:", coo.LinkCard(id, link3) == card)
+	println("card kept after the claim:", coo.LinkCard(id, link1) == card)
 
 	beforeCarol := bal(carol)
 	testing.SetRealm(testing.NewUserRealm(carol))
@@ -85,12 +88,12 @@ func main(cur realm) {
 
 // Output:
 // created 1 links 3
-// bob + 1000 keeper + 0
-// card gone: true card kept: true
+// bob + 1000 keeper + 50000
+// card kept after the claim: true
 // carol + 1000
 // {"pubKey":"2e18c3a488268dc655ce7efcfcdd78ef29fd4bcadfe6f5bf741228dac2e19811","amount":"1000","sealed":"","claimed":true,"revoked":false,"shared":false,"recipient":"g1xhfpu0kgcqf549pufg9r6apx5fxyzmjrkp7mgq","keeper":"g1umae3nc8r70qgvu9s4f2p7uexezhpxqtmfsxnx","claimedAt":"1234567890"}
-// {"id":"1","creator":"g1g5x3w5gkkt8tuhuv4s9cqhwdwz9yrk95zedvjh","title":"Meetup gifts","asset":"ugnot","mode":"fixed","options":"","gatekeeper":"","pot":"3000","amountPerClaim":"1000","maxClaims":"3","linkCount":"3","revoked":"0","claimed":"2","claimedAmount":"2000","giftReserve":"1000","refundedGift":"0","cardLen":"852","createdAt":"1234567890","claimEnd":"1234571490","closedAt":"0","paused":false,"closed":false,"purged":false,"status":"active"}
-// refund 1000 alice + 1000
+// {"id":"1","creator":"g1g5x3w5gkkt8tuhuv4s9cqhwdwz9yrk95zedvjh","title":"Meetup gifts","asset":"ugnot","mode":"fixed","options":"","gatekeeper":"","pot":"3000","amountPerClaim":"1000","maxClaims":"3","linkCount":"3","revoked":"0","claimed":"2","claimedAmount":"2000","giftReserve":"1000","refundedGift":"0","claimFee":"50000","feeReserve":"100000","refundedFee":"0","windowStart":"0","windowClaims":"0","cardLen":"400","createdAt":"1234567890","claimEnd":"1234571490","closedAt":"0","paused":false,"closed":false,"purged":false,"status":"active"}
+// refund 1000 alice + 101000
 // link kept until purge: true
 // purged: true
 // link after purge: true

@@ -4,6 +4,7 @@ import { base64urlnopad } from '@scure/base';
 
 import { utf8Encode } from './bytes';
 import {
+  claimFees,
   claimMessage,
   cooCalls,
   createDeposit,
@@ -25,7 +26,7 @@ import {
   signClaim,
   verifyClaim,
 } from './coo';
-import { describeError, ChainError, isCardLenChanged } from './errors';
+import { describeError, ChainError, isCardLenChanged, isClaimFeeChanged } from './errors';
 import { isValidAddress, normalizeAddress, packageAddress } from './keys';
 
 // Realm filetest vectors (contracts/scripts/vectors): seed = sha256("coo-test-<name>").
@@ -83,47 +84,59 @@ describe('amounts', () => {
     const cfg = { campaignFee: 5n, linkFee: 10n };
     expect(serviceFee(cfg, 3)).toBe(35n);
     expect(serviceFee(cfg, 3, false)).toBe(30n);
-    expect(createDeposit({ asset: 'ugnot', pot: 3_000_000n })).toEqual({ ugnot: 3_000_000n, token: 0n });
-    expect(createDeposit({ asset: 'ugnot', pot: 3_000_000n, serviceFee: 35n })).toEqual({ ugnot: 3_000_035n, token: 0n });
-    expect(createDeposit({ asset: FOO, pot: 1000n, serviceFee: 35n })).toEqual({ ugnot: 35n, token: 1000n });
-    expect(topUpDeposit({ asset: FOO }, 500n, 20n)).toEqual({ ugnot: 20n, token: 500n });
-    expect(storagePerLink(852)).toBe(128_200n);
+    expect(createDeposit({ asset: 'ugnot', pot: 3_000_000n, maxClaims: 3, claimFee: 0n })).toEqual({ ugnot: 3_000_000n, token: 0n });
+    expect(createDeposit({ asset: 'ugnot', pot: 3_000_000n, serviceFee: 35n, maxClaims: 3, claimFee: 0n })).toEqual({ ugnot: 3_000_035n, token: 0n });
+    expect(createDeposit({ asset: FOO, pot: 1000n, serviceFee: 35n, maxClaims: 3, claimFee: 0n })).toEqual({ ugnot: 35n, token: 1000n });
+    expect(topUpDeposit({ asset: FOO, claimFee: 0n }, 2, 500n, 20n)).toEqual({ ugnot: 20n, token: 500n });
+    expect(storagePerLink(400)).toBe(83_000n);
+  });
+
+  it('deposits the claim fee of every gift in ugnot', () => {
+    expect(claimFees(50_000n, 3)).toBe(150_000n);
+    expect(claimFees(50_000n, 0)).toBe(0n);
+    // GNOT gifts: pot + service fee + claim fees, all attached.
+    expect(createDeposit({ asset: 'ugnot', pot: 3_000_000n, serviceFee: 35n, maxClaims: 3, claimFee: 50_000n })).toEqual({ ugnot: 3_150_035n, token: 0n });
+    // Token gifts: the pot is pulled in tokens, the claim fees are still ugnot.
+    expect(createDeposit({ asset: FOO, pot: 1000n, serviceFee: 35n, maxClaims: 3, claimFee: 50_000n })).toEqual({ ugnot: 150_035n, token: 1000n });
+    // TopUp uses the campaign's own claim fee (fixed at creation).
+    expect(topUpDeposit({ asset: 'ugnot', claimFee: 50_000n }, 2, 500n, 20n)).toEqual({ ugnot: 100_520n, token: 0n });
+    expect(topUpDeposit({ asset: FOO, claimFee: 50_000n }, 2, 500n, 20n)).toEqual({ ugnot: 100_020n, token: 500n });
+    const calls = cooCalls.topUp('r', 'g1coo', { id: '4', asset: 'ugnot', claimFee: 50_000n }, 2, 500n, 20n);
+    expect(calls).toEqual([{ pkgPath: 'r', func: 'TopUp', args: ['4', '2', '500'], send: '100520ugnot' }]);
   });
 
   it('builds Approve + CreateCampaign for GRC20 and omits send when nothing is due', () => {
-    const p = { title: 't', asset: FOO, mode: 'sealed' as const, pot: 1000n, maxClaims: 3, claimEnd: 9, cardLen: 852 };
+    const p = { title: 't', asset: FOO, mode: 'sealed' as const, pot: 1000n, maxClaims: 3, claimEnd: 9, cardLen: 400, claimFee: 0n };
     const calls = cooCalls.createCampaign('gno.land/r/jinoosss/coo', 'g1coo', p);
     expect(calls).toHaveLength(2);
     expect(calls[0]).toEqual({ pkgPath: 'gno.land/r/demo/defi/foo20', func: 'Approve', args: ['g1coo', '1000'] });
-    // The last argument is the card size the creator was quoted (expectedCardLen).
-    expect(calls[1]!.args).toEqual(['t', FOO, 'sealed', '1000', '3', '9', '', '', '852']);
+    // The last arguments are the card size and the claim fee the creator was quoted (expectedCardLen, expectedClaimFee).
+    expect(calls[1]!.args).toEqual(['t', FOO, 'sealed', '1000', '3', '9', '', '', '400', '0']);
     expect(calls[1]!.send).toBeUndefined();
     const native = cooCalls.createCampaign('r', 'g1coo', { ...p, asset: 'ugnot', mode: 'shared', gatekeeper: 'g1gk', options: 'pin', cardLen: 0 });
     expect(native).toHaveLength(1);
     expect(native[0]!.send).toBe('1000ugnot');
-    expect(native[0]!.args.slice(-3)).toEqual(['g1gk', 'pin', '0']);
+    expect(native[0]!.args.slice(-4)).toEqual(['g1gk', 'pin', '0', '0']);
+    // A claim fee is attached for every gift, a GRC20 pot or not.
+    const withFee = cooCalls.createCampaign('r', 'g1coo', { ...p, claimFee: 50_000n });
+    expect(withFee[1]!.args.at(-1)).toBe('50000');
+    expect(withFee[1]!.send).toBe('150000ugnot');
   });
 
   it('falls back to gas limits above what gnodev measured for each transaction', () => {
-    const shared = (maxClaims: number) => createGas({ asset: 'ugnot', mode: 'shared', maxClaims, cardLen: 852 });
     // Measured with .app/simulate (gno 71169cb6e): the fallback must stay above each, with headroom.
     const above = (limit: number, measured: number) => expect(limit).toBeGreaterThan(measured * 1.3);
-    above(createGas({ asset: 'ugnot', mode: 'fixed', maxClaims: 10_000, cardLen: 852 }), 15_434_079);
-    above(createGas({ asset: FOO, mode: 'fixed', maxClaims: 400, cardLen: 852 }), 23_375_946);
-    above(shared(100), 33_262_449);
-    above(shared(400), 50_248_349);
-    above(shared(1000), 96_672_144);
-    above(shared(5000), 388_875_055);
-    const fixed = { asset: 'ugnot', mode: 'fixed' as const, maxClaims: 400, cardLen: 852, linkCount: 400, claimed: 0 };
+    above(createGas({ asset: 'ugnot', mode: 'fixed' }), 15_434_079);
+    above(createGas({ asset: FOO, mode: 'fixed' }), 23_375_946);
+    // A shared campaign stores no claim slots: one CreateCampaign of any size, its claimant sets on top.
+    expect(createGas({ asset: 'ugnot', mode: 'shared' })).toBeGreaterThanOrEqual(40_000_000);
+    const fixed = { asset: 'ugnot', maxClaims: 400, linkCount: 400, claimed: 0 };
     above(topUpGas(fixed, 100), 13_162_913);
     // A re-shard of 400 links measured 32.0M (then at the 500-gift threshold).
     above(topUpGas({ ...fixed, maxClaims: 2048 }, 1), 31_997_982);
     expect(topUpGas({ ...fixed, maxClaims: 600 }, 100)).toBe(topUpGas({ ...fixed, maxClaims: 1000 }, 100)); // no threshold crossed
     expect(topUpGas({ ...fixed, maxClaims: 128 }, 1)).toBeGreaterThan(topUpGas({ ...fixed, maxClaims: 129 }, 1)); // 128 -> 129 re-shards
     expect(topUpGas({ ...fixed, maxClaims: 2048 }, 1)).toBeGreaterThan(topUpGas({ ...fixed, maxClaims: 2049 }, 1)); // 2048 -> 2049 re-shards
-    const sharedC = { ...fixed, mode: 'shared' as const, linkCount: 1 };
-    above(topUpGas(sharedC, 100), 26_947_472);
-    above(topUpGas(sharedC, 200), 37_525_207);
     above(addLinksGas(1, 852), 16_586_715);
     above(addLinksGas(200, 852), 307_462_009);
     above(addLinksGas(100, 852), 377_097_936); // with the card check, deepest shards
@@ -169,5 +182,13 @@ describe('misc', () => {
     );
     expect(isCardLenChanged(card)).toBe(true);
     expect(isCardLenChanged(e)).toBe(false);
+    // The claim fee changed after the creator was quoted.
+    const fee = new ChainError('VM panic: coo: invalid_argument: claim fee changed: the realm now takes 50000ugnot per claim, not 0', { log: '' });
+    expect(describeError(fee)).toBe(
+      'The claim fee on this realm is now 0.05 GNOT per gift, not the 0 GNOT this form was quoted, so the campaign was not created. Check the new deposit, then create again.',
+    );
+    expect(isClaimFeeChanged(fee)).toBe(true);
+    expect(isClaimFeeChanged(card)).toBe(false);
+    expect(isCardLenChanged(fee)).toBe(false);
   });
 });

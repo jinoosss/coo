@@ -1,6 +1,6 @@
 // Command coo-keeper submits Coo link claims on behalf of recipients so
-// they never need gas: the storage refund of each claimed link's message
-// card pays the keeper back. It also gatekeeps shared QR campaigns and
+// they never need gas: the realm pays the keeper each campaign's claim fee
+// (when the keeper account holds the keeper role). It also gatekeeps shared QR campaigns and
 // indexes the realm events for the dashboard (HTTP API and SSE). Settings: COO_* environment variables
 // (docs/interfaces.md).
 package main

@@ -15,16 +15,19 @@ import (
 // signature is the link key's ed25519 signature (128 hex chars)
 // over ClaimMessage(campaignID, recipient, keeper).
 // keeper is the account that submits the claim for the recipient, or the recipient itself.
-// The claim deletes the link's message card (shared: one claim slot),
-// so its storage deposit is refunded to the transaction signer;
-// the card is echoed in the Claimed event.
+// The link's message card stays stored (LinkCard) and is echoed in the Claimed event.
+//
+// When the submitter holds the keeper role, the claim also pays it the campaign's claim fee (ugnot).
+// A claim submitted by any other account (a recipient claiming with its own wallet) pays no fee:
+// the fee stays with the campaign and Close refunds it to the creator.
 //
 // The signed keeper must sign the transaction itself,
-// so the storage refund always reaches the keeper the link holder chose:
+// so the claim fee always reaches the keeper the link holder chose:
 // a copy of its transaction submitted by anyone else is refused.
 // Fixed and sealed links are single use.
 // A shared link may be claimed by up to MaxClaims different recipients, once each,
-// and only through the campaign's gatekeeper while it still holds the keeper role.
+// and only through the campaign's gatekeeper while it still holds the keeper role,
+// at most sharedClaimsPerHour times an hour (ConfigJSON; rate_limited beyond).
 // Gifts cannot be sent to this realm's own address.
 //
 // Sealed mode: amount and salt open the link's sealed amount; other modes pass 0 and "".
@@ -64,6 +67,10 @@ func Claim(
 			" is no longer a keeper: the creator must set another one")
 	}
 
+	if target.IsShared() {
+		must(target.CheckClaimWindow(now, config.sharedClaimsPerHour))
+	}
+
 	if target.IsShared() && store.HasClaimed(target, recipient) {
 		fault.Fail(fault.CodeAlreadyClaimed, "this address already claimed from the shared link")
 	}
@@ -81,6 +88,12 @@ func Claim(
 	// Effects before interactions.
 	card, err := store.Claim(target, link, recipient, keeper, now, paid)
 	must(err)
+
+	var fee int64
+	if target.ClaimFee > 0 && isKeeper(caller) {
+		fee = store.PayClaimFee(target)
+	}
+
 	if pay, ok := payoutOf(gift, recipient, paid); ok {
 		if pay.token == "" {
 			banker.NewBanker(banker.BankerTypeRealmSend, cur).SendCoins(Address(), pay.to, pay.coins())
@@ -88,7 +101,12 @@ func Claim(
 			grc20reg.Transfer(0, cur, pay.token, pay.to, pay.amount)
 		}
 	}
-	emitClaimed(target, link, paid, shortfall, card)
+
+	if pay, ok := payoutOf(nativeAsset{}, caller, fee); ok {
+		banker.NewBanker(banker.BankerTypeRealmSend, cur).SendCoins(Address(), pay.to, pay.coins())
+	}
+
+	emitClaimed(target, link, paid, shortfall, fee, card)
 
 	return paid
 }

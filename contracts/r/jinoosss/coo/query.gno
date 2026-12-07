@@ -51,8 +51,8 @@ func IsSolvent() bool {
 	return coversReserve(Denom, store.Reserves().Of(Denom))
 }
 
-// LinkCard returns a link's message card while it is stored,
-// until the link is claimed or revoked (a shared link keeps its card), else "".
+// LinkCard returns a link's message card while it is stored:
+// from AddLinks until the link is revoked or the campaign is purged, else "".
 func LinkCard(campaignID uint64, publicKey string) string {
 	target, link := lookupLink(campaignID, publicKey)
 	if link == nil {

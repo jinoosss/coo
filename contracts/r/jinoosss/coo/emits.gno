@@ -39,6 +39,7 @@ func emitCampaignCreated(created *campaign.Campaign, serviceFee int64) {
 		"claimEnd", strconv.FormatInt(created.ClaimEnd, 10),
 		"gatekeeper", created.Gatekeeper.String(),
 		"cardLen", strconv.Itoa(created.CardLength),
+		"claimFee", strconv.FormatInt(created.ClaimFee, 10),
 		"serviceFee", strconv.FormatInt(serviceFee, 10))
 }
 
@@ -58,8 +59,9 @@ func emitLinkRevoked(target *campaign.Campaign, publicKey string) {
 
 // emitClaimed reports a paid claim.
 // shortfall > 0 when a sealed amount exceeded what was left in the pot.
-// card is the link's message card, deleted from storage by the claim (except a shared link's).
-func emitClaimed(target *campaign.Campaign, link *campaign.Link, amount, shortfall int64, card string) {
+// claimFee is what the submitting keeper was paid (0 for a submitter without the keeper role).
+// card is the link's message card.
+func emitClaimed(target *campaign.Campaign, link *campaign.Link, amount, shortfall, claimFee int64, card string) {
 	chain.Emit(EventClaimed,
 		"campaignId", strconv.FormatUint(target.ID, 10),
 		"pubKey", link.PublicKey,
@@ -70,6 +72,7 @@ func emitClaimed(target *campaign.Campaign, link *campaign.Link, amount, shortfa
 		"claimed", strconv.FormatInt(target.ClaimedCount, 10),
 		"maxClaims", strconv.FormatInt(target.MaxClaims, 10),
 		"shortfall", strconv.FormatInt(shortfall, 10),
+		"claimFee", strconv.FormatInt(claimFee, 10),
 		"card", card)
 }
 
@@ -107,6 +110,7 @@ func emitClosed(target *campaign.Campaign, closer address) {
 		"campaignId", strconv.FormatUint(target.ID, 10),
 		"closedBy", closer.String(),
 		"refundedGift", strconv.FormatInt(target.RefundedGift, 10),
+		"refundedFee", strconv.FormatInt(target.RefundedFee, 10),
 		"claimed", strconv.FormatInt(target.ClaimedCount, 10))
 }
 
@@ -141,5 +145,7 @@ func emitConfigChanged() {
 		"campaignFee", strconv.FormatInt(config.fees.PerCampaign, 10),
 		"linkFee", strconv.FormatInt(config.fees.PerLink, 10),
 		"cardLen", strconv.Itoa(config.cardLength),
+		"claimFee", strconv.FormatInt(config.claimFee, 10),
+		"sharedClaimsPerHour", strconv.FormatInt(config.sharedClaimsPerHour, 10),
 		"feeCollector", config.feeCollector.String())
 }

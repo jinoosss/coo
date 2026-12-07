@@ -24,7 +24,6 @@ export interface StoredLink extends LinkKey {
 const storeKey = (chainId: string, realm: string, id: string) => `coo:links:v1:${chainId}:${realm}:${id}`;
 const messageKey = (chainId: string, realm: string, id: string) => `coo:message:v1:${chainId}:${realm}:${id}`;
 const tiersKey = (chainId: string, realm: string, id: string) => `coo:tiers:v1:${chainId}:${realm}:${id}`;
-const giftsTargetKey = (chainId: string, realm: string, id: string) => `coo:gifts-target:v1:${chainId}:${realm}:${id}`;
 
 export class LinkStore {
   constructor(
@@ -109,20 +108,6 @@ export class LinkStore {
 
   saveTiers(id: string, tiers: { amount: string; count: number }[]): void {
     this.storage.setItem(tiersKey(this.chainId, this.realm, id), JSON.stringify(tiers));
-  }
-
-  /**
-   * Shared campaigns built in several transactions (lib/sharedSplit.ts): the
-   * number of gifts the creator asked for, kept until the campaign holds
-   * them, so a run that stopped midway can be continued. null when none.
-   */
-  loadGiftsTarget(id: string): number | null {
-    const v = Number(this.storage.getItem(giftsTargetKey(this.chainId, this.realm, id)) ?? '');
-    return Number.isSafeInteger(v) && v > 0 ? v : null;
-  }
-
-  saveGiftsTarget(id: string, target: number | null): void {
-    this.storage.setItem(giftsTargetKey(this.chainId, this.realm, id), target === null ? '' : String(target));
   }
 
   /** Drops these unregistered keys (registered ones are kept). */

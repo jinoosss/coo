@@ -87,7 +87,7 @@ make web-gnoswap NAMESPACE=jinoosss/rc2      # web at http://localhost:5175
 - `scripts/keeper-gnoswap.sh` parses the profile and `config/dev-gnoswap.env.local` as `KEY=VALUE` lines (only `COO_*` keys; quote values with spaces, single-quote values with `$`, `&` and the like); nothing in them is executed. Values in the files win over the environment, and `.env.local` wins over the profile.
 - It refuses to start if the mnemonic is empty or is a dev-accounts key.
 - Before real users scan a shared QR code, set `COO_TURNSTILE_SECRET` and `COO_TURNSTILE_SITEKEY` in `.env.local` and drop `COO_SHARED_ALLOW_NO_CAPTCHA`, or move to a production setup. With Turnstile on, the keeper does not start with the profile's `COO_CORS_ORIGINS=*` unless `COO_TURNSTILE_HOSTNAMES` lists the web app's host(s) (or `COO_CORS_ORIGINS` lists its origins).
-- The keeper funds every claim: give it a few GNOT. First-time GRC20 recipients cost it ≈0.17 GNOT each, and they get that deposit back by emptying their balance, so claims to fresh addresses can pull GNOT out of it (see [Keeper economics](deploy.md#keeper-economics)).
+- The keeper pays the gas of every claim and gets each campaign's claim fee back only while its account holds the keeper role (registering it grants the role; the keeper warns at startup without it): give it a few GNOT. First-time GRC20 recipients cost it ≈0.17 GNOT each, and they get that deposit back by emptying their balance, so claims to fresh addresses can pull GNOT out of it (see [Keeper economics](deploy.md#keeper-economics)).
 - `curl http://127.0.0.1:8095/healthz`: `indexedHeight` should keep increasing.
 
 ## Web previews

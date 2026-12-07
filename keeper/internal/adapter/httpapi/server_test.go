@@ -34,7 +34,7 @@ func (f *fakeClaims) Challenge(id uint64, _ string) (service.Challenge, error) {
 
 func (f *fakeClaims) Info() service.Info {
 	return service.Info{
-		ChainID: "dev", Realm: "gno.land/r/jinoosss/coo", Keeper: "g1keeper", MinCardLen: 5, Assets: f.assets,
+		ChainID: "dev", Realm: "gno.land/r/jinoosss/coo", Keeper: "g1keeper", MinClaimFee: 5, Assets: f.assets,
 		Shared: service.SharedInfo{Enabled: true, PowBits: 18},
 	}
 }
@@ -86,7 +86,7 @@ func TestConfig(t *testing.T) {
 
 	decodeBody(t, w, &c)
 
-	if c.Keeper != "g1keeper" || c.MinCardLen != "5" || c.ChainID != "dev" ||
+	if c.Keeper != "g1keeper" || c.MinClaimFee != "5" || c.ChainID != "dev" ||
 		!c.Shared.Enabled || c.Shared.PowBits != 18 || c.Features.Events {
 		t.Fatalf("%+v", c)
 	}

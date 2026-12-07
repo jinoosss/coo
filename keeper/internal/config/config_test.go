@@ -100,7 +100,8 @@ func TestLoad_AssetAllowlistAndGasPriceCap(t *testing.T) {
 
 // The refused keys follow config/dev-accounts.json.
 // A fixed fee is checked at load: a malformed one would fail every claim,
-// and one above the card refund loses money on each claim sent alone.
+// and one above COO_MIN_CLAIM_FEE loses money on each claim sent alone for
+// a campaign paying that claim fee.
 func TestLoad_GasFee(t *testing.T) {
 	for _, bad := range []string{"1000", "1000 ugnot", "-5ugnot", "0ugnot", "+5ugnot", "1.5ugnot", "5000uatom", "Auto"} {
 		t.Setenv("COO_GAS_FEE", bad)
@@ -116,13 +117,29 @@ func TestLoad_GasFee(t *testing.T) {
 		t.Fatalf("%v %q", err, c.Notices)
 	}
 
-	// 1 GNOT per transaction: far above a 400-char card's ~40,000 ugnot.
+	// Without COO_MIN_CLAIM_FEE there is no claim fee to compare with.
 	t.Setenv("COO_GAS_FEE", "1000000ugnot")
+
+	if c, err := Load(); err != nil || len(c.Notices) != 0 || c.MinClaimFee != 0 {
+		t.Fatalf("no minimum claim fee: %v %q", err, c.Notices)
+	}
+
+	// 1 GNOT per transaction: far above a 50,000 ugnot claim fee.
+	t.Setenv("COO_MIN_CLAIM_FEE", "50000")
 	t.Setenv("COO_MAX_GAS_PRICE", "2.5")
 
 	c, err := Load()
-	if err != nil || len(c.Notices) != 2 || !strings.Contains(c.Notices[0], "40000ugnot") {
+	if err != nil || c.MinClaimFee != 50_000 || len(c.Notices) != 2 ||
+		!strings.Contains(c.Notices[0], "COO_MIN_CLAIM_FEE=50000") {
 		t.Fatalf("%v %q", err, c.Notices)
+	}
+
+	// A fixed fee within the minimum claim fee is fine.
+	t.Setenv("COO_GAS_FEE", "50000ugnot")
+	t.Setenv("COO_MAX_GAS_PRICE", "")
+
+	if c, err := Load(); err != nil || len(c.Notices) != 0 {
+		t.Fatalf("fee at the minimum claim fee: %v %q", err, c.Notices)
 	}
 }
 
@@ -299,9 +316,12 @@ func TestLoad_IgnoresRemovedKeys(t *testing.T) {
 	t.Setenv("COO_CLOSE_INTERVAL", "-1m")
 	t.Setenv("COO_CLOSE_GRACE", "24h")
 	t.Setenv("COO_GAS_WANTED_CLOSE", "0")
+	// Replaced by COO_MIN_CLAIM_FEE (keepers are paid by the claim fee).
+	t.Setenv("COO_MIN_CARD_LEN", "-1")
 
 	c, err := Load()
-	if err != nil || len(c.Notices) != 3 || !strings.Contains(c.Notices[0], "COO_CLOSE_INTERVAL is ignored") {
+	if err != nil || len(c.Notices) != 4 || !strings.Contains(c.Notices[0], "COO_CLOSE_INTERVAL is ignored") ||
+		!strings.Contains(c.Notices[3], "COO_MIN_CARD_LEN is ignored") {
 		t.Fatalf("%v %q", err, c.Notices)
 	}
 }
@@ -318,7 +338,7 @@ func TestLoad_RejectsOutOfRangeNumbers(t *testing.T) {
 		"COO_INDEX_BACKFILL":          "-1",
 		"COO_MAX_STREAMS":             "-1",
 		"COO_MAX_STREAMS_PER_IP":      "-1",
-		"COO_MIN_CARD_LEN":            "-1",
+		"COO_MIN_CLAIM_FEE":           "-1",
 		"COO_INDEX_RESET_AFTER":       "-1s",
 		"COO_CLAIM_TIMEOUT":           "0s",
 		"COO_FAIL_PER_CAMPAIGN":       "-1",

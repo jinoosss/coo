@@ -19,6 +19,8 @@ type ChainReader interface {
 	HasClaimed(ctx context.Context, campaignID uint64, addr string) (bool, error)
 	// Balance is the ugnot balance of addr.
 	Balance(ctx context.Context, addr string) (int64, error)
+	// Config reads the realm configuration (coo.ConfigJSON).
+	Config(ctx context.Context) (*domain.RealmConfig, error)
 }
 
 // ErrFailedOnChain marks a claim error (wrapping its *domain.Error) whose

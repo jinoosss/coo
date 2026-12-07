@@ -13,7 +13,7 @@ import (
 
 // BalanceMonitor polls the keeper's ugnot balance. Below MinBalance the
 // keeper stops accepting claims (each claim costs gas + storage deposit
-// before the fee is paid back) and alerts the operator.
+// before the campaign's claim fee pays it back) and alerts the operator.
 type BalanceMonitor struct {
 	o     MonitorOptions
 	chain port.ChainReader

@@ -25,9 +25,17 @@ const (
 type fakeChain struct {
 	campaign   *domain.Campaign
 	link       *domain.Link
+	config     *domain.RealmConfig
+	configs    int // Config reads
 	hasClaimed bool
 	balance    int64
 	err        error
+}
+
+func (f *fakeChain) Config(context.Context) (*domain.RealmConfig, error) {
+	f.configs++
+
+	return f.config, f.err
 }
 
 func (f *fakeChain) HasClaimed(context.Context, uint64, string) (bool, error) {
@@ -83,10 +91,11 @@ func (f *fakeSubmitter) Claim(_ context.Context, _ domain.ClaimRequest, b port.C
 func activeChain() *fakeChain {
 	return &fakeChain{
 		campaign: &domain.Campaign{
-			ID: 1, Asset: domain.AssetNative, Mode: "fixed", AmountPerClaim: 1000, CardLen: 852, MaxClaims: 3,
+			ID: 1, Asset: domain.AssetNative, Mode: "fixed", AmountPerClaim: 1000, ClaimFee: 50_000, MaxClaims: 3,
 			Status: "active",
 		},
-		link: &domain.Link{PubKey: link1, Amount: 1000},
+		link:   &domain.Link{PubKey: link1, Amount: 1000},
+		config: &domain.RealmConfig{ChainID: chainID, ClaimFee: 50_000, SharedClaimsPerHour: 300},
 	}
 }
 
@@ -94,8 +103,8 @@ func req() domain.ClaimRequest {
 	return domain.ClaimRequest{CampaignID: 1, PubKey: link1, Recipient: bob, Signature: sigBob}
 }
 
-func newSvc(c *fakeChain, s *fakeSubmitter, minCardLen int64) *Claims {
-	return NewClaims(Options{ChainID: chainID, Realm: realm, MinCardLen: minCardLen}, c, s, nil, nil)
+func newSvc(c *fakeChain, s *fakeSubmitter, minClaimFee int64) *Claims {
+	return NewClaims(Options{ChainID: chainID, Realm: realm, MinClaimFee: minClaimFee}, c, s, nil, nil)
 }
 
 var noProof = domain.ClaimProof{}
@@ -151,7 +160,7 @@ func TestSubmit_RejectsBeforeBroadcast(t *testing.T) {
 
 			return c
 		}, req, 0, domain.CodeInactive},
-		{"cards too small", activeChain, req, 853, domain.CodeFeeTooLow},
+		{"claim fee too low", activeChain, req, 50_001, domain.CodeFeeTooLow},
 		{"unknown link", func() *fakeChain {
 			c := activeChain()
 			c.link = nil
@@ -259,7 +268,7 @@ func TestSubmit_ConcurrentSameLinkIsRejected(t *testing.T) {
 
 func TestInfo(t *testing.T) {
 	i := newSvc(activeChain(), &fakeSubmitter{}, 7).Info()
-	if i.Keeper != keeperAddr || i.ChainID != chainID || i.Realm != realm || i.MinCardLen != 7 {
+	if i.Keeper != keeperAddr || i.ChainID != chainID || i.Realm != realm || i.MinClaimFee != 7 {
 		t.Fatalf("%+v", i)
 	}
 }
@@ -323,19 +332,50 @@ func (a *amountSubmitter) Claim(context.Context, domain.ClaimRequest, port.Claim
 	return port.ClaimTx{Hash: "h", Height: 1}, nil
 }
 
-func TestSubmit_CardLenFloorAppliesToEveryAsset(t *testing.T) {
+// A campaign paying less than COO_MIN_CLAIM_FEE is refused, whatever its
+// asset, and the recipient is told to claim with their own wallet.
+func TestSubmit_MinClaimFeeAppliesToEveryAsset(t *testing.T) {
 	c := activeChain()
-	c.campaign.Asset, c.campaign.CardLen = "gno.land/r/demo/defi/foo20.FOO", 399
+	c.campaign.Asset, c.campaign.ClaimFee = "gno.land/r/demo/defi/foo20.FOO", 39_999
 
-	svc := NewClaims(Options{ChainID: chainID, Realm: realm, MinCardLen: 400}, c, &fakeSubmitter{}, nil, nil)
-	if _, err := svc.Submit(context.Background(), req(), noProof); domain.CodeOf(err) != domain.CodeFeeTooLow {
-		t.Fatalf("cards below the floor: %v", err)
+	sub := &fakeSubmitter{}
+	svc := NewClaims(Options{ChainID: chainID, Realm: realm, MinClaimFee: 40_000}, c, sub, nil, nil)
+
+	_, err := svc.Submit(context.Background(), req(), noProof)
+	if domain.CodeOf(err) != domain.CodeFeeTooLow || !strings.Contains(err.Error(), "own wallet") ||
+		!strings.Contains(err.Error(), "39999 ugnot") || sub.calls != 0 {
+		t.Fatalf("claim fee below the floor: %v calls=%d", err, sub.calls)
 	}
 
-	c.campaign.CardLen = 400
+	c.campaign.ClaimFee = 40_000
 
 	if _, err := svc.Submit(context.Background(), req(), noProof); err != nil {
-		t.Fatalf("cards at the floor: %v", err)
+		t.Fatalf("claim fee at the floor: %v", err)
+	}
+}
+
+// By default (COO_MIN_CLAIM_FEE=0) every campaign is relayed, even one
+// paying no claim fee.
+func TestSubmit_NoMinClaimFeeAcceptsAny(t *testing.T) {
+	c := activeChain()
+	c.campaign.ClaimFee = 0
+
+	if _, err := newSvc(c, &fakeSubmitter{}, 0).Submit(context.Background(), req(), noProof); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A realm refusal of the hourly limit, from the simulation, reaches the
+// client as rate_limited with its retry time.
+func TestSubmit_MapsRealmRateLimit(t *testing.T) {
+	panicLog := `VM call panic: "coo: rate_limited: this shared link took its 300 claims of the hour; ` +
+		`try again after 1800003600"`
+	de, _ := domain.FromRealmPanic(panicLog)
+	sub := &fakeSubmitter{err: de}
+
+	_, err := newSvc(activeChain(), sub, 0).Submit(context.Background(), req(), noProof)
+	if domain.CodeOf(err) != domain.CodeRateLimited || !strings.Contains(err.Error(), "try again after 1800003600") {
+		t.Fatalf("got %v", err)
 	}
 }
 
@@ -343,7 +383,7 @@ func TestSubmit_AssetAllowlist(t *testing.T) {
 	c := activeChain()
 	sub := &fakeSubmitter{}
 	svc := NewClaims(Options{
-		ChainID: chainID, Realm: realm, MinCardLen: 10, Assets: []string{"gno.land/r/demo/defi/foo20.FOO"},
+		ChainID: chainID, Realm: realm, MinClaimFee: 10, Assets: []string{"gno.land/r/demo/defi/foo20.FOO"},
 	}, c, sub, nil, nil)
 
 	// Native gifts are always relayed.

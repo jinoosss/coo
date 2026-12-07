@@ -68,6 +68,8 @@ func main(cur realm) {
 	end := time.Now().Unix() + 3600
 
 	testing.SetRealm(testing.NewUserRealm(platform))
+	// Claim fees are covered in z1; these flows run without them.
+	coo.SetClaimFee(cross(cur), 0)
 	coo.SetCardLength(cross(cur), len(card))
 	coo.SetFees(cross(cur), 20, 10)
 	coo.SetOpenCreation(cross(cur), false)
@@ -75,7 +77,7 @@ func main(cur realm) {
 	testing.SetRealm(testing.NewUserRealm(alice))
 	fund(3050)
 	expectAbort("create/not-allowlisted", "coo: unauthorized: creator is not allowed", func() {
-		coo.CreateCampaign(cross(cur), "Gifts", "ugnot", "fixed", 3000, 3, end, "", "", len(card))
+		coo.CreateCampaign(cross(cur), "Gifts", "ugnot", "fixed", 3000, 3, end, "", "", len(card), 0)
 	})
 
 	testing.SetOriginSend(chain.Coins{})
@@ -88,22 +90,22 @@ func main(cur realm) {
 	testing.SetRealm(testing.NewUserRealm(alice))
 	fund(3000)
 	expectAbort("create/wrong-deposit", "coo: payment: attach exactly 3050ugnot", func() {
-		coo.CreateCampaign(cross(cur), "Gifts", "ugnot", "fixed", 3000, 3, end, "", "", len(card))
+		coo.CreateCampaign(cross(cur), "Gifts", "ugnot", "fixed", 3000, 3, end, "", "", len(card), 0)
 	})
 	fund(3050)
 	expectAbort("create/zero-claims", "coo: invalid_argument: maxClaims", func() {
-		coo.CreateCampaign(cross(cur), "Gifts", "ugnot", "fixed", 3000, 0, end, "", "", len(card))
+		coo.CreateCampaign(cross(cur), "Gifts", "ugnot", "fixed", 3000, 0, end, "", "", len(card), 0)
 	})
 	expectAbort("create/window", "coo: invalid_argument: claimEnd", func() {
-		coo.CreateCampaign(cross(cur), "Gifts", "ugnot", "fixed", 3000, 3, time.Now().Unix()+5, "", "", len(card))
+		coo.CreateCampaign(cross(cur), "Gifts", "ugnot", "fixed", 3000, 3, time.Now().Unix()+5, "", "", len(card), 0)
 	})
 	expectAbort("create/title", "coo: invalid_argument: title", func() {
-		coo.CreateCampaign(cross(cur), "  ", "ugnot", "fixed", 3000, 3, end, "", "", len(card))
+		coo.CreateCampaign(cross(cur), "  ", "ugnot", "fixed", 3000, 3, end, "", "", len(card), 0)
 	})
 	expectAbort("create/control-char", "coo: invalid_argument: title must not contain", func() {
-		coo.CreateCampaign(cross(cur), "a\nb", "ugnot", "fixed", 3000, 3, end, "", "", len(card))
+		coo.CreateCampaign(cross(cur), "a\nb", "ugnot", "fixed", 3000, 3, end, "", "", len(card), 0)
 	})
-	id := coo.CreateCampaign(cross(cur), "Gifts", "ugnot", "fixed", 3000, 3, end, "", "", len(card))
+	id := coo.CreateCampaign(cross(cur), "Gifts", "ugnot", "fixed", 3000, 3, end, "", "", len(card), 0)
 	testing.SetOriginSend(chain.Coins{})
 	println("created", id)
 

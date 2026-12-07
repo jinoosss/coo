@@ -41,7 +41,7 @@ func TestCreateCampaign_Rejections(cur realm, t *testing.T) {
 	// Every attempt attaches the pot of 10ugnot.
 	create := func(title, asset, mode string, maxClaims, claimEnd int64, gatekeeper address, options string) func() {
 		return func() {
-			CreateCampaign(cross(cur), title, asset, mode, 10, maxClaims, claimEnd, gatekeeper, options, config.cardLength)
+			CreateCampaign(cross(cur), title, asset, mode, 10, maxClaims, claimEnd, gatekeeper, options, config.cardLength, config.claimFee)
 		}
 	}
 	end := deadline()
@@ -94,7 +94,7 @@ func TestCreateCampaign_ServiceFeeGoesToTheCollector(cur realm, t *testing.T) {
 	testing.SetRealm(user(carol))
 	attachUgnot(200)
 	uassert.AbortsContains(t, cur, "coo: payment: attach exactly 714ugnot", func() {
-		CreateCampaign(cross(cur), "Fee", Denom, modeFixed, 200, 2, deadline(), "", "", config.cardLength)
+		CreateCampaign(cross(cur), "Fee", Denom, modeFixed, 200, 2, deadline(), "", "", config.cardLength, config.claimFee)
 	})
 	detachCoins()
 
@@ -186,7 +186,7 @@ func TestTopUp_SealedPotAndTokens(cur realm, t *testing.T) {
 	foo20.Faucet(cross(cur))
 	foo20.Approve(cross(cur), Address(), 20)
 
-	tokens := CreateCampaign(cross(cur), "Tokens", fooKey, modeFixed, 10, 1, deadline(), "", "", config.cardLength)
+	tokens := CreateCampaign(cross(cur), "Tokens", fooKey, modeFixed, 10, 1, deadline(), "", "", config.cardLength, config.claimFee)
 	uassert.AbortsContains(t, cur, "allowance", func() { TopUp(cross(cur), tokens, 2, 20) })
 	uassert.Equal(t, int64(2), TopUp(cross(cur), tokens, 1, 10))
 	uassert.Equal(t, int64(20), store.Reserves().Of(fooKey))
@@ -243,12 +243,14 @@ func TestCreateCampaign_CardLengthMustMatch(cur realm, t *testing.T) {
 	uassert.AbortsContains(t, cur,
 		"coo: invalid_argument: card length changed: the realm now uses 4096 chars per card, not "+
 			strconv.Itoa(expected),
-		func() { CreateCampaign(cross(cur), "Gifts", Denom, modeFixed, 10, 1, deadline(), "", "", expected) })
+		func() {
+			CreateCampaign(cross(cur), "Gifts", Denom, modeFixed, 10, 1, deadline(), "", "", expected, config.claimFee)
+		})
 
 	// Nothing was taken: the reserve is untouched and the matching size creates the campaign.
 	uassert.Equal(t, int64(0), store.Reserves().Of(Denom))
 
-	created := CreateCampaign(cross(cur), "Gifts", Denom, modeFixed, 10, 1, deadline(), "", "", 4096)
+	created := CreateCampaign(cross(cur), "Gifts", Denom, modeFixed, 10, 1, deadline(), "", "", 4096, config.claimFee)
 
 	detachCoins()
 	uassert.Equal(t, 4096, store.Campaigns().Get(created).CardLength)
@@ -652,7 +654,7 @@ func TestClose_TokenRefunds(cur realm, t *testing.T) {
 
 	testing.SetRealm(user(alice))
 
-	created := CreateCampaign(cross(cur), "Tokens", fooKey, modeFixed, 100, 2, deadline(), "", "", config.cardLength)
+	created := CreateCampaign(cross(cur), "Tokens", fooKey, modeFixed, 100, 2, deadline(), "", "", config.cardLength, config.claimFee)
 	aliceBefore := foo20.BalanceOf(alice)
 
 	uassert.Equal(t, int64(100), Close(cross(cur), created))

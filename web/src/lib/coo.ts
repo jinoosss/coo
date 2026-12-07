@@ -20,7 +20,7 @@ import { t } from '../i18n/core';
 export const CLAIM_MESSAGE_VERSION = 'coo:claim:v1';
 /** Realm limit per AddLinks call. */
 export const MAX_LINKS_PER_CALL = 200;
-/** Links per AddLinks transaction sent by this app: each carries a ~0.9KB message card. */
+/** Links per AddLinks transaction sent by this app: each carries a message card (400 chars by default). */
 export const LINKS_PER_TX = 100;
 export const MAX_LINKS_PER_CAMPAIGN = 10_000;
 /** Realm limit on a campaign title, in UTF-8 bytes (most non-Latin letters take 3). */
@@ -56,6 +56,15 @@ export interface Campaign {
   claimedAmount: bigint;
   giftReserve: bigint;
   refundedGift: bigint;
+  /** ugnot paid to the keeper that submits a claim, fixed at creation. */
+  claimFee: bigint;
+  /** ugnot of claim fees not paid yet (a self-claim pays none); Close refunds them. */
+  feeReserve: bigint;
+  /** ugnot of claim fees Close refunded to the creator. */
+  refundedFee: bigint;
+  /** Shared mode: start (unix seconds) and claim count of the current hourly claim window. */
+  windowStart: number;
+  windowClaims: number;
   createdAt: number;
   claimEnd: number;
   closedAt: number;
@@ -91,6 +100,10 @@ export interface RealmConfig {
   linkFee: bigint;
   /** Message card size (chars) of new campaigns. */
   cardLen: number;
+  /** ugnot per gift that new campaigns pay to the keeper submitting its claim (deposited by the creator). */
+  claimFee: bigint;
+  /** Claims a shared campaign takes per hour at most (rate_limited beyond). */
+  sharedClaimsPerHour: number;
   feeCollector: string;
   campaigns: number;
   now: number;
@@ -149,6 +162,11 @@ function toCampaign(r: Raw): Campaign {
     claimedAmount: big(r, 'claimedAmount'),
     giftReserve: big(r, 'giftReserve'),
     refundedGift: big(r, 'refundedGift'),
+    claimFee: big(r, 'claimFee'),
+    feeReserve: big(r, 'feeReserve'),
+    refundedFee: big(r, 'refundedFee'),
+    windowStart: num(r, 'windowStart'),
+    windowClaims: num(r, 'windowClaims'),
     createdAt: num(r, 'createdAt'),
     claimEnd: num(r, 'claimEnd'),
     closedAt: num(r, 'closedAt'),
@@ -201,6 +219,8 @@ export class CooReader {
       campaignFee: big(r, 'campaignFee'),
       linkFee: big(r, 'linkFee'),
       cardLen: num(r, 'cardLen'),
+      claimFee: big(r, 'claimFee'),
+      sharedClaimsPerHour: num(r, 'sharedClaimsPerHour'),
       feeCollector: str(r, 'feeCollector'),
       campaigns: num(r, 'campaigns'),
       now: num(r, 'now'),
@@ -292,7 +312,7 @@ export class CooReader {
     return r ? toLink(r) : null;
   }
 
-  /** A link's message card while it is stored (unclaimed; a shared link keeps it), else "". */
+  /** A link's message card while it is stored (until the campaign's storage is purged), else "". */
   async linkCard(id: string, pubKey: string): Promise<string> {
     return this.rpc.qeval(this.realm, `LinkCard(${BigInt(id)}, ${q(pubKey)})`);
   }
@@ -333,6 +353,12 @@ export interface CreateParams {
    * the realm's card size changed since (invalid_argument).
    */
   cardLen: number;
+  /**
+   * The claim fee (ConfigJSON claimFee, ugnot per gift) the creator was
+   * shown and deposits for every gift: CreateCampaign refuses the campaign
+   * if the realm's claim fee changed since (invalid_argument).
+   */
+  claimFee: bigint;
 }
 
 /** What a deposit costs: ugnot attached to the call, token units pulled with TransferFrom. */
@@ -346,20 +372,32 @@ export function serviceFee(cfg: Pick<RealmConfig, 'campaignFee' | 'linkFee'>, ma
   return BigInt(maxClaims) * cfg.linkFee + (creating ? cfg.campaignFee : 0n);
 }
 
-export function createDeposit(p: Pick<CreateParams, 'asset' | 'pot' | 'serviceFee'>): Deposit {
-  const fees = p.serviceFee ?? 0n;
+/**
+ * The claim fees deposited for gifts gifts: one claimFee (ugnot) each. The
+ * campaign holds them; each claim a keeper submits pays it one, and Close
+ * refunds the rest to the creator.
+ */
+export function claimFees(claimFee: bigint, gifts: number): bigint {
+  return BigInt(Math.max(0, gifts)) * claimFee;
+}
+
+/** CreateCampaign's deposit: the pot, the service fee and the claim fee of every gift. */
+export function createDeposit(p: Pick<CreateParams, 'asset' | 'pot' | 'serviceFee' | 'maxClaims' | 'claimFee'>): Deposit {
+  const fees = (p.serviceFee ?? 0n) + claimFees(p.claimFee, p.maxClaims);
   return p.asset === DENOM ? { ugnot: p.pot + fees, token: 0n } : { ugnot: fees, token: p.pot };
 }
 
-/** fees: serviceFee(cfg, addClaims, false). */
-export function topUpDeposit(c: Pick<Campaign, 'asset'>, addPot: bigint, fees: bigint): Deposit {
-  return c.asset === DENOM ? { ugnot: addPot + fees, token: 0n } : { ugnot: fees, token: addPot };
+/** TopUp's deposit: addPot, fees (serviceFee(cfg, addClaims, false)) and the campaign's claim fee of every added gift. */
+export function topUpDeposit(c: Pick<Campaign, 'asset' | 'claimFee'>, addClaims: number, addPot: bigint, fees: bigint): Deposit {
+  const ugnot = fees + claimFees(c.claimFee, addClaims);
+  return c.asset === DENOM ? { ugnot: addPot + ugnot, token: 0n } : { ugnot, token: addPot };
 }
 
 /**
  * Rough storage deposit per link, paid by the creator when registering it
  * (gnodev: 100 ugnot/byte; a link is its message card plus ~430 bytes of
- * key, claim record and tree overhead). Claims and Close refund it.
+ * key, claim record and tree overhead). It stays locked after a claim and
+ * comes back to the creator when Purge deletes the campaign's storage.
  */
 export function storagePerLink(cardLen: number, ugnotPerByte = 100n): bigint {
   return BigInt(cardLen + 430) * ugnotPerByte;
@@ -400,6 +438,7 @@ export const cooCalls = {
         p.gatekeeper ?? '',
         p.options ?? '',
         String(p.cardLen),
+        p.claimFee.toString(),
       ],
       ...sendOf(d.ugnot),
     };
@@ -415,8 +454,9 @@ export const cooCalls = {
   revokeLink(realm: string, id: string, pubKey: string): ContractCall {
     return { pkgPath: realm, func: 'RevokeLink', args: [id, pubKey] };
   },
-  topUp(realm: string, cooAddress: string, c: Pick<Campaign, 'id' | 'asset'>, addClaims: number, addPot: bigint, fees = 0n): ContractCall[] {
-    const d = topUpDeposit(c, addPot, fees);
+  /** fees: serviceFee(cfg, addClaims, false); the campaign's claim fees for addClaims are added. */
+  topUp(realm: string, cooAddress: string, c: Pick<Campaign, 'id' | 'asset' | 'claimFee'>, addClaims: number, addPot: bigint, fees = 0n): ContractCall[] {
+    const d = topUpDeposit(c, addClaims, addPot, fees);
     const call: ContractCall = { pkgPath: realm, func: 'TopUp', args: [c.id, String(addClaims), addPot.toString()], ...sendOf(d.ugnot) };
     return d.token > 0n ? [cooCalls.approve(c.asset, cooAddress, d.token), call] : [call];
   },
@@ -447,16 +487,14 @@ export const cooCalls = {
  * Fallback gas limits, used only when a transaction cannot be simulated
  * (lib/txGas.ts: an account whose public key the chain does not know yet).
  * Measured with `.app/simulate` on a local gnodev (gnodev built from gno
- * 71169cb6e, card length 852), with about 1.5x headroom. Gas moves with gno
- * versions and with the realm's state, so the limits err high: the fee is
- * paid on the limit, but running out of gas costs the whole fee and does
- * nothing.
+ * 71169cb6e, with 852-character cards; the default is 400 now), with about
+ * 1.5x headroom. Gas moves with gno versions and with the realm's state, so
+ * the limits err high: the fee is paid on the limit, but running out of gas
+ * costs the whole fee and does nothing.
  *
  *   CreateCampaign fixed or sealed (any size)         15.4M
  *   GRC20 Approve + CreateCampaign                    23.4M
- *   CreateCampaign shared, 100 / 400 / 1,000 / 5,000  29-33M / 50M / 97M / 389M
  *   TopUp fixed 400 -> 500 / 400 -> 600 (400 links)   13.2M / 32.0M (re-shard)
- *   TopUp shared 400 -> 500 / 400 -> 600              26.9M / 37.5M (re-shard)
  *   AddLinks 1 / 100 / 200 (852-char cards)           16.6M / 160M / 307M
  *   RevokeLink / SetPaused / Extend / SetGatekeeper   19.0M / 10.3M / 10.7M / 13.0M
  */
@@ -478,12 +516,11 @@ export const CALL_GAS = 30_000_000;
 const APPROVE_GAS = 15_000_000;
 
 /**
- * Gas per character of shared-mode claim slots, one card-sized slot per
- * gift: about 88 per character when CreateCampaign writes them (75K per
- * gift at 852 characters), about 160 when TopUp appends them (137K).
+ * Extra gas of a shared CreateCampaign: above 128 gifts it creates the
+ * campaign's 32 claimant sets. It stores nothing per gift, so its cost does
+ * not grow with maxClaims.
  */
-const SLOT_GAS_PER_CHAR = 135;
-export const TOPUP_SLOT_GAS_PER_CHAR = 240;
+const SHARED_CREATE_GAS = 15_000_000;
 
 /** Gas per registered link (and shared claimant) moved when a campaign is re-sharded (about 47K measured). */
 const RESHARD_GAS_PER_ENTRY = 75_000;
@@ -500,23 +537,21 @@ export function crossesShardThreshold(maxClaims: number, addClaims: number): boo
   return SHARD_THRESHOLDS.some((t) => maxClaims <= t && maxClaims + addClaims > t);
 }
 
-/** Gas for CreateCampaign (with its Approve for a GRC20 gift). */
-export function createGas(p: Pick<CreateParams, 'asset' | 'mode' | 'maxClaims' | 'cardLen'>): number {
+/** Gas for CreateCampaign (with its Approve for a GRC20 gift): the same for any number of gifts. */
+export function createGas(p: Pick<CreateParams, 'asset' | 'mode'>): number {
   const approve = p.asset === DENOM ? 0 : APPROVE_GAS;
-  const slots = p.mode === 'shared' ? 15_000_000 + p.maxClaims * p.cardLen * SLOT_GAS_PER_CHAR : 0;
-  return 25_000_000 + approve + slots;
+  return 25_000_000 + approve + (p.mode === 'shared' ? SHARED_CREATE_GAS : 0);
 }
 
 /**
- * Gas for TopUp (with its Approve for a GRC20 gift): shared claim slots for
- * the added gifts, and re-sharding every registered link (and shared
- * claimant) when the campaign crosses a shard threshold.
+ * Gas for TopUp (with its Approve for a GRC20 gift), with re-sharding every
+ * registered link (and shared claimant) when the campaign crosses a shard
+ * threshold.
  */
-export function topUpGas(c: Pick<Campaign, 'asset' | 'mode' | 'maxClaims' | 'cardLen' | 'linkCount' | 'claimed'>, addClaims: number): number {
+export function topUpGas(c: Pick<Campaign, 'asset' | 'maxClaims' | 'linkCount' | 'claimed'>, addClaims: number): number {
   const approve = c.asset === DENOM ? 0 : APPROVE_GAS;
-  const slots = c.mode === 'shared' ? addClaims * c.cardLen * TOPUP_SLOT_GAS_PER_CHAR : 0;
   const reshard = crossesShardThreshold(c.maxClaims, addClaims) ? 10_000_000 + (c.linkCount + c.claimed) * RESHARD_GAS_PER_ENTRY : 0;
-  return 20_000_000 + approve + slots + reshard;
+  return 20_000_000 + approve + reshard;
 }
 
 /** Gas for Close: a fixed amount of work whatever the campaign's size (14.2M measured, gno 4c8ca191a). */

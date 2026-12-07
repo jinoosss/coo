@@ -472,3 +472,106 @@ func TestShared_BudgetMarksSharedClaims(t *testing.T) {
 		t.Fatalf("%v %+v", err, sub.budget)
 	}
 }
+
+// A shared campaign whose claim window already holds the realm's hourly
+// limit is refused with rate_limited and the window's end, before the
+// human verification, the per-IP slot and the submitter.
+func TestShared_HourlyLimitWindowFull(t *testing.T) {
+	const start = 1_800_000_000
+
+	captcha := &fakeCaptcha{ok: true}
+	g := newGuard(t, GuardOptions{Captcha: captcha, PerIPLimit: 1})
+	c := sharedChain()
+	c.config.SharedClaimsPerHour = 2
+	c.campaign.WindowStart, c.campaign.WindowClaims = start, 2
+	sub := &fakeSubmitter{}
+	now := time.Unix(start+domain.ClaimWindowSeconds-1, 0)
+	svc := NewClaims(Options{ChainID: chainID, Realm: realm, Now: func() time.Time { return now }}, c, sub, g, nil)
+
+	p := solved(g, 1, bob, "ip")
+	p.Captcha = captchaToken
+
+	_, err := svc.Submit(context.Background(), req(), p)
+	if domain.CodeOf(err) != domain.CodeRateLimited || !strings.Contains(err.Error(), "its 2 claims of the hour") ||
+		!strings.Contains(err.Error(), "try again after 1800003600") {
+		t.Fatalf("full window: %v", err)
+	}
+
+	if sub.calls != 0 || captcha.calls != 0 || c.configs != 1 {
+		t.Fatalf("calls=%d captcha=%d configs=%d", sub.calls, captcha.calls, c.configs)
+	}
+
+	// The window ends: the same challenge and IP still pass (neither was
+	// spent by the refusal).
+	now = time.Unix(start+domain.ClaimWindowSeconds, 0)
+
+	if _, err := svc.Submit(context.Background(), req(), p); err != nil || sub.calls != 1 {
+		t.Fatalf("window over: %v calls=%d", err, sub.calls)
+	}
+}
+
+// Room left in the window, an expired window or an empty one pass; only a
+// window with claims reads the realm configuration.
+func TestShared_HourlyLimitRoomLeft(t *testing.T) {
+	const start = 1_800_000_000
+
+	for _, tc := range []struct {
+		name          string
+		claims, limit int64
+		now           int64
+		configs       int
+	}{
+		{"room left", 299, 300, start + 60, 1},
+		{"window expired", 300, 300, start + domain.ClaimWindowSeconds, 0},
+		{"no window yet", 0, 300, start, 0},
+	} {
+		g := newGuard(t, GuardOptions{})
+		c := sharedChain()
+		c.config.SharedClaimsPerHour = tc.limit
+		c.campaign.WindowStart, c.campaign.WindowClaims = start, tc.claims
+		sub := &fakeSubmitter{}
+		now := time.Unix(tc.now, 0)
+		svc := NewClaims(Options{ChainID: chainID, Realm: realm, Now: func() time.Time { return now }}, c, sub, g, nil)
+
+		if _, err := svc.Submit(context.Background(), req(), solved(g, 1, bob, "ip")); err != nil ||
+			sub.calls != 1 || c.configs != tc.configs {
+			t.Errorf("%s: %v calls=%d configs=%d", tc.name, err, sub.calls, c.configs)
+		}
+	}
+}
+
+// The hourly limit applies to shared campaigns only: a fixed campaign with
+// window fields set is relayed without reading the configuration.
+func TestShared_HourlyLimitOnlyForShared(t *testing.T) {
+	const start = 1_800_000_000
+
+	c := activeChain()
+	c.config.SharedClaimsPerHour = 1
+	c.campaign.WindowStart, c.campaign.WindowClaims = start, 5
+	svc := NewClaims(Options{
+		ChainID: chainID, Realm: realm, Now: func() time.Time { return time.Unix(start+1, 0) },
+	}, c, &fakeSubmitter{}, nil, nil)
+
+	if _, err := svc.Submit(context.Background(), req(), noProof); err != nil || c.configs != 0 {
+		t.Fatalf("%v configs=%d", err, c.configs)
+	}
+}
+
+// A configuration that cannot be read fails the claim as unavailable.
+func TestShared_HourlyLimitConfigUnreadable(t *testing.T) {
+	const start = 1_800_000_000
+
+	g := newGuard(t, GuardOptions{})
+	c := sharedChain()
+	c.config = nil
+	c.campaign.WindowStart, c.campaign.WindowClaims = start, 1
+	sub := &fakeSubmitter{}
+	svc := NewClaims(Options{
+		ChainID: chainID, Realm: realm, Now: func() time.Time { return time.Unix(start+1, 0) },
+	}, c, sub, g, nil)
+
+	_, err := svc.Submit(context.Background(), req(), solved(g, 1, bob, "ip"))
+	if domain.CodeOf(err) != domain.CodeUnavailable || sub.calls != 0 {
+		t.Fatalf("%v calls=%d", err, sub.calls)
+	}
+}

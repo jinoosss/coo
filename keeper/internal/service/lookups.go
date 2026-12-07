@@ -20,7 +20,10 @@ const maxLookups = 10_000
 //     sent, so a pause or a change of gatekeeper still refuses it there;
 //   - the absence of a link. A link registered right after a miss is
 //     claimable once the entry expires. Links found on chain are never
-//     cached: their claimed and revoked flags are read for every claim.
+//     cached: their claimed and revoked flags are read for every claim;
+//   - the realm configuration (the hourly limit of shared claims). A
+//     stale limit costs no gas either: the simulation applies the
+//     current one.
 //
 // A nil *lookups caches nothing.
 type lookups struct {
@@ -30,6 +33,8 @@ type lookups struct {
 	mu        sync.Mutex
 	campaigns map[uint64]campaignLookup
 	noLinks   map[string]time.Time // campaign/pubKey -> expiry
+	cfg       *domain.RealmConfig  // nil: none cached
+	cfgExp    time.Time
 }
 
 type campaignLookup struct {
@@ -102,6 +107,40 @@ func (l *lookups) putCampaign(id uint64, c *domain.Campaign) {
 	}
 
 	l.campaigns[id] = e
+}
+
+// config returns a cached read of the realm configuration (nil: none).
+// It is a copy.
+func (l *lookups) config() *domain.RealmConfig {
+	if l == nil {
+		return nil
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if l.cfg == nil || !l.now().Before(l.cfgExp) {
+		l.cfg = nil
+
+		return nil
+	}
+
+	c := *l.cfg
+
+	return &c
+}
+
+// putConfig caches a read of the realm configuration.
+func (l *lookups) putConfig(c *domain.RealmConfig) {
+	if l == nil || c == nil {
+		return
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	cp := *c
+	l.cfg, l.cfgExp = &cp, l.now().Add(l.ttl)
 }
 
 // noLink reports whether key (campaign/pubKey) was recently not found.

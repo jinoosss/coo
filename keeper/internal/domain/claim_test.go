@@ -99,6 +99,7 @@ func TestFromRealmPanic(t *testing.T) {
 		{`VM call panic: "coo: inactive: campaign is paused"`, CodeInactive, true},
 		{"coo: bad_signature: signature does not match", CodeBadSignature, true},
 		{"coo: halted", CodeHalted, true},
+		{"coo: rate_limited: this shared link took its 300 claims of the hour", CodeRateLimited, true},
 		{"coo: payment: attach exactly", CodeChain, true},
 		{"insufficient funds", "", false},
 	}
@@ -111,5 +112,12 @@ func TestFromRealmPanic(t *testing.T) {
 
 	if e, _ := FromRealmPanic(`x coo: inactive: campaign is paused" more`); e.Message != "campaign is paused" {
 		t.Errorf("message not trimmed: %q", e.Message)
+	}
+
+	// The retry time of a full claim window reaches the client.
+	e, _ := FromRealmPanic(`VM call panic: "coo: rate_limited: this shared link took its 2 claims of the hour; ` +
+		`try again after 1800003600"`)
+	if e.Message != "this shared link took its 2 claims of the hour; try again after 1800003600" {
+		t.Errorf("rate_limited message: %q", e.Message)
 	}
 }

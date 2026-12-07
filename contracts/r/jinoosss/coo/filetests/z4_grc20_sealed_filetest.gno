@@ -63,6 +63,8 @@ var platform = access.Address()
 
 func main(cur realm) {
 	testing.SetRealm(testing.NewUserRealm(platform))
+	// Claim fees are covered in z1; these flows run without them.
+	coo.SetClaimFee(cross(cur), 0)
 	coo.AddCreator(cross(cur), alice)
 	coo.SetCardLength(cross(cur), len(card))
 
@@ -73,10 +75,10 @@ func main(cur realm) {
 	// No allowance yet: the TransferFrom inside CreateCampaign fails.
 	testing.SetOriginSend(chain.Coins{})
 	expectAbort("create/no-allowance", "allowance", func() {
-		coo.CreateCampaign(cross(cur), "Red envelope", foo, "sealed", 1000, 3, end, "", "", len(card))
+		coo.CreateCampaign(cross(cur), "Red envelope", foo, "sealed", 1000, 3, end, "", "", len(card), 0)
 	})
 	foo20.Approve(cross(cur), coo.Address(), 1000)
-	id := coo.CreateCampaign(cross(cur), "Red envelope", foo, "sealed", 1000, 3, end, "", "", len(card))
+	id := coo.CreateCampaign(cross(cur), "Red envelope", foo, "sealed", 1000, 3, end, "", "", len(card), 0)
 	testing.SetOriginSend(chain.Coins{})
 	println("created", id, "realm FOO", foo20.BalanceOf(coo.Address()), "allowance left", foo20.Allowance(alice, coo.Address()))
 
@@ -152,5 +154,5 @@ func main(cur realm) {
 // ok purge/third-party
 // purged: true
 // links gone: true
-// {"id":"1","creator":"g1g5x3w5gkkt8tuhuv4s9cqhwdwz9yrk95zedvjh","title":"Red envelope","asset":"gno.land/r/demo/defi/foo20.FOO","mode":"sealed","options":"","gatekeeper":"","pot":"1000","amountPerClaim":"0","maxClaims":"3","linkCount":"3","revoked":"0","claimed":"3","claimedAmount":"1000","giftReserve":"0","refundedGift":"0","cardLen":"8","createdAt":"1234567890","claimEnd":"1234571490","closedAt":"1234571890","paused":false,"closed":true,"purged":true,"status":"closed"}
+// {"id":"1","creator":"g1g5x3w5gkkt8tuhuv4s9cqhwdwz9yrk95zedvjh","title":"Red envelope","asset":"gno.land/r/demo/defi/foo20.FOO","mode":"sealed","options":"","gatekeeper":"","pot":"1000","amountPerClaim":"0","maxClaims":"3","linkCount":"3","revoked":"0","claimed":"3","claimedAmount":"1000","giftReserve":"0","refundedGift":"0","claimFee":"0","feeReserve":"0","refundedFee":"0","windowStart":"0","windowClaims":"0","cardLen":"8","createdAt":"1234567890","claimEnd":"1234571490","closedAt":"1234571890","paused":false,"closed":true,"purged":true,"status":"closed"}
 // solvent: true

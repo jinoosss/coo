@@ -155,3 +155,31 @@ func TestLookups_Bounded(t *testing.T) {
 		t.Fatalf("expired entries kept: %d", len(l.noLinks))
 	}
 }
+
+// The realm configuration (the hourly limit of shared claims) is read once
+// per TTL, and again once the entry expires.
+func TestLookups_ConfigIsCached(t *testing.T) {
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	chain := activeChain()
+	svc := NewClaims(Options{ChainID: chainID, Realm: realm}, chain, &fakeSubmitter{}, nil, nil)
+	svc.cache = newLookups(3*time.Second, clk.now)
+
+	for range 3 {
+		if c, err := svc.config(context.Background()); err != nil || c.SharedClaimsPerHour != 300 {
+			t.Fatalf("%+v %v", c, err)
+		}
+	}
+
+	if chain.configs != 1 {
+		t.Fatalf("reads: %d", chain.configs)
+	}
+
+	// The cache holds a copy: the change shows once the entry expires.
+	chain.config.SharedClaimsPerHour = 10
+
+	clk.add(3 * time.Second)
+
+	if c, err := svc.config(context.Background()); err != nil || c.SharedClaimsPerHour != 10 || chain.configs != 2 {
+		t.Fatalf("after expiry: %+v %v reads=%d", c, err, chain.configs)
+	}
+}

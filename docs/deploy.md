@@ -26,8 +26,8 @@ Eight packages, in this order. Every path is rewritten from the repository's `ji
 Permissions after deployment, all held by the access realm:
 
 - **Admin**: the deploy key, held in `gno.land/p/nt/ownable/v0`. The root of trust. Moves its seat in two steps (`ProposeAdmin(addr)`, then `AcceptAdmin()` signed by `addr`), grants or revokes every role and creates new ones. In the Coo realm it alone sets the fee collector and sweeps surplus funds.
-- **`governance` role (3)**: optional operators the admin appoints (`GrantRole(3, addr)`; accounts or a governance realm). Empty at first. In the Coo realm they share the creator allowlist, service fees, card size, halt and keeper URL listing; in the access realm they grant and revoke the keeper role. They cannot move the admin seat, add governance members, grant the treasury manager role or move funds. Neither admin nor governance touches campaign funds.
-- **`keeper` role (1)**: claim relayers; only a member can gatekeep shared QR campaigns. Empty at first (`scripts/register-keeper.sh` grants it, signed by the admin or a governance member). The role grants no power over campaigns: only a campaign's creator may `Close` and `Purge` it (and receives the storage refund).
+- **`governance` role (3)**: optional operators the admin appoints (`GrantRole(3, addr)`; accounts or a governance realm). Empty at first. In the Coo realm they share the creator allowlist, service fees, claim fee, card size, shared QR hourly limit, halt and keeper URL listing; in the access realm they grant and revoke the keeper role. They cannot move the admin seat, add governance members, grant the treasury manager role or move funds. Neither admin nor governance touches campaign funds.
+- **`keeper` role (1)**: claim relayers; only a member can gatekeep shared QR campaigns, and the realm pays claim fees only to members. Empty at first (`scripts/register-keeper.sh` grants it, signed by the admin or a governance member). The role grants no power over campaigns: only a campaign's creator may `Close` and `Purge` it (and receives the storage refund).
 - **`treasury_manager` role (2)**: withdraws from the treasury. Empty at first: grant it to a key other than the admin's, so a leaked manager key can withdraw but cannot grant roles or take the admin seat. Only the admin grants it. It does not protect against a leaked admin key, which can grant itself the role and withdraw: keep the admin on a multisig or a governance realm.
 
 ## Requirements
@@ -56,7 +56,7 @@ CREATORS=g1alice…,g1bob…     # allowlist (used when OPEN_CREATION=false)
 OPEN_CREATION=false          # only admin, governance and CREATORS (empty: leave as is)
 CAMPAIGN_FEE=1000000         # service fees (ugnot, to the treasury)
 LINK_FEE=10000
-CARD_LEN=852                 # message card size
+CARD_LEN=400                 # message card size (realm default 400)
 # for register-keeper.sh
 KEEPER=g1keeper…
 KEEPER_URL=https://keeper.example
@@ -66,6 +66,7 @@ KEEPER_URL=https://keeper.example
 - One file per network: `config/deploy.test11.local.env`, used with `--config config/deploy.test11.local.env` (or `DEPLOY_CONFIG=…`).
 - Precedence: flags > shell environment > `--config` / `deploy.local.env` > `deploy.env`. Each flag has a key: `[namespace]`/`NAMESPACE`, `--chain-id`/`CHAIN_ID`, `--remote`/`RPC_URL`, `--key`/`DEPLOY_KEY`, `--home`/`GNOKEY_HOME`, `--password-stdin`/`PASSWORD_STDIN=1`, `--gas-fee`/`GAS_FEE`, `--max-deposit`/`MAX_DEPOSIT`, `--creators`/`CREATORS`, `--closed-creation`/`OPEN_CREATION=false`, `--fees C,L`/`CAMPAIGN_FEE`,`LINK_FEE`, `--card-len`/`CARD_LEN`, `--keeper`/`KEEPER`, `--url`/`KEEPER_URL`.
 - Unknown keys in a config file are an error (typos do not pass silently).
+- `CLAIM_FEE` (`--claim-fee`) and `SHARED_CLAIMS_PER_HOUR` (`--shared-per-hour`) set the claim fee and the shared QR hourly limit; empty keeps the realm defaults (50,000 ugnot = 0.05 GNOT per claim, 300 shared claims per hour). The admin or governance can change them later with `SetClaimFee` and `SetSharedClaimsPerHour` (see "Later administration").
 - Values are assigned, never run: a value is a bare word, `"double quoted"` (may contain spaces) or `'single quoted'` (taken literally), optionally followed by `# comment`. `$HOME`, `${HOME}` and a leading `~` expand; any other `$`, a backtick, `;`, `|`, `&`, `<`, `>`, `(` or `)` is refused.
 - `RPC_URL=https://host` gets `:443` appended for gnokey. Before anything else, the scripts read the RPC's `/status` and stop unless it serves `CHAIN_ID`.
 - `CREATORS` must be lowercase `g1…` addresses, comma-separated; a malformed one stops the script before anything is signed. `--fees` takes both values, `C,L` (e.g. `--fees 1000000,10000`).
@@ -116,7 +117,7 @@ gnokey query vm/qeval --data 'gno.land/r/jinoosss/rc2/coo.ConfigJSON()' -remote 
 gnokey query vm/qeval --data 'gno.land/r/jinoosss/rc2/coo/access.Admin()' -remote rpc.test11.testnets.gno.land:443
 ```
 
-`feeCollector` in `ConfigJSON()` must equal `treasury.Address()`, and `admin` must be your key.
+`feeCollector` in `ConfigJSON()` must equal `treasury.Address()`, and `access.Admin()` must be your key.
 
 To withdraw service fees later, grant the treasury manager role to a separate key:
 
@@ -126,9 +127,9 @@ gnokey maketx call -pkgpath gno.land/r/jinoosss/rc2/coo/access -func GrantRole -
 
 ## 3. Register the keeper
 
-The keeper (claim relayer) is a separate account that submits claims for recipients and pays their gas; each claim's storage refund pays it back (see "Keeper economics" below). Create a fresh key for it (`gnokey generate`, then `gnokey add <name> -recover`) and fund it with a few GNOT.
+The keeper (claim relayer) is a separate account that submits claims for recipients and pays their gas; the realm pays it each campaign's claim fee for every claim it submits, as long as its account holds the keeper role (see "Keeper economics" below). Create a fresh key for it (`gnokey generate`, then `gnokey add <name> -recover`) and fund it with a few GNOT.
 
-Register it with the admin key. The script grants the `keeper` role in the access realm (`GrantRole(1, addr)`), then lists its URL in the Coo realm (`RegisterKeeper(addr, url)`). Only a keeper can gatekeep shared QR campaigns, and `IsKeeper(addr)` / `KeeperURL(addr)` tell clients whether an account is a keeper and where its API is:
+Register it with the admin key. The script grants the `keeper` role in the access realm (`GrantRole(1, addr)`), then lists its URL in the Coo realm (`RegisterKeeper(addr, url)`). Only a keeper can gatekeep shared QR campaigns or receive claim fees, and `IsKeeper(addr)` / `KeeperURL(addr)` tell clients whether an account is a keeper and where its API is:
 
 ```bash
 scripts/register-keeper.sh --dry-run   # KEEPER and KEEPER_URL from the config
@@ -264,7 +265,7 @@ Off the dev chain the keeper does not start when:
 - Turnstile is on for shared QR campaigns while `COO_TURNSTILE_HOSTNAMES` is `*`, or `COO_CORS_ORIGINS` is `*` (the default) and `COO_TURNSTILE_HOSTNAMES` is unset: the keeper would then accept tokens solved on any site;
 - shared QR campaigns are on without `COO_DATA_DIR` (a restart would let recent challenges be replayed and reset the per-IP counts); with the test-only `COO_SHARED_ALLOW_NO_CAPTCHA=true` it only warns.
 
-On any chain, `COO_KEEPER_MNEMONIC` without an explicit `COO_CHAIN_ID` stops the keeper. Off the dev chain it also waits, retrying with backoff, until the realm (and the tx-indexer, with `COO_INDEX_SOURCE=txindexer`) answers and reports the right chain id, and it warns when `COO_KEEPER_ADDR` is not a loopback address.
+On any chain, `COO_KEEPER_MNEMONIC` without an explicit `COO_CHAIN_ID` stops the keeper. Off the dev chain it also waits, retrying with backoff, until the realm (and the tx-indexer, with `COO_INDEX_SOURCE=txindexer`) answers and reports the right chain id, and it warns when `COO_KEEPER_ADDR` is not a loopback address. On every chain it also warns, and still starts, when its account does not hold the keeper role: its claims would pay it no claim fee, and it could not gatekeep shared campaigns.
 
 Boolean variables are parsed with Go's `strconv.ParseBool`: `true`/`false`, and also `1`/`0`, `t`/`f` or `TRUE`/`FALSE`; anything else stops the keeper instead of silently counting as false. Write `true` or `false` in the settings files.
 
@@ -278,12 +279,12 @@ Boolean variables are parsed with Go's `strconv.ParseBool`: `true`/`false`, and 
 ### Other settings
 
 - `COO_REALM` must be the deployed path: it is part of every signed claim.
-- `COO_MIN_CARD_LEN` (default 400) skips campaigns whose message cards are too small to repay a claim; `COO_MAX_DEPOSIT` caps the storage deposit of one claim.
+- `COO_MIN_CLAIM_FEE` (ugnot, default 0: any fee) refuses claims of campaigns whose claim fee is lower with `fee_too_low`, telling the recipient to claim with their own wallet; `COO_MAX_DEPOSIT` caps the storage deposit of one claim. `COO_MIN_CARD_LEN` is no longer read (ignored with a notice).
 - `COO_MIN_BALANCE` (default 1 GNOT): below it claims are refused, `/readyz` answers 503 and the webhook alerts.
 - A claim that passed simulation can still fail in its block (the link holder claims it with their own wallet first, the creator pauses the campaign or revokes the link) and the keeper pays its full fee. A campaign with `COO_FAIL_PER_CAMPAIGN` (default 3) such failures within `COO_FAIL_WINDOW` (1h), or a creator with `COO_FAIL_PER_CREATOR` (5) across its campaigns, is not relayed for `COO_FAIL_COOLDOWN` (1h): claims get `relay_paused` (503) and recipients claim with their own wallet. When `COO_BREAKER_FAILURES` (10) claims fail on chain within `COO_BREAKER_WINDOW` (10m) and they are at least `COO_BREAKER_RATIO` (0.25) of the claims that reached a block, every claim is refused for `COO_BREAKER_PAUSE` (5m) and the webhook alerts. A count of 0 turns its check off.
 - A claim sent without a result before the timeout may still land: its link is answered `claim_in_progress` for a minute, so a retry cannot pay for a second transaction that would fail.
-- `COO_GAS_FEE` (default `auto`): keep `auto`, which prices each transaction from the chain and honours `COO_MAX_GAS_PRICE`. A fixed fee (`50000ugnot`) is paid per transaction whatever its gas, ignores `COO_MAX_GAS_PRICE`, and must still meet the chain's minimum gas price for a full batch; a malformed value stops the keeper, and one above the card refund of a lone claim (`COO_MIN_CARD_LEN` × ~100 ugnot) logs a warning at startup.
-- `COO_MAX_GAS_PRICE` (default: no cap) stops sending when the chain gas price, in ugnot per 1000 gas, goes above it. About 2.5 keeps a lone default-card claim (~22M gas) above water; batched claims cost far less per claim.
+- `COO_GAS_FEE` (default `auto`): keep `auto`, which prices each transaction from the chain and honours `COO_MAX_GAS_PRICE`. A fixed fee (`50000ugnot`) is paid per transaction whatever its gas, ignores `COO_MAX_GAS_PRICE`, and must still meet the chain's minimum gas price for a full batch; a malformed value stops the keeper, and one above a non-zero `COO_MIN_CLAIM_FEE` logs a notice at startup.
+- `COO_MAX_GAS_PRICE` (default: no cap) stops sending when the chain gas price, in ugnot per 1000 gas, goes above it. Keep the fee of a lone claim (gas price × its gasWanted; ~26–27M gas for a fixed claim) below the claim fee of the campaigns it relays (0.05 GNOT by default); batched claims cost far less per claim.
 - Tokens must come from the web app's hosts (`COO_TURNSTILE_HOSTNAMES`, default: the `COO_CORS_ORIGINS` hosts).
 - `COO_CHALLENGE_BIND_IP=true` ties shared-link challenges to the network that fetched them (off by default: phones that switch networks mid-solve must start over).
 - `COO_LOG_LEVEL` (default `info`; `debug`, `warn`, `error`).
@@ -295,11 +296,14 @@ The full variable list is in [interfaces.md](interfaces.md).
 
 ### Keeper economics
 
-The keeper does not aim to make a profit; it should roughly pay for itself.
+The keeper is paid by claim fees.
 
-- A claim deletes the link's message card and the chain refunds its storage deposit to the keeper, which covers the gas of a GNOT claim with a small margin.
+- Each campaign has a `claimFee` (ugnot per gift) fixed at creation from the realm setting (default 50,000 ugnot = 0.05 GNOT; 0..1,000,000; `SetClaimFee`). The creator deposits it for every gift, and `Claim` pays it to the submitter only if that account holds the keeper role. Keep the role on the keeper's account (`scripts/register-keeper.sh` grants it).
+- Measured on a local gnodev (`-simulate only`, 400-character cards, a fixed ugnot link, a keeper holding the role), a claim uses about 26.0M gas in a 1-link campaign, 26.6M at 500 links and 27.0M at 2,101 links. At 1 ugnot per 1,000 gas that is about 0.027 GNOT; with the default 0.05 GNOT fee and about 2,400 ugnot of storage deposit, the keeper nets about +0.02 GNOT per claim. A shared claim locks about 4,000 ugnot of storage deposit for the claimant address instead.
+- A recipient who claims with their own wallet pays the gas and no fee is paid; the campaign keeps it and `Close` refunds it to the creator. Fees go only to keeper-role accounts, because a recipient holding many links could otherwise claim them in one multi-message transaction and keep the fees above its gas.
+- When set, `COO_MIN_CLAIM_FEE` refuses campaigns created with a lower fee (for example after a `SetClaimFee(0)`).
 - A GRC20 gift to an address that never held the token creates its ≈2KB balance entry in the token realm, ≈0.17 GNOT of storage deposit paid by the keeper. Recipients who already hold the token cost nothing extra. The recipient gets that deposit back by emptying the balance (the token realm deletes an empty balance entry and the chain refunds its deposit to whoever deletes it), so claims to fresh addresses are a way to pull GNOT out of the keeper, not only a cost. `COO_ASSET_ALLOWLIST` limits which tokens are relayed, but cannot stop this for a listed token that has a faucet or a cheap supply.
-- The keeper never closes or purges campaigns: the card refunds of the claims it relays are its only income.
+- The keeper never closes or purges campaigns: the claim fees of the claims it submits are its only income. Storage refunds do not affect it, so a chain that withholds them (ugnot as a restricted denom) changes only the creator's Purge refund.
 
 Restrict the tokens it relays with `COO_ASSET_ALLOWLIST` and list only tokens that are scarce to their holders (never one with a public faucet); recipients of other tokens claim with their own wallet, and the web app says so up front. A creator fee for allowlisted tokens may be introduced later. Watch the balance (`COO_MIN_BALANCE`, `COO_ALERT_WEBHOOK_URL`) and top it up.
 
@@ -356,10 +360,10 @@ Any static host works if it does the same: serve `web/dist`, answer unknown path
 
 ## 6. First-run checklist
 
-1. `ConfigJSON()`: right `chainId`, `admin`, `feeCollector` (= treasury), fees and `cardLen`.
+1. `ConfigJSON()`: right `chainId`, `feeCollector` (= treasury), fees, `cardLen`, `claimFee` and `sharedClaimsPerHour`; `access.Admin()` is your key.
 2. `IsKeeper(addr)` is true and `KeeperURL(addr)` is the keeper's URL; `/v1/config` of the keeper reports the same realm.
-3. With any account (or an allowlisted one when creation is closed): create a small campaign in the web app, register links, open one in a private window, claim. The keeper's balance should grow by the card refund minus the gas.
-4. Close the campaign from the web app (it purges right after, refunding the storage deposit to you).
+3. With any account (or an allowlisted one when creation is closed): create a small campaign in the web app, register links, open one in a private window, claim. The keeper's balance should grow by the claim fee minus the gas, and the campaign's `feeReserve` drop by one fee.
+4. Close the campaign from the web app (the unpaid claim fees come back with the unclaimed gifts; it purges right after, refunding the storage deposit to you).
 5. Keeper: `/healthz` answers 200 with `status: ok`, the keeper is not reachable on port 8095 from outside the host, and its settings file holds no secret.
 6. Treasury: if fees are set, `treasury.Balance()` grows with each campaign. Withdraw with the manager key:
    `gnokey maketx call -pkgpath gno.land/r/jinoosss/rc2/coo/treasury -func Withdraw -args g1to… -args 1000000 -args "memo" …`
@@ -370,7 +374,9 @@ Any static host works if it does the same: serve `web/dist`, answer unknown path
 | ---------------------------- | ------------------------------------------------------------------ |
 | Allow / remove a creator     | `AddCreator(addr)`, `RemoveCreator(addr)`, `SetOpenCreation(bool)` |
 | Service fees                 | `SetFees(campaignUgnot, perGiftUgnot)`                             |
-| Card size of new campaigns   | `SetCardLength(n)` (0..4096; ≈100 ugnot per char of keeper refund)    |
+| Card size of new campaigns   | `SetCardLength(n)` (0..4096, default 400; the creator's storage deposit per link, ≈100 ugnot per char) |
+| Claim fee of new campaigns   | `SetClaimFee(ugnot)` (0..1,000,000, default 50,000; existing campaigns keep theirs) |
+| Shared QR hourly limit       | `SetSharedClaimsPerHour(n)` (1..10,000, default 300; every shared campaign at once) |
 | Emergency stop               | `SetHalted(true)` (Close, Purge, RevokeLink, Extend, SetPaused, SetGatekeeper and Sweep keep working) |
 | Re-apply the config file     | `scripts/deploy.sh <ns> --configure-only`                          |
 | Retire a keeper              | `scripts/register-keeper.sh --keeper g1… --unregister`             |

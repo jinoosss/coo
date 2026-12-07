@@ -195,9 +195,9 @@ type ConfigResponse struct {
 	ChainID string `json:"chainId"`
 	Realm   string `json:"realm"`
 	Keeper  string `json:"keeper"`
-	// MinCardLen: this keeper only submits claims of campaigns whose message
-	// cards are at least this long (their storage refund pays for the gas).
-	MinCardLen string `json:"minCardLen"`
+	// MinClaimFee: this keeper only submits claims of campaigns whose claim
+	// fee (ugnot, paid by the realm to the keeper) is at least this much.
+	MinClaimFee string `json:"minClaimFee"`
 	// Assets lists the assets whose claims this keeper relays; absent means
 	// every asset. Recipients of other assets claim with their own wallet.
 	Assets   []string       `json:"assets,omitempty"`
@@ -221,7 +221,7 @@ type FeaturesConfig struct {
 func (h *handlers) config(w http.ResponseWriter, _ *http.Request) {
 	i := h.d.Claims.Info()
 	writeJSON(w, 200, ConfigResponse{
-		ChainID: i.ChainID, Realm: i.Realm, Keeper: i.Keeper, MinCardLen: strconv.FormatInt(i.MinCardLen, 10),
+		ChainID: i.ChainID, Realm: i.Realm, Keeper: i.Keeper, MinClaimFee: strconv.FormatInt(i.MinClaimFee, 10),
 		Assets: i.Assets,
 		Shared: SharedConfig{
 			Enabled: i.Shared.Enabled, PowBits: i.Shared.PowBits, CaptchaSiteKey: i.Shared.CaptchaSiteKey,

@@ -90,8 +90,7 @@ func SetFeeCollector(cur realm, collector address) {
 
 // SetCardLength sets the message card size (chars) of campaigns created from now on;
 // 0 disables cards.
-// The card is the storage deposit a claim refunds to its submitter,
-// so this sets what keepers earn per claim
+// Every link stores one card, so this sets the creator's storage deposit per link
 // (about 100 ugnot per char at the default storage price).
 // Admin or governance.
 func SetCardLength(cur realm, length int) {
@@ -100,6 +99,41 @@ func SetCardLength(cur realm, length int) {
 	must(campaign.ValidateCardLength(length))
 
 	config.cardLength = length
+
+	emitConfigChanged()
+}
+
+// SetClaimFee sets the ugnot campaigns created from now on pay per claim
+// to the keeper that submits it (0..campaign.MaxClaimFee).
+// Existing campaigns keep the fee they were created with.
+// Admin or governance.
+func SetClaimFee(cur realm, fee int64) {
+	caller := cur.Previous().Address()
+	assertAuthority(caller)
+	must(campaign.ValidateClaimFee(fee))
+
+	config.claimFee = fee
+
+	emitConfigChanged()
+}
+
+// MaxSharedClaimsPerHour bounds SetSharedClaimsPerHour.
+const MaxSharedClaimsPerHour = campaign.MaxLinksPerCampaign
+
+// SetSharedClaimsPerHour sets how many claims one shared campaign takes per hour (1..MaxSharedClaimsPerHour).
+// It applies to every shared campaign at once.
+// It bounds what a compromised gatekeeper can pay out before the creator reacts.
+// Admin or governance.
+func SetSharedClaimsPerHour(cur realm, limit int64) {
+	caller := cur.Previous().Address()
+	assertAuthority(caller)
+
+	if limit < 1 || limit > MaxSharedClaimsPerHour {
+		fault.Fail(fault.CodeInvalidArgument, "shared claims per hour must be 1.."+
+			strconv.FormatInt(MaxSharedClaimsPerHour, 10))
+	}
+
+	config.sharedClaimsPerHour = limit
 
 	emitConfigChanged()
 }

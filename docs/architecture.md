@@ -107,12 +107,14 @@ Each file has a matching `_test.gno`. No realm hard-codes its own path or addres
 
 ### On-chain state
 
-- **Campaign**: creator, title, asset, mode, pot, amount per claim, max claims, deadline, gatekeeper, options, card length, counters (links, revoked, claimed, claimed amount), reserve, status.
+- **Campaign**: creator, title, asset, mode, pot, amount per claim, max claims, deadline, gatekeeper, options, card length, claim fee, counters (links, revoked, claimed, claimed amount), gift reserve, unpaid claim fees (fee reserve), the hourly claim window of a shared campaign, status.
 - **Link buckets**: a campaign's links are packed into fixed-width strings in a few tree nodes instead of one object per link: sorted public key, state flag (`0` open, `1` claimed, `r` revoked), the seal and paid amount (sealed mode), and a 90-char claim record (recipient, keeper, time). A claim rewrites its whole bucket, so buckets stay small: up to 128 gifts a campaign uses one bucket, up to 2,048 it uses 16 by the first hex char of the public key, and above that 256 by the first two hex chars (a TopUp that crosses a threshold moves the links). A bucket holds at most 256 keys, revoked ones included.
-- **Claim records are pre-allocated** as blanks when links are registered, so the creator pays their storage deposit and a claim only overwrites them. The keeper pays almost no deposit, and a creator who purges gets back only the deposit they paid.
-- **Message cards**: one fixed-size encrypted card per link (base64url text right-padded with `.`; AddLinks rejects anything else), 16 cards per node. A claim deletes the card; the chain refunds its storage deposit to the transaction signer, which is how the keeper is paid.
-- **Shared claimants**: a sorted address set (split 32 ways, by the address's last char, above 128 gifts), pre-allocated by the creator at creation so a claim adds only 40 bytes.
-- **Reserves**: per-asset totals of open campaigns' gifts. `Sweep` can move only what the realm holds beyond them; `IsSolvent` and `ReservesJSON` report them.
+- **Claim records are pre-allocated** as blanks when links are registered, so the creator pays their storage deposit and a claim only overwrites them. The keeper pays almost no deposit (about 24 bytes, ≈2,400 ugnot, for a fixed claim), and a creator who purges gets back only the deposit they paid.
+- **Message cards**: one fixed-size encrypted card per link (base64url text right-padded with `.`; AddLinks rejects anything else), 16 cards per node. A claim leaves the card in place, so the recipient can read it again (`LinkCard`); `RevokeLink` deletes it, and `Purge` deletes the rest after close. Only the creator calls them, so the card's storage deposit goes back to the creator. A shared link has one card for all its recipients, and nothing is stored per shared gift at creation.
+- **Shared claimants**: a sorted address set (split 32 ways, by the address's last char, above 128 gifts), pre-allocated by the creator at creation so a claim adds only 40 bytes (≈4,000 ugnot, paid by the gatekeeper and returned to the creator by `Purge`).
+- **Claim fees**: each campaign keeps the `claimFee` it was created with and a fee reserve of the fees not paid yet. A claim submitted by an account with the keeper role takes one fee out and pays it to that account; a claim from any other account pays none. `Close` refunds what is left to the creator (`refundedFee`).
+- **Shared claim window**: a shared campaign counts its claims in a one-hour window that starts at the first claim after the previous window ended (`windowStart`, `windowClaims`). Once it holds `sharedClaimsPerHour` claims, further claims fail with `rate_limited` until the window ends.
+- **Reserves**: per-asset totals of open campaigns' gifts, with their unpaid claim fees counted in ugnot. `Sweep` can move only what the realm holds beyond them; `IsSolvent` and `ReservesJSON` report them.
 
 Byte-level details and measured costs: [interfaces.md](interfaces.md), "Storage layout and costs".
 
@@ -152,11 +154,12 @@ sequenceDiagram
   K-->>B: {txHash, height, amount}
 ```
 
-- **Pre-checks are cheap first**: format, balance, failure budget and signature are checked locally; shared QR bot checks run before any link lookup.
+- **Pre-checks are cheap first**: format, balance, failure budget and signature are checked locally; shared QR bot checks run before any link lookup, and a shared claim whose campaign already took its claims of the hour is refused (`rate_limited`) before the human check.
 - **Simulate before broadcast**: a claim that fails against the committed state never costs the keeper gas.
 - **Group commit**: one sender with one account sequence. While a transaction is in flight, new claims queue and go out together in the next one (up to 8 by default); an idle keeper sends a claim at once. A failed batch is split and re-simulated, and the claims that pass are batched again.
 - **Failure budget**: a claim that passes simulation can still fail on chain (a race in the same block) and costs its full fee. Repeated failures pause the campaign or creator, and a breaker pauses all relaying and alerts. The sender worker counts every outcome itself, so a client that disconnects cannot hide a failure; a failed batch counts once and sends its campaigns' claims one per transaction for a while.
-- **Self-claim fallback**: regular links never depend on the keeper. A recipient can sign with `keeper = recipient` and submit with their own wallet.
+- **Self-claim fallback**: regular links never depend on the keeper. A recipient can sign with `keeper = recipient` and submit with their own wallet (paying the gas; no claim fee is paid).
+- **Keeper pay**: the realm pays the campaign's claim fee to the submitter only if it holds the keeper role. The keeper warns at startup when its account lacks the role, and with `COO_MIN_CLAIM_FEE` it refuses campaigns that pay less (`fee_too_low`).
 
 ### Event indexer
 
@@ -177,9 +180,9 @@ sequenceDiagram
 - The web app talks to the chain directly over RPC (`vm/qeval` reads, `.app/simulate` for gas) and asks the wallet to sign transactions. It talks to the keeper only for claims, its config, PoW challenges and events.
 - Link secrets never leave the browser: they are derived from the creator's wallet signature, cached in the creator's `localStorage`, and travel to recipients only in the URL fragment.
 - Gas for every wallet transaction (create with its GRC20 `Approve`, top-up, add links, revoke, pause, extend, gatekeeper, QR replacement, close and purge, self-claim) is simulated with the same messages and attached coins, and given a margin (+25% + 2M) within half the block gas limit. A simulation the realm refuses stops the transaction before the wallet is asked. Size-aware fixed limits, set from measurements on a local gnodev ([interfaces.md](interfaces.md), "Storage layout and costs"), apply only when simulation is not possible (an account whose public key the chain does not know yet). With `VITE_MAX_GAS_PRICE`, nothing is sent while the chain's gas price is above it.
-- Setting up a campaign is a list of steps shown before the wallet is asked anything (`src/lib/flowSteps.ts`, `components/FlowSteps.tsx`): create, add the other parts of a large QR campaign (`src/lib/sharedSplit.ts`: the storage deposit is settled per message, so a QR campaign is built as CreateCampaign plus TopUps under the chain's `default_deposit`), sign the link key, register the links. The create page runs the funding transactions and the manage page the rest; the manage page rebuilds the list from the chain to continue a setup that stopped.
+- Setting up a campaign is a list of steps shown before the wallet is asked anything (`src/lib/flowSteps.ts`, `components/FlowSteps.tsx`): create, sign the link key, register the links. A campaign of any size, shared QR included, is created in one `CreateCampaign` transaction, since nothing is stored per gift at creation. The create page runs the funding transaction and the manage page the rest; the manage page rebuilds the list from the chain to continue a setup that stopped.
 - After each wallet transaction the app waits until its own RPC node has that block before reading or planning the next step, since the wallet may have sent it through another node.
-- `CreateCampaign` carries the card size the creator was quoted (`ConfigJSON` `cardLen`, which sets the storage deposit and message limit); the realm refuses the campaign if its card size changed since, and the form reads the new size again.
+- `CreateCampaign` carries the card size and the claim fee the creator was quoted (`ConfigJSON` `cardLen`, which sets the storage deposit and message limit, and `claimFee`, deposited for every gift); the realm refuses the campaign if either changed since, and the form reads the realm settings again.
 
 ## Deployment topology
 

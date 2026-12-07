@@ -34,7 +34,7 @@ Coo는 gno.land 위의 **링크 선물** 서비스다.
 | ---- | ---- |
 | [서비스 개요](docs/overview.ko.md) ([English](docs/overview.md)) | 역할, 선물이 전달되는 과정, 기능, 캠페인 관리, 비용 |
 | [아키텍처](docs/architecture.ko.md) ([English](docs/architecture.md)) | 컨트랙트·키퍼·웹, 체인 상태, claim 전달, 인덱서, 배포 구성 |
-| [보안](docs/security.ko.md) ([English](docs/security.md)) | 링크를 만들고 보관하고 받고 관리하는 방식, 위협 모델, 알려진 한계, 체크리스트 |
+| [보안](docs/security.ko.md) ([English](docs/security.md)) | 링크를 만들고 보관하고 받고 관리하는 방식, 위협 모델 |
 | [인터페이스](docs/interfaces.ko.md) ([English](docs/interfaces.md)) | 링크 형식, 키 유도, 서명 메시지, realm API, 이벤트, 키퍼 HTTP API, 저장 구조와 비용 |
 | [운영](docs/operations.ko.md) ([English](docs/operations.md)) | 컨트랙트 배포 뒤 설정(admin, role, 수수료), 키퍼 환경변수, 웹 빌드 변수 |
 

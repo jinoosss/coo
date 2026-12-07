@@ -211,7 +211,7 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
 - claim할 때 `amount`와 `salt`를 공개하고, realm이 `SealCommit(id, pubKey, amount, salt)`(`gno.land/p/jinoosss/coo/linkkey/v0`)를 seal 앞 32자와 비교한다. 맞지 않으면 `bad_signature`다.
 - claim 후에는 `Claimed` 이벤트와 `LinkJSON.amount`로 금액이 공개된다.
 - 금액 분포 중 드러나는 것: 링크 수, pot 합계, 이미 claim된 링크의 금액. 남은 링크들의 합(=남은 pot)도 알 수 있다.
-- **한계**: realm은 봉인된 금액의 합이 pot과 같은지 확인할 수 없다. 생성자가 합을 pot보다 크게 봉인하면 늦게 claim하는 사람이 덜 받는다. 그래서 claim은 `min(amount, 남은 pot)`을 보내고 차액을 `shortfall`로 남긴다. 웹은 합이 정확히 pot이 되도록 나눈다.
+- **봉인 금액의 합**: claim은 `min(amount, 남은 pot)`을 보내고, 차이가 있으면 `Claimed` 이벤트의 `shortfall`에 남긴다. 웹은 봉인 금액의 합이 정확히 pot이 되도록 나눈다.
 - 교차 구현 테스트 벡터: `SealCommit(1, "2e18c3a488268dc655ce7efcfcdd78ef29fd4bcadfe6f5bf741228dac2e19811", 600, "a"×32) = "a3c07631c1eb96fceffe9ebba7823af4"`
 
 ### 에러

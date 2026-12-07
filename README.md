@@ -34,7 +34,7 @@ See the [service overview](docs/overview.md) for every feature and the costs.
 | -------- | -------- |
 | [Service overview](docs/overview.md) ([한국어](docs/overview.ko.md)) | Roles, the life of a gift, features, campaign management, costs. |
 | [Architecture](docs/architecture.md) ([한국어](docs/architecture.ko.md)) | Contracts, keeper and web; on-chain state; claim relay; indexer; deployment topology. |
-| [Security](docs/security.md) ([한국어](docs/security.ko.md)) | How links are created, stored, claimed and managed; threat model; known limitations; checklists. |
+| [Security](docs/security.md) ([한국어](docs/security.ko.md)) | How links are created, stored, claimed and managed; threat model. |
 | [Interfaces](docs/interfaces.md) ([한국어](docs/interfaces.ko.md)) | Link format, key derivation, signed messages, realm API, events, keeper HTTP API, storage layout and costs. |
 | [Operations](docs/operations.md) ([한국어](docs/operations.ko.md)) | Settings after deploying the contracts (admin, roles, fees), keeper environment variables, web build variables. |
 

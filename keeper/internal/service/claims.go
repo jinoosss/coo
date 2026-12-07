@@ -61,7 +61,9 @@ type Info struct {
 
 // BalanceGate reports whether the keeper can currently pay for claims.
 type BalanceGate interface {
-	Low() bool
+	// Paused is why claims are refused (domain.ReasonLowBalance or
+	// domain.ReasonBalanceUnknown); "" when they are not.
+	Paused() string
 }
 
 // Claims submits link claims on the recipient's behalf.

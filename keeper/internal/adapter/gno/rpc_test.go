@@ -6,7 +6,9 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jinoosss/coo/keeper/internal/domain"
@@ -129,6 +131,68 @@ func TestGnoIOFee_CapsTheAutoPrice(t *testing.T) {
 	io.gasFee = "9ugnot"
 	if fee, err := io.fee(context.Background(), 1_000_000); err != nil || fee != "9ugnot" {
 		t.Fatalf("fixed: %s %v", fee, err)
+	}
+}
+
+func TestAmountOf(t *testing.T) {
+	for coins, want := range map[string]int64{
+		"":               0,
+		"100000000ugnot": 100_000_000,
+		"7ugnot\n":       7,
+		"1/gno.land/r/evil/x:ugnot,100000000ugnot": 100_000_000,
+		"100000000ugnot,1/gno.land/r/evil/x:ugnot": 100_000_000,
+		"5/gno.land/r/x/y:tok,9ugnot,3zzz":         9,
+		"1/gno.land/r/evil/x:ugnot":                0,
+		"9xugnot":                                  0,
+	} {
+		got, err := amountOf(coins, "ugnot")
+		if err != nil || got != want {
+			t.Errorf("%q: got %d %v, want %d", coins, got, err, want)
+		}
+	}
+
+	for _, coins := range []string{
+		"ugnot", "-5ugnot", "+5ugnot", "5", "5 ugnot", "5UGNOT", "1ugnot,2ugnot", "99999999999999999999ugnot",
+		"1ugnot,,2/gno.land/r/x/y:tok", "1/gno.land/r/x/y:tok,abc",
+	} {
+		if got, err := amountOf(coins, "ugnot"); err == nil {
+			t.Errorf("%q: accepted as %d", coins, got)
+		}
+	}
+}
+
+// A realm-issued coin whose name ends in "ugnot" sorts before the native
+// coin and must not be read as the balance.
+func TestRPCBalance_OnlyTheNativeDenom(t *testing.T) {
+	var coins atomic.Value
+
+	coins.Store("1/gno.land/r/evil/x:ugnot,100000000ugnot")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.URL.RawQuery, "bank%2Fbalances") {
+			t.Errorf("query %s", r.URL.RawQuery)
+		}
+
+		data := base64.StdEncoding.EncodeToString([]byte(strconv.Quote(coins.Load().(string))))
+		writeBody(t, w, `{"result":{"response":{"ResponseBase":{"Data":"`+data+`"}}}}`)
+	}))
+	defer srv.Close()
+
+	rpc := NewRPC(srv.URL)
+	if bal, err := rpc.Balance(context.Background(), "g1x"); err != nil || bal != 100_000_000 {
+		t.Fatalf("got %d %v", bal, err)
+	}
+
+	coins.Store("1/gno.land/r/evil/x:ugnot,1ugnot,2ugnot")
+
+	if bal, err := rpc.Balance(context.Background(), "g1x"); err == nil {
+		t.Fatalf("a native coin listed twice read as %d", bal)
+	}
+
+	coins.Store("")
+
+	if bal, err := rpc.Balance(context.Background(), "g1x"); err != nil || bal != 0 {
+		t.Fatalf("an empty account: %d %v", bal, err)
 	}
 }
 

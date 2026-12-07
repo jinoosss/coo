@@ -45,6 +45,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	monitor := service.NewBalanceMonitor(reader, service.MonitorOptions{
 		Address: keeperAddr, MinBalance: cfg.MinBalance, Interval: cfg.BalanceInterval,
+		FailAfter: cfg.BalanceFailAfter, FailClosed: cfg.ChainID != config.DevChainID,
 		Label: cfg.ChainID, Log: log, Alerter: alerter(cfg.AlertWebhookURL),
 	})
 
@@ -153,6 +154,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	log.Info("coo keeper listening", "addr", cfg.Addr, "keeper", sub.Address(), "chain", cfg.ChainID,
 		"realm", cfg.Realm, "rpc", domain.Redact(cfg.RPCURL), "minClaimFee", cfg.MinClaimFee, "minBalance", cfg.MinBalance,
+		"balanceFailures", cfg.BalanceFailAfter,
 		"assets", assetsLabel(cfg.AssetAllowlist), "maxGasPrice", ratLabel(cfg.MaxGasPrice),
 		"batchMax", cfg.BatchMax, "maxDeposit", depositLabel(cfg.MaxDeposit), "claimEndMargin", cfg.ClaimEndMargin,
 		"roleInterval", cfg.RoleInterval, "gasPriceInterval", cfg.GasPriceInterval,

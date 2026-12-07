@@ -112,7 +112,11 @@ type Config struct {
 	// Balance monitor.
 	MinBalance      int64 // ugnot; claims are refused below it (0 disables)
 	BalanceInterval time.Duration
-	AlertWebhookURL string
+	// BalanceFailAfter failed balance checks in a row make the balance
+	// unreadable: off the dev chain claims are refused (balance_unknown)
+	// until a check succeeds; on the dev chain the keeper only warns.
+	BalanceFailAfter int
+	AlertWebhookURL  string
 	// RoleInterval and GasPriceInterval are how often the keeper role and
 	// the chain gas price are checked: without the role, or above
 	// MaxGasPrice, claims wait.
@@ -459,6 +463,17 @@ func loadBalance(c *Config) error {
 	if c.BalanceInterval, err = durEnv("COO_BALANCE_INTERVAL", "30s"); err != nil {
 		return err
 	}
+
+	failAfter, err := posIntEnv("COO_BALANCE_FAILURES", 3)
+	if err != nil {
+		return err
+	}
+
+	if failAfter > 100 {
+		return fmt.Errorf("COO_BALANCE_FAILURES must be 1..100")
+	}
+
+	c.BalanceFailAfter = int(failAfter)
 
 	intervals := []struct {
 		dst *time.Duration

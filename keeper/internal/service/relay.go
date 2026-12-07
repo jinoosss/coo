@@ -21,9 +21,9 @@ import (
 // Two conditions hold the queue instead of failing the claims in it, since
 // they usually pass within a claim's timeout: the keeper account lacks the
 // keeper role (polled every RoleInterval), or the chain gas price is above
-// MaxGasPrice (polled every GasInterval). The others (a low balance, the
-// failure breaker, a campaign's failure budget, its claim end) answer the
-// claim at once.
+// MaxGasPrice (polled every GasInterval). The others (a low or unreadable
+// balance, the failure breaker, a campaign's failure budget, its claim
+// end) answer the claim at once.
 //
 // A nil dependency checks nothing. A check that cannot reach the chain
 // keeps the last answer; before the first answer nothing is held.
@@ -64,7 +64,7 @@ type RelayOptions struct {
 	Gas         GasPrices
 	GasInterval time.Duration
 	MaxGasPrice *big.Rat
-	// Balance refuses claims while the keeper balance is low.
+	// Balance refuses claims while the keeper balance is low or unreadable.
 	Balance BalanceGate
 	// Failures refuses claims while the breaker is open, and those of
 	// campaigns and creators whose claims failed on chain too often.
@@ -306,12 +306,27 @@ func (r *Relay) Check() error {
 		return err
 	}
 
-	if r.o.Balance != nil && r.o.Balance.Low() {
+	switch r.balancePaused() {
+	case domain.ReasonLowBalance:
 		return domain.RelayPaused(domain.ReasonLowBalance,
 			"the keeper is out of gas money right now; try again later or claim with your own wallet")
+	case domain.ReasonBalanceUnknown:
+		return domain.RelayPaused(domain.ReasonBalanceUnknown,
+			"the keeper cannot read its balance right now, so it relays no claims; try again later or "+
+				"claim with your own wallet")
 	}
 
 	return r.o.Failures.CheckRelay()
+}
+
+// balancePaused is why the balance gate refuses claims ("" when it does
+// not, or without one).
+func (r *Relay) balancePaused() string {
+	if r.o.Balance == nil {
+		return ""
+	}
+
+	return r.o.Balance.Paused()
 }
 
 // CheckClaimEnd refuses a claim of a campaign that stops taking claims
@@ -345,8 +360,8 @@ func (r *Relay) Status() RelayStatus {
 
 	switch {
 	case reason != "":
-	case r.o.Balance != nil && r.o.Balance.Low():
-		reason = domain.ReasonLowBalance
+	case r.balancePaused() != "":
+		reason = r.balancePaused()
 	case r.o.Failures.Paused():
 		reason = domain.ReasonPaused
 	}

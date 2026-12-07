@@ -144,9 +144,11 @@ type handlers struct {
 
 // HealthResponse is GET /healthz and GET /readyz. /healthz answers 200
 // while the process serves requests (liveness); /readyz answers 503 while
-// the balance is too low to relay claims (Status "low_balance").
+// the balance keeps claims from being relayed: too low (Status
+// "low_balance"), or unreadable for several checks in a row
+// ("balance_unknown").
 type HealthResponse struct {
-	Status        string `json:"status"` // ok | low_balance
+	Status        string `json:"status"` // ok | low_balance | balance_unknown
 	Keeper        string `json:"keeper"`
 	Balance       string `json:"balance,omitempty"`
 	MinBalance    string `json:"minBalance"`
@@ -185,8 +187,11 @@ func (h *handlers) health() HealthResponse {
 			resp.CheckedAt = st.CheckedAt.Unix()
 		}
 
-		if st.Low {
-			resp.Status = "low_balance"
+		switch {
+		case st.Low:
+			resp.Status = domain.ReasonLowBalance
+		case st.Reason != "":
+			resp.Status = st.Reason
 		}
 	}
 
@@ -220,8 +225,8 @@ type ConfigResponse struct {
 type RelayStatus struct {
 	Ready bool `json:"ready"`
 	// Reason is "" when Ready, else no_keeper_role, gas_price_high,
-	// low_balance or paused: the reason a claim sent now gets with
-	// relay_paused.
+	// low_balance, balance_unknown or paused: the reason a claim sent now
+	// gets with relay_paused.
 	Reason        string `json:"reason"`
 	KeeperRole    bool   `json:"keeperRole"`
 	RoleCheckedAt string `json:"roleCheckedAt"`

@@ -276,7 +276,13 @@ func TestInfo(t *testing.T) {
 
 type lowBalance bool
 
-func (l lowBalance) Low() bool { return bool(l) }
+func (l lowBalance) Paused() string {
+	if l {
+		return domain.ReasonLowBalance
+	}
+
+	return ""
+}
 
 func TestSubmit_LowBalanceRefuses(t *testing.T) {
 	sub := &fakeSubmitter{}

@@ -3,7 +3,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Layout } from './components/Layout';
 import { Notice } from './components/ui';
 import { t } from './i18n/core';
-import { match, usePath } from './router';
+import { campaignId, match, usePath } from './router';
 import { CampaignPage } from './pages/CampaignPage';
 import { CampaignsPage } from './pages/CampaignsPage';
 import { ClaimPage } from './pages/ClaimPage';
@@ -22,29 +22,40 @@ export function App() {
   );
 }
 
-/** Pages are keyed by campaign id: moving to another campaign starts from a clean state. */
+/**
+ * Pages are keyed by campaign id: moving to another campaign starts from a
+ * clean state. Only an id in its one plain spelling opens a campaign page
+ * (router.campaignId); "0x1", "+1", "01" and the like are not found.
+ */
 function Route({ path }: { path: string }) {
   let m: Record<string, string> | null;
+  let id: string | null;
 
   if ((m = match('/c/:id', path))) {
+    if (!(id = campaignId(m.id!))) return <NotFound />;
     return (
       <Layout bare>
-        <ClaimPage key={m.id} id={m.id!} />
+        <ClaimPage key={id} id={id} />
       </Layout>
     );
   }
-  if ((m = match('/campaigns/:id/print', path))) return <PrintPage key={m.id} id={m.id!} />;
+  if ((m = match('/campaigns/:id/print', path))) {
+    if (!(id = campaignId(m.id!))) return <NotFound />;
+    return <PrintPage key={id} id={id} />;
+  }
   if ((m = match('/campaigns/:id/manage', path))) {
+    if (!(id = campaignId(m.id!))) return <NotFound />;
     return (
       <Layout>
-        <ManagePage key={m.id} id={m.id!} />
+        <ManagePage key={id} id={id} />
       </Layout>
     );
   }
   if ((m = match('/campaigns/:id', path))) {
+    if (!(id = campaignId(m.id!))) return <NotFound />;
     return (
       <Layout>
-        <CampaignPage key={m.id} id={m.id!} />
+        <CampaignPage key={id} id={id} />
       </Layout>
     );
   }
@@ -69,6 +80,10 @@ function Route({ path }: { path: string }) {
       </Layout>
     );
   }
+  return <NotFound />;
+}
+
+function NotFound() {
   return (
     <Layout>
       <NotFoundPage />

@@ -491,6 +491,8 @@ The keeper reads only `COO_*` environment variables. Each one, with its default 
 | `/campaigns/:id/print`   | Print QR cards. Shared mode prints one poster. Requires the same creator sign-in as the manage page |
 | `/c/:id#k=…`             | The recipient's claim page                                                                 |
 
+`:id` is the campaign id in plain decimal (`1`, `42`): no sign, spaces, leading zeros or other bases. Any other spelling (`0x1`, `+1`, `01`) shows the not-found page.
+
 Wallet transactions:
 
 - Every wallet transaction is sized by `.app/simulate` with the same messages and attached coins (+25% + 2M, at most half the block gas limit). A transaction the realm refuses in simulation is never sent. Size-aware fixed limits apply only when the account's public key is unknown (`web/src/lib/coo.ts`, set about 1.5× above the measurements in "Storage layout and costs").

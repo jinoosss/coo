@@ -2,6 +2,15 @@
 
 **English** | [한국어](README.ko.md)
 
+> **Live demo**: <https://coo-onyx-1.coo-app.workers.dev> (gno.land testnet `onyx-1`)
+>
+> **Try a gift**: open a test link and enter any `g1…` address (or connect Adena). The gift arrives with no balance and no gas.
+>
+> - [GNOT gift](https://coo-onyx-1.coo-app.workers.dev/c/3#k=zlam7uqQEKtMVEMcJaRziaHtRnEfXcA-NzdsiderkBI)
+> - [GNS gift](https://coo-onyx-1.coo-app.workers.dev/c/5#k=Jek2k92SsVxRXKPWgzlhMd39dhHzF-acva2oEUb8Fak) (GRC20)
+>
+> Both are shared QR campaigns on testnet: each address claims once per campaign while gifts last.
+
 Coo is a **link gift** service on gno.land.
 
 - A creator deposits GNOT or a GRC20 token and creates one secret link per gift (or a single shared QR code).

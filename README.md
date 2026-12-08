@@ -2,6 +2,8 @@
 
 **English** | [한국어](README.ko.md)
 
+[![Coo home page on desktop and a gift claim page on a phone](docs/images/coo-preview.png)](https://coo-onyx-1.coo-app.workers.dev)
+
 > **Live demo**: <https://coo-onyx-1.coo-app.workers.dev> (gno.land testnet `onyx-1`)
 >
 > **Try a gift**: open a test link and enter any `g1…` address (or connect Adena). The gift arrives with no balance and no gas.

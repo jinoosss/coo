@@ -2,6 +2,8 @@
 
 [English](README.md) | **한국어**
 
+[![데스크톱의 Coo 홈 화면과 휴대폰의 선물 받기 화면](docs/images/coo-preview.png)](https://coo-onyx-1.coo-app.workers.dev)
+
 > **라이브 데모**: <https://coo-onyx-1.coo-app.workers.dev> (gno.land 테스트넷 `onyx-1`)
 >
 > **선물 받아보기**: 테스트 링크를 열고 아무 `g1…` 주소를 입력하면(또는 Adena 연결) 잔고나 가스 없이 선물을 받는다.

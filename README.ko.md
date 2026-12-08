@@ -2,6 +2,15 @@
 
 [English](README.md) | **한국어**
 
+> **라이브 데모**: <https://coo-onyx-1.coo-app.workers.dev> (gno.land 테스트넷 `onyx-1`)
+>
+> **선물 받아보기**: 테스트 링크를 열고 아무 `g1…` 주소를 입력하면(또는 Adena 연결) 잔고나 가스 없이 선물을 받는다.
+>
+> - [GNOT 선물](https://coo-onyx-1.coo-app.workers.dev/c/3#k=zlam7uqQEKtMVEMcJaRziaHtRnEfXcA-NzdsiderkBI)
+> - [GNS 선물](https://coo-onyx-1.coo-app.workers.dev/c/5#k=Jek2k92SsVxRXKPWgzlhMd39dhHzF-acva2oEUb8Fak) (GRC20)
+>
+> 둘 다 테스트넷의 공용 QR 캠페인이다. 선물이 남아 있는 동안 주소마다 캠페인별로 한 번씩 받을 수 있다.
+
 Coo는 gno.land 위의 **링크 선물** 서비스다.
 
 - 생성자가 GNOT이나 GRC20 토큰을 예치하고, 선물 수만큼 비밀 링크(또는 공용 QR 하나)를 만든다.

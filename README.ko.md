@@ -71,7 +71,7 @@ Coo는 gno.land 위의 **링크 선물** 서비스다.
 
 필요 도구는 다음과 같다.
 
-- `gno`, `gnodev`, `gnokey`(`~/go/bin`): gno master `4c8ca191a` 이상으로 빌드한다(gno 저장소에서 `make install`). 키퍼가 같은 gno 버전을 쓰므로, 더 오래된 gnodev는 키퍼의 트랜잭션을 거부한다.
+- `gno`, `gnodev`, `gnokey`(`~/go/bin`): gno `v1.9.0`으로 빌드한다(gno 저장소에서 `git checkout v1.9.0` 후 `make install`). 키퍼가 같은 gno 버전을 쓰므로, 더 오래된 gnodev는 키퍼의 트랜잭션을 거부한다.
 - Go 1.26 이상
 - Node `^20.19` 또는 `22.12` 이상(22 권장), pnpm. `make`가 nvm에 설치된 버전 중 조건에 맞는 것을 골라 쓰고, 없으면 `nvm install 22` 안내와 함께 멈춘다
 

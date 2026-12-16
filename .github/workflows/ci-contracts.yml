@@ -21,9 +21,11 @@ permissions:
   contents: read
 
 env:
-  # Pinned gno commit: latest gno master, the same one keeper/go.mod links
-  # (github.com/gnolang/gno pseudo-version). Bump both together.
-  GNO_COMMIT: 4c8ca191a08e1d8d794cac73b6c879e72a492ce0
+  # Pinned gno release: the version keeper/go.mod links (github.com/gnolang/gno)
+  # and the commit its tag points to. Bump all three together. The ops
+  # coo-deploy workflow installs gnokey from GNO_COMMIT.
+  GNO_VERSION: v1.9.0
+  GNO_COMMIT: fc88fda087bf7cc548bf725bde006feff7643ce9
   GOLANGCI_LINT_VERSION: v2.11.3
 
 jobs:
@@ -40,8 +42,8 @@ jobs:
       - name: Check gno pin matches keeper/go.mod
         run: |
           mod=$(awk '$1 == "github.com/gnolang/gno" {print $2}' keeper/go.mod)
-          [[ "${mod##*-}" == "${GNO_COMMIT:0:12}" ]] || {
-            echo "::error::GNO_COMMIT ${GNO_COMMIT:0:12} != keeper/go.mod gno $mod"; exit 1; }
+          [[ "$mod" == "$GNO_VERSION" ]] || {
+            echo "::error::GNO_VERSION $GNO_VERSION != keeper/go.mod gno $mod"; exit 1; }
       - name: Cache gno
         id: gno-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -55,6 +57,8 @@ jobs:
         run: |
           git clone --filter=blob:none https://github.com/gnolang/gno.git ~/gno
           git -C ~/gno checkout -q "$GNO_COMMIT"
+          [[ "$(git -C ~/gno rev-parse "$GNO_VERSION^{commit}")" == "$GNO_COMMIT" ]] || {
+            echo "::error::gno tag $GNO_VERSION is not commit $GNO_COMMIT"; exit 1; }
           make -C ~/gno/gnovm install
       - run: ~/go/bin/gno version
       - name: Test realm (unit + filetests)

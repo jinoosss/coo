@@ -63,7 +63,7 @@ These are the agreements the contract, the keeper and the web app keep together.
 coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 ```
 
-- `<realmPath>` is the deployed realm path. The default is `gno.land/r/jinoosss/coo`. Deployed under another namespace `<ns>`, it becomes `gno.land/r/<ns>/coo`. The realm's own package path (read at init), the keeper's `COO_REALM` and the web app's `VITE_REALM` must all match.
+- `<realmPath>` is the deployed realm path, `gno.land/r/<ns>/coo` with the namespace the code declares (`gno.land/r/nym-coogift777/coo` on `main`; `scripts/paths.sh realm`). The realm's own package path (read at init), the keeper's `COO_REALM` and the web app's `VITE_REALM` must all match.
 
 - The link key signs these UTF-8 bytes with ed25519, and the result is sent as 128 hex characters.
 - The chain, realm, campaign, recipient and fee recipient (keeper) are all bound into the signature. So someone who intercepts it cannot change where the money goes.
@@ -71,22 +71,22 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 - For a direct submit (self-claim), sign with `keeper = recipient`. The recipient pays the gas and gets no claim fee, with or without the keeper role; the fee stays with the campaign. The recipient does get the message card storage refund.
 - Test vectors are in `contracts/scripts/vectors`.
 
-## 3. Realm `gno.land/r/jinoosss/coo` (default path)
+## 3. Realm `gno.land/r/nym-coogift777/coo` (path on `main`)
 
 ### Packages
 
 | Package                             | Kind  | Contents                                                                                                                                       |
 | ----------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `gno.land/p/jinoosss/access/v0`     | pure  | `access.Manager`: admin held in `gno.land/p/nt/ownable/v0` (two-step transfer `ProposeAdmin`/`AcceptAdmin`) and numbered roles (`AddRole`, `SetRoleGrantor`, `Grant`, `Revoke`, `Renounce`); each role is granted by the admin or the members of its grantor role. Errors come back as `*access.Error{Code, Detail}`. |
-| `gno.land/p/jinoosss/coo/fault/v0`  | pure  | Error codes and `*fault.Error{Code, Detail}`. The realm panics in the form `coo: <code>: <detail>`.                                            |
-| `gno.land/p/jinoosss/coo/linkkey/v0`| pure  | Link key cryptography: public key normalization, claim message and signature check, sealed amount commitment (`SealCommit`).                  |
-| `gno.land/p/jinoosss/coo/campaign/v0`| pure | Domain model: `Campaign` and `Link` entities, rules (`Check*`), state transitions, `Fees`, input validation, parsing of `AddLinks` entries.     |
-| `gno.land/p/jinoosss/coo/v0`        | pure  | Storage: campaigns and indexes, packed links, cards and recipients, per-asset reserve totals. `Store` applies state transitions and storage together. |
-| `gno.land/r/jinoosss/coo/access`    | realm | Permission store of the Coo realm and the treasury: admin, roles `keeper` (1), `treasury_manager` (2) and `governance` (3). The two realms only read it (`IsAdmin`, `IsAuthority`, `HasRole`). See "Permissions" below. |
-| `gno.land/r/jinoosss/coo/treasury`  | realm | Vault that receives the service fees. The access realm's `treasury_manager` role (id 2) calls `Withdraw`/`WithdrawToken`.                      |
-| `gno.land/r/jinoosss/coo`           | realm | Public API. Handles permissions, asset movement (`Asset` interface: ugnot, GRC20), events and query JSON. Rules live in `campaign/v0`, storage in `coo/v0`. |
+| `gno.land/p/nym-coogift777/access/v0`     | pure  | `access.Manager`: admin held in `gno.land/p/nt/ownable/v0` (two-step transfer `ProposeAdmin`/`AcceptAdmin`) and numbered roles (`AddRole`, `SetRoleGrantor`, `Grant`, `Revoke`, `Renounce`); each role is granted by the admin or the members of its grantor role. Errors come back as `*access.Error{Code, Detail}`. |
+| `gno.land/p/nym-coogift777/coo/fault/v0`  | pure  | Error codes and `*fault.Error{Code, Detail}`. The realm panics in the form `coo: <code>: <detail>`.                                            |
+| `gno.land/p/nym-coogift777/coo/linkkey/v0`| pure  | Link key cryptography: public key normalization, claim message and signature check, sealed amount commitment (`SealCommit`).                  |
+| `gno.land/p/nym-coogift777/coo/campaign/v0`| pure | Domain model: `Campaign` and `Link` entities, rules (`Check*`), state transitions, `Fees`, input validation, parsing of `AddLinks` entries.     |
+| `gno.land/p/nym-coogift777/coo/v0`        | pure  | Storage: campaigns and indexes, packed links, cards and recipients, per-asset reserve totals. `Store` applies state transitions and storage together. |
+| `gno.land/r/nym-coogift777/coo/access`    | realm | Permission store of the Coo realm and the treasury: admin, roles `keeper` (1), `treasury_manager` (2) and `governance` (3). The two realms only read it (`IsAdmin`, `IsAuthority`, `HasRole`). See "Permissions" below. |
+| `gno.land/r/nym-coogift777/coo/treasury`  | realm | Vault that receives the service fees. The access realm's `treasury_manager` role (id 2) calls `Withdraw`/`WithdrawToken`.                      |
+| `gno.land/r/nym-coogift777/coo`           | realm | Public API. Handles permissions, asset movement (`Asset` interface: ugnot, GRC20), events and query JSON. Rules live in `campaign/v0`, storage in `coo/v0`. |
 
-- Deployed under another namespace `<ns>`, every `jinoosss` in every path and import becomes `<ns>`. See [operations.md](operations.md).
+- The paths above are those of `main`. A chain branch declares its own namespace: `scripts/paths.sh set <ns>` rewrites every path and import. See [operations.md](operations.md).
 - To release a new version, deploy to a new path (`.../v2`). Deployed packages cannot be changed.
 
 ### Campaign modes
@@ -134,7 +134,7 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 | `Sweep(asset, to, amount) int64` | **admin only** | Sends to `to` only the part of the realm's `asset` above the reserve total (coins sent straight to the realm, tokens put in by the token issuer). `amount ≤ 0` means all of it. Cannot touch campaign gifts or unpaid claim fees. With no excess, `inactive`. Works during a halt. `Swept` event. |
 | `RegisterKeeper(addr, url) / UnregisterKeeper(addr)` | admin or governance | Keeper URL list. `addr` must first hold the `keeper` role in the access realm. Registering again only changes the URL. The URL is `http(s)://`, at most 256 characters. Removing an entry from the list keeps the role (revoke the role in the access realm). |
 
-Permissions (`gno.land/r/jinoosss/coo/access`):
+Permissions (`gno.land/r/nym-coogift777/coo/access`):
 
 | Function | Permission | Contents |
 | --- | --- | --- |
@@ -208,7 +208,7 @@ salt ‖ pad = [0:16] (salt, 32 hex characters) ‖ [16:24] (pad) of HMAC-SHA256
 - The link secret is the value of `#k=` in the URL. PIN links also use the URL secret, not the PIN.
 - **Whoever holds the link** can unseal the amount before the claim (the claim page shows it). **The creator** derives every link secret from a wallet signature, so the dashboard shows every amount.
 - **Anyone else** cannot learn the amount before the claim. The salt comes from the link secret, so the commit cannot be brute-forced.
-- At claim time, `amount` and `salt` are revealed, and the realm compares `SealCommit(id, pubKey, amount, salt)` (`gno.land/p/jinoosss/coo/linkkey/v0`) with the first 32 characters of the seal. If they do not match, the result is `bad_signature`.
+- At claim time, `amount` and `salt` are revealed, and the realm compares `SealCommit(id, pubKey, amount, salt)` (`gno.land/p/nym-coogift777/coo/linkkey/v0`) with the first 32 characters of the seal. If they do not match, the result is `bad_signature`.
 - After the claim, the amount is public through the `Claimed` event and `LinkJSON.amount`.
 - What the amount distribution reveals: the number of links, the pot total and the amounts of links already claimed. The sum of the remaining links (= the remaining pot) is also known.
 - **Sealed sum**: a claim sends `min(amount, remaining pot)` and records any difference as `shortfall` in the `Claimed` event. The web app splits the pot so the sealed amounts add up exactly to the pot.

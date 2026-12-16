@@ -11,7 +11,7 @@ import { validMaxGasPrice } from './maxGasPrice';
 /**
  * Variables a deployable build must set: their defaults point at the local
  * dev chain and keeper. VITE_REALM is optional, since its default is the
- * canonical realm path (gno.land/r/jinoosss/coo).
+ * canonical realm path (gno.land/r/nym-coogift777/coo).
  */
 export const REQUIRED_BUILD_VARS = ['VITE_CHAIN_ID', 'VITE_RPC_URL', 'VITE_KEEPER_URL'] as const;
 

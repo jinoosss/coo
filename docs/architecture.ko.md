@@ -54,7 +54,7 @@ creator ──CreateCampaign(+deposit)──▶  realm  ◀──Claim(signed)�
 
 ## 컨트랙트
 
-패키지 여덟 개를 이 순서로 배포한다. `<ns>`는 namespace다(저장소에서는 `jinoosss`). 다른 namespace로 배포하면 모든 패키지 경로와 import가 바뀐다.
+패키지 여덟 개를 이 순서로 배포한다. `<ns>`는 코드에 적힌 namespace다. `main`과 `chain/mainnet`은 `nym-coogift777`이고, 테스트 체인의 `chain/*` 브랜치는 그 체인에 배포된 경로를 갖는다(`scripts/paths.sh namespace`로 확인). 컨트랙트는 코드에 적힌 경로 그대로 배포한다. `scripts/paths.sh set <ns>`가 코드를 다른 namespace로 옮기고, `scripts/promote.sh`가 `main`을 체인 브랜치로 올릴 때 이것을 한다.
 
 | 패키지 | 종류 | 책임 |
 | ------ | ---- | ---- |

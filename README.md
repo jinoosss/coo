@@ -71,7 +71,7 @@ Every document has an English version and a Korean version (`*.ko.md`); keep bot
 
 Requirements:
 
-- `gno`, `gnodev`, `gnokey` (in `~/go/bin`), built from gno master `4c8ca191a` or newer (`make install` in a gno checkout). The keeper links the same gno version; an older gnodev rejects its transactions.
+- `gno`, `gnodev`, `gnokey` (in `~/go/bin`), built from gno `v1.9.0` (`git checkout v1.9.0`, then `make install` in the gno checkout). The keeper links the same gno version; an older gnodev rejects its transactions.
 - Go 1.26+
 - Node `^20.19` or `22.12`+ (22 recommended) and pnpm. `make` picks a matching version installed with nvm, or stops with an `nvm install 22` hint.
 

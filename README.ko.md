@@ -55,15 +55,15 @@ Coo는 gno.land 위의 **링크 선물** 서비스다.
 
 | 디렉터리 | 내용 |
 | -------- | ---- |
-| `contracts/p/jinoosss/coo/*/v0` | pure 패키지. `fault`(오류 코드), `linkkey`(서명·봉인), `campaign`(도메인 규칙)과 각 단위 테스트가 있다. |
-| `contracts/p/jinoosss/coo/v0` | pure 패키지. 압축 저장(`storage`라는 이름으로 import)과 단위 테스트가 있다. |
-| `contracts/p/jinoosss/access/v0` | pure 패키지. 접근 관리자(admin, 역할). |
-| `contracts/r/jinoosss/coo` | Coo realm(`gno.land/r/jinoosss/coo`). 인증, 예치·지급, 키퍼 등록부, 이벤트. filetest `z1`–`z5`. |
-| `contracts/r/jinoosss/coo/access` | access realm. admin, 키퍼·treasury manager·governance 역할. |
-| `contracts/r/jinoosss/coo/treasury` | treasury realm. 서비스 수수료를 모으고 treasury manager 역할이 인출한다. |
+| `contracts/p/nym-coogift777/coo/*/v0` | pure 패키지. `fault`(오류 코드), `linkkey`(서명·봉인), `campaign`(도메인 규칙)과 각 단위 테스트가 있다. |
+| `contracts/p/nym-coogift777/coo/v0` | pure 패키지. 압축 저장(`storage`라는 이름으로 import)과 단위 테스트가 있다. |
+| `contracts/p/nym-coogift777/access/v0` | pure 패키지. 접근 관리자(admin, 역할). |
+| `contracts/r/nym-coogift777/coo` | Coo realm(`gno.land/r/nym-coogift777/coo`). 인증, 예치·지급, 키퍼 등록부, 이벤트. filetest `z1`–`z5`. |
+| `contracts/r/nym-coogift777/coo/access` | access realm. admin, 키퍼·treasury manager·governance 역할. |
+| `contracts/r/nym-coogift777/coo/treasury` | treasury realm. 서비스 수수료를 모으고 treasury manager 역할이 인출한다. |
 | `keeper/` | Go 키퍼. 사전 검증, 가스 대납(묶음 전송), shared QR gatekeeper, 잔고 감시, 인덱서, SSE를 맡는다. |
 | `web/` | React + Vite 웹. 생성, 대시보드, 인쇄, 모바일 claim 화면이 있다. |
-| `scripts/` | 로컬 개발용. gnodev(`dev-chain.sh`), `bootstrap.sh`, `smoke.sh` |
+| `scripts/` | 로컬 개발용. gnodev(`dev-chain.sh`), `bootstrap.sh`, `smoke.sh`. 패키지 경로: `paths.sh`(코드의 namespace, `set`), `promote.sh`(main을 체인 브랜치로) |
 | `config/` | `dev-accounts.json`: 로컬 dev 체인 전용 공개 키 |
 | `docs/` | 위 문서들 |
 

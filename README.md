@@ -55,15 +55,15 @@ Every document has an English version and a Korean version (`*.ko.md`); keep bot
 
 | Directory | Contents |
 | --------- | -------- |
-| `contracts/p/jinoosss/coo/*/v0` | Pure packages: `fault` (error codes), `linkkey` (signatures, seals), `campaign` (domain rules), each with unit tests. |
-| `contracts/p/jinoosss/coo/v0` | Pure package: packed storage (imported as `storage`), with unit tests. |
-| `contracts/p/jinoosss/access/v0` | Pure package: access manager (admin, roles). |
-| `contracts/r/jinoosss/coo` | Coo realm (`gno.land/r/jinoosss/coo`): auth, deposits/payouts, keeper registry, events; filetests `z1`–`z5`. |
-| `contracts/r/jinoosss/coo/access` | Access realm: admin; keeper, treasury manager and governance roles. |
-| `contracts/r/jinoosss/coo/treasury` | Treasury realm: collects service fees; the treasury manager role withdraws. |
+| `contracts/p/nym-coogift777/coo/*/v0` | Pure packages: `fault` (error codes), `linkkey` (signatures, seals), `campaign` (domain rules), each with unit tests. |
+| `contracts/p/nym-coogift777/coo/v0` | Pure package: packed storage (imported as `storage`), with unit tests. |
+| `contracts/p/nym-coogift777/access/v0` | Pure package: access manager (admin, roles). |
+| `contracts/r/nym-coogift777/coo` | Coo realm (`gno.land/r/nym-coogift777/coo`): auth, deposits/payouts, keeper registry, events; filetests `z1`–`z5`. |
+| `contracts/r/nym-coogift777/coo/access` | Access realm: admin; keeper, treasury manager and governance roles. |
+| `contracts/r/nym-coogift777/coo/treasury` | Treasury realm: collects service fees; the treasury manager role withdraws. |
 | `keeper/` | Go keeper: pre-checks, gas sponsorship (batched submission), shared QR gatekeeper, balance monitor, indexer, SSE. |
 | `web/` | React + Vite web app: create, dashboard, print, mobile claim page. |
-| `scripts/` | Local development: gnodev (`dev-chain.sh`), `bootstrap.sh`, `smoke.sh`. |
+| `scripts/` | Local development: gnodev (`dev-chain.sh`), `bootstrap.sh`, `smoke.sh`. Package paths: `paths.sh` (namespace of the code, `set`), `promote.sh` (main to a chain branch). |
 | `config/` | `dev-accounts.json`: public keys for the local dev chain only. |
 | `docs/` | The documents above. |
 

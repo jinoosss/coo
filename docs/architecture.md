@@ -54,7 +54,7 @@ creator ──CreateCampaign(+deposit)──▶  realm  ◀──Claim(signed)�
 
 ## Contracts
 
-Eight packages, deployed in this order. `<ns>` is the namespace (`jinoosss` in the repository); deploying under another namespace changes every package path and import.
+Eight packages, deployed in this order. `<ns>` is the namespace, written in the code itself: `nym-coogift777` on `main` and `chain/mainnet`, the path deployed on each test chain on its `chain/*` branch (`scripts/paths.sh namespace` prints it). Contracts are published exactly as written; `scripts/paths.sh set <ns>` moves the code to another namespace and `scripts/promote.sh` does that when promoting `main` to a chain branch.
 
 | Package | Kind | Responsibility |
 | ------- | ---- | -------------- |

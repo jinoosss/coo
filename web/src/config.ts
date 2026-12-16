@@ -8,7 +8,7 @@ const chainId = env.VITE_CHAIN_ID ?? 'dev'
 export const config = {
   chainId,
   rpcUrl: env.VITE_RPC_URL ?? 'http://127.0.0.1:26657',
-  realm: env.VITE_REALM ?? 'gno.land/r/jinoosss/coo',
+  realm: env.VITE_REALM ?? 'gno.land/r/nym-coogift777/coo',
   keeperUrl: env.VITE_KEEPER_URL ?? 'http://127.0.0.1:8095',
   /** The site's canonical origin (VITE_SITE_ORIGIN), or null to use whatever origin serves the page. */
   siteOrigin: siteOriginOf(env.VITE_SITE_ORIGIN),

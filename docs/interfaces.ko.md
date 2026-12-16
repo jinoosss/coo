@@ -63,7 +63,7 @@
 coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 ```
 
-- `<realmPath>`는 배포된 realm 경로다. 기본값은 `gno.land/r/jinoosss/coo`이고, 다른 namespace `<ns>`에 배포하면 `gno.land/r/<ns>/coo`가 된다. realm이 init에서 읽은 자기 패키지 경로, 키퍼 `COO_REALM`, 웹 `VITE_REALM`이 모두 같아야 한다.
+- `<realmPath>`는 배포된 realm 경로다. 코드에 적힌 namespace로 `gno.land/r/<ns>/coo`이다(`main`에서는 `gno.land/r/nym-coogift777/coo`, `scripts/paths.sh realm`). realm이 init에서 읽은 자기 패키지 경로, 키퍼 `COO_REALM`, 웹 `VITE_REALM`이 모두 같아야 한다.
 
 - 링크 키로 이 UTF-8 바이트열에 ed25519 서명을 하고, 결과를 hex 128자로 보낸다.
 - 체인, realm, 캠페인, 수령인, 수수료 수령자(keeper)가 모두 서명에 묶인다. 그래서 중간에 가로챈 사람이 돈의 목적지를 바꿀 수 없다.
@@ -71,22 +71,22 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 - 직접 제출(self-claim)할 때는 `keeper = recipient`로 서명한다. 수령인이 gas를 내고, 키퍼 role이 있든 없든 claim 수수료는 받지 않는다. 그 수수료는 캠페인에 남는다. 메시지 카드의 storage 환불은 수령인이 받는다.
 - 테스트 벡터는 `contracts/scripts/vectors`에 있다.
 
-## 3. Realm `gno.land/r/jinoosss/coo` (기본 경로)
+## 3. Realm `gno.land/r/nym-coogift777/coo` (`main`의 경로)
 
 ### 패키지 구성
 
 | 패키지                              | 종류  | 내용                                                                                                                                          |
 | ----------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `gno.land/p/jinoosss/access/v0`     | pure  | `access.Manager`: `gno.land/p/nt/ownable/v0`에 담긴 admin(2단계 이전 `ProposeAdmin`/`AcceptAdmin`)과 번호가 붙은 role(`AddRole`, `SetRoleGrantor`, `Grant`, `Revoke`, `Renounce`). role은 admin이나 그 role의 grantor role 멤버가 부여한다. 오류는 `*access.Error{Code, Detail}`로 돌려준다. |
-| `gno.land/p/jinoosss/coo/fault/v0`  | pure  | 오류 코드와 `*fault.Error{Code, Detail}`. realm은 `coo: <code>: <detail>` 형식으로 panic한다.                                                   |
-| `gno.land/p/jinoosss/coo/linkkey/v0`| pure  | 링크 키 암호: 공개키 정규화, claim 메시지와 서명 검증, 봉인 금액 커밋(`SealCommit`).                                                             |
-| `gno.land/p/jinoosss/coo/campaign/v0`| pure | 도메인 모델: `Campaign`·`Link` 엔티티, 규칙(`Check*`), 상태 전이, `Fees`, 입력 검증, `AddLinks` 항목 파싱.                                         |
-| `gno.land/p/jinoosss/coo/v0`        | pure  | 저장: 캠페인과 인덱스, 압축한 링크·카드·수령인, 자산별 예치 합계. `Store`가 상태 전이와 저장을 함께 적용한다.                                         |
-| `gno.land/r/jinoosss/coo/access`    | realm | Coo realm과 treasury의 권한 저장소. admin, role `keeper`(1)·`treasury_manager`(2)·`governance`(3). 두 realm은 읽기만 한다(`IsAdmin`, `IsAuthority`, `HasRole`). 아래 "권한" 참고. |
-| `gno.land/r/jinoosss/coo/treasury`  | realm | 서비스 수수료를 받는 금고. access realm의 `treasury_manager` role(id 2)이 `Withdraw`/`WithdrawToken`한다.                                                              |
-| `gno.land/r/jinoosss/coo`           | realm | 공개 API. 권한, 자산 이동(`Asset` 인터페이스: ugnot·GRC20), 이벤트와 조회 JSON을 맡고 규칙은 `campaign/v0`, 저장은 `coo/v0`에 맡긴다.                                       |
+| `gno.land/p/nym-coogift777/access/v0`     | pure  | `access.Manager`: `gno.land/p/nt/ownable/v0`에 담긴 admin(2단계 이전 `ProposeAdmin`/`AcceptAdmin`)과 번호가 붙은 role(`AddRole`, `SetRoleGrantor`, `Grant`, `Revoke`, `Renounce`). role은 admin이나 그 role의 grantor role 멤버가 부여한다. 오류는 `*access.Error{Code, Detail}`로 돌려준다. |
+| `gno.land/p/nym-coogift777/coo/fault/v0`  | pure  | 오류 코드와 `*fault.Error{Code, Detail}`. realm은 `coo: <code>: <detail>` 형식으로 panic한다.                                                   |
+| `gno.land/p/nym-coogift777/coo/linkkey/v0`| pure  | 링크 키 암호: 공개키 정규화, claim 메시지와 서명 검증, 봉인 금액 커밋(`SealCommit`).                                                             |
+| `gno.land/p/nym-coogift777/coo/campaign/v0`| pure | 도메인 모델: `Campaign`·`Link` 엔티티, 규칙(`Check*`), 상태 전이, `Fees`, 입력 검증, `AddLinks` 항목 파싱.                                         |
+| `gno.land/p/nym-coogift777/coo/v0`        | pure  | 저장: 캠페인과 인덱스, 압축한 링크·카드·수령인, 자산별 예치 합계. `Store`가 상태 전이와 저장을 함께 적용한다.                                         |
+| `gno.land/r/nym-coogift777/coo/access`    | realm | Coo realm과 treasury의 권한 저장소. admin, role `keeper`(1)·`treasury_manager`(2)·`governance`(3). 두 realm은 읽기만 한다(`IsAdmin`, `IsAuthority`, `HasRole`). 아래 "권한" 참고. |
+| `gno.land/r/nym-coogift777/coo/treasury`  | realm | 서비스 수수료를 받는 금고. access realm의 `treasury_manager` role(id 2)이 `Withdraw`/`WithdrawToken`한다.                                                              |
+| `gno.land/r/nym-coogift777/coo`           | realm | 공개 API. 권한, 자산 이동(`Asset` 인터페이스: ugnot·GRC20), 이벤트와 조회 JSON을 맡고 규칙은 `campaign/v0`, 저장은 `coo/v0`에 맡긴다.                                       |
 
-- 다른 namespace `<ns>`로 배포하면 모든 경로와 import의 `jinoosss`가 모두 `<ns>`로 바뀐다. [operations.ko.md](operations.ko.md) 참고.
+- 위 경로는 `main` 기준이다. 체인 브랜치는 자기 namespace를 코드에 갖는다. `scripts/paths.sh set <ns>`가 모든 경로와 import를 바꾼다. [operations.ko.md](operations.ko.md) 참고.
 - 버전을 올릴 때는 새 경로(`.../v2`)로 배포한다. 배포된 패키지는 고칠 수 없다.
 
 ### 캠페인 모드
@@ -134,7 +134,7 @@ coo:claim:v1|<chainId>|<realmPath>|<campaignId>|<recipient>|<keeper>
 | `Sweep(asset, to, amount) int64` | **admin만** | realm이 가진 `asset` 중 예치 합계를 넘는 몫(realm으로 직접 보낸 coin, 토큰 발행자가 넣어 준 토큰)만 `to`로 보낸다. `amount ≤ 0`이면 전부다. 캠페인 선물과 지급되지 않은 claim 수수료에는 손댈 수 없다. 넘는 몫이 없으면 `inactive`. halt 중에도 된다. `Swept` 이벤트. |
 | `RegisterKeeper(addr, url) / UnregisterKeeper(addr)` | admin 또는 governance | 키퍼 URL 목록. `addr`가 access realm의 `keeper` role을 먼저 가져야 한다. 다시 등록하면 URL만 바뀐다. URL은 `http(s)://`, 256자 이하. 목록에서 지워도 role은 남는다(role 회수는 access realm). |
 
-권한 (`gno.land/r/jinoosss/coo/access`):
+권한 (`gno.land/r/nym-coogift777/coo/access`):
 
 | 함수 | 권한 | 내용 |
 | --- | --- | --- |
@@ -208,7 +208,7 @@ salt ‖ pad = HMAC-SHA256(링크 비밀값, "coo:seal:v1|<campaignId>")의 [0:1
 - 링크 비밀값은 URL `#k=`의 값이다. PIN 링크도 PIN이 아니라 URL 비밀값을 쓴다.
 - **링크를 가진 사람**은 claim 전에 금액을 풀어 볼 수 있다(claim 화면에 표시). **생성자**는 지갑 서명으로 모든 링크 비밀값을 유도하므로 대시보드에서 모든 금액을 본다.
 - **그 밖의 사람**은 claim 전에는 금액을 알 수 없다. salt가 링크 비밀값에서 나오므로 commit을 대입해 맞출 수 없다.
-- claim할 때 `amount`와 `salt`를 공개하고, realm이 `SealCommit(id, pubKey, amount, salt)`(`gno.land/p/jinoosss/coo/linkkey/v0`)를 seal 앞 32자와 비교한다. 맞지 않으면 `bad_signature`다.
+- claim할 때 `amount`와 `salt`를 공개하고, realm이 `SealCommit(id, pubKey, amount, salt)`(`gno.land/p/nym-coogift777/coo/linkkey/v0`)를 seal 앞 32자와 비교한다. 맞지 않으면 `bad_signature`다.
 - claim 후에는 `Claimed` 이벤트와 `LinkJSON.amount`로 금액이 공개된다.
 - 금액 분포 중 드러나는 것: 링크 수, pot 합계, 이미 claim된 링크의 금액. 남은 링크들의 합(=남은 pot)도 알 수 있다.
 - **봉인 금액의 합**: claim은 `min(amount, 남은 pot)`을 보내고, 차이가 있으면 `Claimed` 이벤트의 `shortfall`에 남긴다. 웹은 봉인 금액의 합이 정확히 pot이 되도록 나눈다.

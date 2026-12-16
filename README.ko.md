@@ -2,6 +2,17 @@
 
 [English](README.md) | **한국어**
 
+[![데스크톱의 Coo 홈 화면과 휴대폰의 선물 받기 화면](docs/images/coo-preview.png)](https://coo-onyx-1.coo-app.workers.dev)
+
+> **라이브 데모**: <https://coo-onyx-1.coo-app.workers.dev> (gno.land 테스트넷 `onyx-1`)
+>
+> **선물 받아보기**: 테스트 링크를 열고 아무 `g1…` 주소를 입력하면(또는 Adena 연결) 잔고나 가스 없이 선물을 받는다.
+>
+> - [GNOT 선물](https://coo-onyx-1.coo-app.workers.dev/c/3#k=zlam7uqQEKtMVEMcJaRziaHtRnEfXcA-NzdsiderkBI)
+> - [GNS 선물](https://coo-onyx-1.coo-app.workers.dev/c/5#k=Jek2k92SsVxRXKPWgzlhMd39dhHzF-acva2oEUb8Fak) (GRC20)
+>
+> 둘 다 테스트넷의 공용 QR 캠페인이다. 선물이 남아 있는 동안 주소마다 캠페인별로 한 번씩 받을 수 있다.
+
 Coo는 gno.land 위의 **링크 선물** 서비스다.
 
 - 생성자가 GNOT이나 GRC20 토큰을 예치하고, 선물 수만큼 비밀 링크(또는 공용 QR 하나)를 만든다.
@@ -44,15 +55,15 @@ Coo는 gno.land 위의 **링크 선물** 서비스다.
 
 | 디렉터리 | 내용 |
 | -------- | ---- |
-| `contracts/p/jinoosss/coo/*/v0` | pure 패키지. `fault`(오류 코드), `linkkey`(서명·봉인), `campaign`(도메인 규칙)과 각 단위 테스트가 있다. |
-| `contracts/p/jinoosss/coo/v0` | pure 패키지. 압축 저장(`storage`라는 이름으로 import)과 단위 테스트가 있다. |
-| `contracts/p/jinoosss/access/v0` | pure 패키지. 접근 관리자(admin, 역할). |
-| `contracts/r/jinoosss/coo` | Coo realm(`gno.land/r/jinoosss/coo`). 인증, 예치·지급, 키퍼 등록부, 이벤트. filetest `z1`–`z5`. |
-| `contracts/r/jinoosss/coo/access` | access realm. admin, 키퍼·treasury manager·governance 역할. |
-| `contracts/r/jinoosss/coo/treasury` | treasury realm. 서비스 수수료를 모으고 treasury manager 역할이 인출한다. |
+| `contracts/p/nym-coogift777/coo/*/v0` | pure 패키지. `fault`(오류 코드), `linkkey`(서명·봉인), `campaign`(도메인 규칙)과 각 단위 테스트가 있다. |
+| `contracts/p/nym-coogift777/coo/v0` | pure 패키지. 압축 저장(`storage`라는 이름으로 import)과 단위 테스트가 있다. |
+| `contracts/p/nym-coogift777/access/v0` | pure 패키지. 접근 관리자(admin, 역할). |
+| `contracts/r/nym-coogift777/coo` | Coo realm(`gno.land/r/nym-coogift777/coo`). 인증, 예치·지급, 키퍼 등록부, 이벤트. filetest `z1`–`z5`. |
+| `contracts/r/nym-coogift777/coo/access` | access realm. admin, 키퍼·treasury manager·governance 역할. |
+| `contracts/r/nym-coogift777/coo/treasury` | treasury realm. 서비스 수수료를 모으고 treasury manager 역할이 인출한다. |
 | `keeper/` | Go 키퍼. 사전 검증, 가스 대납(묶음 전송), shared QR gatekeeper, 잔고 감시, 인덱서, SSE를 맡는다. |
 | `web/` | React + Vite 웹. 생성, 대시보드, 인쇄, 모바일 claim 화면이 있다. |
-| `scripts/` | 로컬 개발용. gnodev(`dev-chain.sh`), `bootstrap.sh`, `smoke.sh` |
+| `scripts/` | 로컬 개발용. gnodev(`dev-chain.sh`), `bootstrap.sh`, `smoke.sh`. 패키지 경로: `paths.sh`(코드의 namespace, `set`), `promote.sh`(main을 체인 브랜치로) |
 | `config/` | `dev-accounts.json`: 로컬 dev 체인 전용 공개 키 |
 | `docs/` | 위 문서들 |
 
@@ -60,7 +71,7 @@ Coo는 gno.land 위의 **링크 선물** 서비스다.
 
 필요 도구는 다음과 같다.
 
-- `gno`, `gnodev`, `gnokey`(`~/go/bin`): gno master `4c8ca191a` 이상으로 빌드한다(gno 저장소에서 `make install`). 키퍼가 같은 gno 버전을 쓰므로, 더 오래된 gnodev는 키퍼의 트랜잭션을 거부한다.
+- `gno`, `gnodev`, `gnokey`(`~/go/bin`): gno `v1.9.0`으로 빌드한다(gno 저장소에서 `git checkout v1.9.0` 후 `make install`). 키퍼가 같은 gno 버전을 쓰므로, 더 오래된 gnodev는 키퍼의 트랜잭션을 거부한다.
 - Go 1.26 이상
 - Node `^20.19` 또는 `22.12` 이상(22 권장), pnpm. `make`가 nvm에 설치된 버전 중 조건에 맞는 것을 골라 쓰고, 없으면 `nvm install 22` 안내와 함께 멈춘다
 

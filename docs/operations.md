@@ -8,7 +8,9 @@ Placeholders such as `<keeper address>` and `https://keeper.example` stand for y
 
 ## 1. After deploying the contracts
 
-The eight packages are listed in [architecture.md](architecture.md) ("Contracts"). Their paths name the repository's namespace (`jinoosss`). Under another namespace every package path and import changes with it, and the keeper's `COO_REALM` and the web app's `VITE_REALM` must name the deployed Coo realm (`gno.land/r/<ns>/coo`). A path can be published only once per chain, so a new version goes under a new path.
+The eight packages are listed in [architecture.md](architecture.md) ("Contracts"). Their paths are written in the code (`scripts/paths.sh namespace`; `nym-coogift777` on `main`) and published as written. To deploy under another namespace, move the code there first with `scripts/paths.sh set <ns>`: every package path, import and test vector changes with it. The keeper's `COO_REALM` and the web app's `VITE_REALM` must name the deployed Coo realm (`gno.land/r/<ns>/coo`). A path can be published only once per chain, so a new version goes under a new path.
+
+Each chain branch declares the paths deployed on its chain. `scripts/promote.sh chain/<name>` promotes a `main` commit: it moves the paths to the branch's namespace (or a new one with `--namespace`/`--next` when the contracts changed, since a deployed path cannot take new code), runs the contract tests and pushes a fast-forward.
 
 ### State right after deployment
 
@@ -90,7 +92,7 @@ The keeper reads only environment variables (`keeper/internal/config/config.go`)
 | -------- | ------- | ------- | ---------- |
 | `COO_CHAIN_ID` | `dev` | Chain id. The keeper does not start if the realm reports another one. Must be set explicitly whenever `COO_KEEPER_MNEMONIC` is set. Off the dev chain the keeper serves nothing until the realm answers (retrying from 1 s, doubling up to 30 s). | Set it. |
 | `COO_RPC_URL` | `http://127.0.0.1:26657` | gno.land RPC for reads, simulation and claims. | An `https://` endpoint of the chain. |
-| `COO_REALM` | `gno.land/r/jinoosss/coo` | The Coo realm path. It is part of every signed claim, so it must equal the web app's `VITE_REALM`. | The deployed realm path. |
+| `COO_REALM` | the realm of the code (`gno.land/r/nym-coogift777/coo` on `main`) | The Coo realm path. It is part of every signed claim, so it must equal the web app's `VITE_REALM`. | The deployed realm path. |
 | `COO_KEEPER_MNEMONIC` | the dev `keeper` key, on the dev chain only | The keeper account's mnemonic. Required off the dev chain; the public mnemonics of `config/dev-accounts.json` are refused there. | A fresh key used only by this keeper, funded with a few GNOT. Pass it through the environment from a file only the keeper can read; never on a command line or in a repository. |
 
 Run one keeper process per key: the account sequence, in-flight claims, rate limits and shared QR checks live in that process.
@@ -214,7 +216,7 @@ The web app is a static single-page app. Its settings are read at build time and
 | `VITE_CHAIN_ID` | yes | `dev` | Chain id the app signs for. | The chain's id. |
 | `VITE_RPC_URL` | yes | `http://127.0.0.1:26657` | RPC for reads, simulation and transaction waits. Also allowed by the Content-Security-Policy. | An `https://` endpoint. |
 | `VITE_KEEPER_URL` | yes | `http://127.0.0.1:8095` | Keeper API. Also allowed by the Content-Security-Policy. | `https://keeper.example`; add the site origin to the keeper's `COO_CORS_ORIGINS`. |
-| `VITE_REALM` | no | `gno.land/r/jinoosss/coo` | Coo realm path; must equal the keeper's `COO_REALM`. The GRC20 `Approve` spender is derived from it, and the app refuses to create or top up if `ConfigJSON().address` differs. | Set it whenever the realm is deployed under another path. |
+| `VITE_REALM` | no | the realm of the code (`gno.land/r/nym-coogift777/coo` on `main`) | Coo realm path; must equal the keeper's `COO_REALM`. The GRC20 `Approve` spender is derived from it, and the app refuses to create or top up if `ConfigJSON().address` differs. | Set it whenever the realm is deployed under another path. |
 | `VITE_SITE_ORIGIN` | no | (the origin serving the page) | The site's canonical origin (scheme and host only). Link URLs and the link-key message name it, and creating, registering and recovering links is blocked on any other origin. | Set it, e.g. `https://coo.example`. Without it, links made on another address (a staging site) cannot be recovered on the real domain. |
 | `VITE_SITE_URL` | no | `VITE_SITE_ORIGIN` | Absolute base of the share image (`og:image`) that link unfurls show: an `https://` URL, optionally with a path, without credentials, query or fragment. With neither set the URL stays relative and some crawlers show no image. | Leave unset when `VITE_SITE_ORIGIN` is set. |
 | `VITE_MAX_GAS_PRICE` | no (a build without it warns) | (no cap) | Highest chain gas price, in ugnot per 1000 gas (`3`, `2.5`; at most 6 decimals), at which the app sends wallet transactions. | Set it. |

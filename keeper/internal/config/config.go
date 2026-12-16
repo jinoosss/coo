@@ -35,7 +35,7 @@ var devMnemonics = map[string]string{
 const DevChainID = "dev"
 
 // DefaultRealm is the Coo realm path used when COO_REALM is unset.
-const DefaultRealm = "gno.land/r/jinoosss/coo"
+const DefaultRealm = "gno.land/r/nym-pigeon999/rc2/coo"
 
 // Config is the keeper configuration.
 type Config struct {

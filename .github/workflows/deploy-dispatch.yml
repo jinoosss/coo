@@ -4,11 +4,16 @@ name: deploy-dispatch
 # forward to the pushed commit. The deployment itself (contracts, keeper, web,
 # with their secrets) runs there; this repository holds no deploy secret.
 #
-#   chain/dev  -> dev.gnoswap
-#   chain/onyx -> onyx (onyx-1)
+#   chain/dev     -> dev.gnoswap (dev-gnoswap)
+#   chain/onyx    -> onyx (onyx-1)
+#   chain/mainnet -> gno.land mainnet (gnoland-1): contracts are deployed by
+#                    hand; the deployment moves the keeper and web to the
+#                    path the branch declares once it is live
 #
-# Promote a reviewed main commit with a fast-forward push, e.g.
-#   git push origin main:chain/dev
+# Each chain branch declares the package paths deployed on its chain
+# (scripts/paths.sh). Promote a reviewed main commit with scripts/promote.sh,
+# which moves the paths and pushes a fast-forward, e.g.
+#   scripts/promote.sh chain/onyx --push
 #
 # Needs the secret DEPLOY_DISPATCH_TOKEN (a token that may send
 # repository_dispatch to the deployment repository) and the variable
@@ -17,7 +22,7 @@ name: deploy-dispatch
 
 on:
   push:
-    branches: [chain/dev, chain/onyx]
+    branches: [chain/dev, chain/onyx, chain/mainnet]
 
 concurrency:
   group: deploy-dispatch-${{ github.ref }}
@@ -44,6 +49,7 @@ jobs:
           case "$REF" in
             chain/dev) chain=dev-gnoswap ;;
             chain/onyx) chain=onyx-1 ;;
+            chain/mainnet) chain=gnoland-1 ;;
             *) echo "::error::no chain for $REF"; exit 1 ;;
           esac
           body=$(jq -nc --arg chain "$chain" --arg sha "$SHA" --arg ref "$REF" \

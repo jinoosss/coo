@@ -29,7 +29,7 @@ fmt: seed
 
 ## gocheck: golangci-lint (strict Go style) over Go copies of the packages.
 ## gocover: Go coverage per package/function; fails if a p/ package < 100%.
-## Optional: DIRS="p/jinoosss/access/v0 ..." GOCOVER_FLAGS=--no-fail
+## Optional: DIRS="p/<namespace>/access/v0 ..." GOCOVER_FLAGS=--no-fail
 DIRS ?=
 gocheck:
 	scripts/gocheck/run.sh lint $(DIRS)

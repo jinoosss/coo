@@ -1,5 +1,5 @@
 /**
- * Coo realm client (gno.land/r/jinoosss/coo): typed reads over vm/qeval, tx
+ * Coo realm client (gno.land/r/jinoosss/rc4/coo): typed reads over vm/qeval, tx
  * builders, and the link-key scheme shared with the realm and the keeper.
  *
  * A link is `<origin>/c/<campaignId>#k=<base64url secret>`. The fragment never

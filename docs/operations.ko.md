@@ -8,7 +8,9 @@ gno.land 체인에서 Coo를 운영할 때 보는 참고 문서다. 컨트랙트
 
 ## 1. 컨트랙트 배포 뒤
 
-패키지 여덟 개는 [architecture.ko.md](architecture.ko.md)("컨트랙트")에 있다. 패키지 경로에는 저장소의 namespace(`jinoosss`)가 들어 있다. 다른 namespace로 배포하면 모든 패키지 경로와 import가 함께 바뀌고, 키퍼의 `COO_REALM`과 웹의 `VITE_REALM`은 배포한 Coo realm(`gno.land/r/<ns>/coo`)을 가리켜야 한다. 경로는 체인마다 한 번만 올릴 수 있으므로 새 버전은 새 경로에 올린다.
+패키지 여덟 개는 [architecture.ko.md](architecture.ko.md)("컨트랙트")에 있다. 패키지 경로는 코드에 적혀 있고(`scripts/paths.sh namespace`, `main`은 `nym-coogift777`) 적힌 그대로 배포한다. 다른 namespace로 배포하려면 먼저 `scripts/paths.sh set <ns>`로 코드를 옮긴다. 모든 패키지 경로, import, 테스트 서명 벡터가 함께 바뀐다. 키퍼의 `COO_REALM`과 웹의 `VITE_REALM`은 배포한 Coo realm(`gno.land/r/<ns>/coo`)을 가리켜야 한다. 경로는 체인마다 한 번만 올릴 수 있으므로 새 버전은 새 경로에 올린다.
+
+체인 브랜치는 그 체인에 배포된 경로를 코드에 갖는다. `scripts/promote.sh chain/<이름>`이 `main` 커밋을 올린다. 경로를 브랜치의 namespace로 옮기고(컨트랙트가 바뀌었으면 배포된 경로에 새 코드를 올릴 수 없으므로 `--namespace`나 `--next`로 새 경로), 컨트랙트 테스트를 돌린 뒤 fast-forward로 push한다.
 
 ### 배포 직후 상태
 
@@ -90,7 +92,7 @@ Treasury realm(`gno.land/r/<ns>/coo/treasury`): `Withdraw(to, amount, memo)`, `W
 | ---- | ------ | ---- | ---- |
 | `COO_CHAIN_ID` | `dev` | chain id. realm이 다른 값을 알려 주면 시작하지 않는다. `COO_KEEPER_MNEMONIC`을 설정하면 반드시 직접 설정해야 한다. dev가 아닌 체인에서는 realm이 응답할 때까지 아무것도 받지 않는다(1초에서 두 배씩, 최대 30초 간격으로 다시 확인). | 설정한다. |
 | `COO_RPC_URL` | `http://127.0.0.1:26657` | 조회, 시뮬레이션, claim 전송에 쓰는 gno.land RPC. | 그 체인의 `https://` 엔드포인트. |
-| `COO_REALM` | `gno.land/r/jinoosss/coo` | Coo realm 경로. 모든 claim 서명에 들어가므로 웹의 `VITE_REALM`과 같아야 한다. | 배포한 realm 경로. |
+| `COO_REALM` | 코드의 realm (`main`은 `gno.land/r/nym-coogift777/coo`) | Coo realm 경로. 모든 claim 서명에 들어가므로 웹의 `VITE_REALM`과 같아야 한다. | 배포한 realm 경로. |
 | `COO_KEEPER_MNEMONIC` | dev 체인에서만 dev `keeper` 키 | 키퍼 계정의 니모닉. dev가 아닌 체인에서는 필수이고, `config/dev-accounts.json`의 공개 니모닉은 거부한다. | 이 키퍼만 쓰는 새 키에 GNOT를 조금 넣어 쓴다. 키퍼만 읽을 수 있는 파일에서 환경변수로 넘기고, 명령줄이나 저장소에는 절대 두지 않는다. |
 
 키 하나에 키퍼 프로세스는 하나만 띄운다. 계정 sequence, 처리 중인 claim, rate limit, shared QR 검사가 그 프로세스 안에 있다.
@@ -214,7 +216,7 @@ dev 체인은 이를 허용한다(일부는 경고를 남긴다). 어느 체인�
 | `VITE_CHAIN_ID` | 예 | `dev` | 앱이 서명하는 chain id. | 그 체인의 id. |
 | `VITE_RPC_URL` | 예 | `http://127.0.0.1:26657` | 조회, 시뮬레이션, tx 대기에 쓰는 RPC. Content-Security-Policy에서도 허용된다. | `https://` 엔드포인트. |
 | `VITE_KEEPER_URL` | 예 | `http://127.0.0.1:8095` | 키퍼 API. Content-Security-Policy에서도 허용된다. | `https://keeper.example`. 사이트 origin을 키퍼의 `COO_CORS_ORIGINS`에 넣는다. |
-| `VITE_REALM` | 아니요 | `gno.land/r/jinoosss/coo` | Coo realm 경로. 키퍼의 `COO_REALM`과 같아야 한다. GRC20 `Approve`의 spender를 여기서 유도하고, `ConfigJSON().address`가 다르면 생성과 top-up을 거절한다. | realm을 다른 경로에 배포했다면 반드시 설정한다. |
+| `VITE_REALM` | 아니요 | 코드의 realm (`main`은 `gno.land/r/nym-coogift777/coo`) | Coo realm 경로. 키퍼의 `COO_REALM`과 같아야 한다. GRC20 `Approve`의 spender를 여기서 유도하고, `ConfigJSON().address`가 다르면 생성과 top-up을 거절한다. | realm을 다른 경로에 배포했다면 반드시 설정한다. |
 | `VITE_SITE_ORIGIN` | 아니요 | (페이지를 내준 origin) | 사이트의 정식 origin(scheme과 host만). 링크 URL과 링크 키 메시지에 이 값을 쓰고, 다른 origin에서는 링크 생성·등록·복구를 막는다. | 설정한다(예: `https://coo.example`). 없으면 다른 주소(스테이징 사이트)에서 만든 링크를 실제 도메인에서 복구할 수 없다. |
 | `VITE_SITE_URL` | 아니요 | `VITE_SITE_ORIGIN` | 링크 미리보기 이미지(`og:image`)의 절대 URL 기준. `https://` URL이며 경로는 붙여도 되지만 인증 정보, query, fragment는 넣지 않는다. 둘 다 없으면 상대 URL이 되어 일부 크롤러는 이미지를 보여 주지 않는다. | `VITE_SITE_ORIGIN`을 설정했다면 비워 둔다. |
 | `VITE_MAX_GAS_PRICE` | 아니요(없으면 빌드가 경고) | (상한 없음) | 앱이 지갑 tx를 보내는 최고 체인 gas price. 단위는 1000 gas당 ugnot(`3`, `2.5`. 소수점 6자리 이하). | 설정한다. |

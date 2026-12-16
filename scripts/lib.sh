@@ -49,7 +49,8 @@ ACCOUNTS_FILE="${ACCOUNTS_FILE:-$COO_ROOT/config/dev-accounts.json}"
 GAS_FEE="${GAS_FEE:-1000000ugnot}"
 GAS_WANTED="${GAS_WANTED:-100000000}"
 
-COO="gno.land/r/jinoosss/coo"
+# The realm the contracts declare (scripts/paths.sh): make chain loads them as written.
+COO="$("$COO_SCRIPTS/paths.sh" realm)"
 # shellcheck disable=SC2034 # used by the scripts that source this file
 ACCESS="$COO/access"
 

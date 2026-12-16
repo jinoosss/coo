@@ -1,5 +1,5 @@
 // Package domain holds the Coo claim rules shared with the realm
-// (gno.land/r/jinoosss/coo): the signed claim message and input validation.
+// (gno.land/r/jinoosss/rc4/coo): the signed claim message and input validation.
 package domain
 
 import (

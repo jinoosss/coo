@@ -1,20 +1,22 @@
 // Command vectors prints deterministic ed25519 test vectors for the Coo
 // realm filetests (chain id "dev"). Link seeds are sha256("coo-test-<name>").
+// The realm path is part of every signed claim: -realm names it (default:
+// the repository's realm; scripts/paths.sh set re-signs the tests with it).
 //
-//	cd contracts/scripts/vectors && go run .
+//	cd contracts/scripts/vectors && go run . [-realm gno.land/r/<ns>/coo]
 package main
 
 import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
+	"flag"
 	"fmt"
 )
 
-const (
-	chainID = "dev"
-	realm   = "gno.land/r/jinoosss/coo"
-)
+const chainID = "dev"
+
+var realm = flag.String("realm", "gno.land/r/jinoosss/rc4/coo", "Coo realm path the claims are signed for")
 
 var addrs = map[string]string{
 	"bob":    "g1xhfpu0kgcqf549pufg9r6apx5fxyzmjrkp7mgq",
@@ -30,10 +32,12 @@ func key(name string) ed25519.PrivateKey {
 }
 
 func msg(id int, recipient, keeper string) string {
-	return fmt.Sprintf("coo:claim:v1|%s|%s|%d|%s|%s", chainID, realm, id, recipient, keeper)
+	return fmt.Sprintf("coo:claim:v1|%s|%s|%d|%s|%s", chainID, *realm, id, recipient, keeper)
 }
 
 func main() {
+	flag.Parse()
+
 	links := []string{"link1", "link2", "link3", "link9"}
 	for _, n := range links {
 		fmt.Printf("%s pub %s\n", n, hex.EncodeToString(key(n).Public().(ed25519.PublicKey)))

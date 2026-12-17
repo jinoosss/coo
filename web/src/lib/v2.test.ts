@@ -128,6 +128,15 @@ describe('deterministic link keys', () => {
     const v3 = canonicalMasterFromSignature((await alice.signArbitrary(campaignMasterMessage('dev', REALM, alice.address, origin, '5', nonce, 3))).signature);
     expect(toHex(v3)).toBe('9cf23dcdf820fd916787b06d20eb1714cdf6d19694eba7c11db8968c9f783bfc');
     expect((await deriveLink(v3, '5', 0, false)).pubKey).toBe('db3f49644cfcd24750e071ed0b29ac04fd1abfe9cc86c4c7eb6e4f83eb6f7a55');
+    // v4 golden values (sign-data format, purpose coo/link-keys, origin bound).
+    const req4 = { data: campaignMasterMessage('dev', REALM, alice.address, origin, '5', nonce, 4), purpose: 'coo/link-keys', origin };
+    const sig4 = (await alice.signData(req4)).signature;
+    const v4 = canonicalMasterFromSignature(sig4, 4);
+    expect(masterForVersion(4, sig4)).toEqual(v4);
+    expect(v4).not.toEqual(canonicalMasterFromSignature(sig4, 3)); // the label separates the versions
+    expect(toHex(v4)).toBe('877760dd24cc14067f451d069cfd06648d864b2aa47d010592ae4debf49b688d');
+    expect((await deriveLink(v4, '5', 0, false)).pubKey).toBe('8d0b236deef85b00622d38cb2c05cfdd077b3167cf08a5ec0cdbbed3fe29155d');
+    expect(linkPin(v4, '5', 0)).toBe('234319');
   });
 
   it('reads the link-key version from the campaign options', () => {
@@ -138,9 +147,17 @@ describe('deterministic link keys', () => {
     expect(keyScheme(`k3=${n3},tiers`)).toEqual({ version: 3, nonce: n3 });
     expect(keyScheme(`k2=${n2},k3=${n3}`)).toEqual({ version: 3, nonce: n3 });
     expect(keyScheme('k3=xyz')).toEqual({ version: 1 });
-    expect(keyNonceOption(n3)).toBe(`k3=${n3}`); // new campaigns: v3
+    expect(keyScheme(`k4=${n3},tiers`)).toEqual({ version: 4, nonce: n3 });
+    expect(keyScheme(`k3=${n2},k4=${n3}`)).toEqual({ version: 4, nonce: n3 });
+    expect(keyNonceOption(n3)).toBe(`k4=${n3}`); // new campaigns: v4
+    expect(keyNonceOption(n3, 3)).toBe(`k3=${n3}`);
     expect(keyNonceOption(n2, 2)).toBe(`k2=${n2}`);
     expect(`pin,tiers,${keyNonceOption(n3)}`.length).toBeLessThanOrEqual(64); // MaxOptionsLength
+    // v4 is one line (Ledger signs no line break in the sign-data format) and names itself first.
+    const v4 = campaignMasterMessage('dev', REALM, 'g1x', 'https://coo.example', '5', n3, 4);
+    expect(v4).not.toContain('\n');
+    expect(v4).toMatch(/^Coo link keys v4 for campaign #5 on https:\/\/coo\.example /);
+    expect(v4).toContain(`nonce ${n3}`);
     const v3 = campaignMasterMessage('dev', REALM, 'g1x', 'https://coo.example', '5', n3, 3);
     expect(v3.split('\n')[0]).toBe('Coo link keys v3');
     expect(v3.split('\n').slice(1)).toEqual(campaignMasterMessage('dev', REALM, 'g1x', 'https://coo.example', '5', n3).split('\n').slice(1));

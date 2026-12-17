@@ -9,8 +9,9 @@
  * landing on another account's controls, and separates visitors from
  * creators.
  *
- * The proof is a SignArbitrary signature over creatorSessionMessage, checked
- * when it is made. Only the outcome (account, network, expiry) is kept: the
+ * The proof is a SignArbitrary signature over creatorSessionMessage in the
+ * gno sign-data format (purpose "coo/sign-in", bound to the page's origin),
+ * checked when it is made. Only the outcome (account, network, expiry) is kept: the
  * signature itself is not stored. Creating a campaign from this browser also
  * opens a session, since the wallet has just signed for the account.
  *
@@ -36,20 +37,13 @@ export interface CreatorSession {
   via: 'signature' | 'create';
 }
 
-/** The text the wallet signs to open a session. */
+/** The text the wallet signs to open a session: one line, since Ledger signs no line break in the sign-data format. */
 export function creatorSessionMessage(p: { origin: string; chainId: string; realm: string; account: string; issuedAt: number; expiresAt: number; nonce: string }): string {
-  return [
-    'Coo creator sign-in',
-    `site: ${p.origin}`,
-    `chain: ${p.chainId}`,
-    `realm: ${p.realm}`,
-    `account: ${p.account}`,
-    `issued: ${new Date(p.issuedAt).toISOString()}`,
-    `expires: ${new Date(p.expiresAt).toISOString()}`,
-    `nonce: ${p.nonce}`,
-    '',
-    `This opens your campaigns on ${p.origin} for 24 hours. It is not a transaction, costs nothing and does not unlock any gift link.`,
-  ].join('\n');
+  return (
+    `Coo creator sign-in on ${p.origin} (chain ${p.chainId}, realm ${p.realm}, account ${p.account}, ` +
+    `issued ${new Date(p.issuedAt).toISOString()}, expires ${new Date(p.expiresAt).toISOString()}, nonce ${p.nonce}). ` +
+    `This opens your campaigns on ${p.origin} for 24 hours. It is not a transaction, costs nothing and does not unlock any gift link.`
+  );
 }
 
 export function newSessionNonce(): string {

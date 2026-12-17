@@ -141,7 +141,7 @@ set_namespace() {
     rm -f "$ROOT/$f.paths-bak"
   done < <(cd "$ROOT" && grep -rlE "gno\\.land/[pr]/$old/" \
     contracts keeper/internal/config/config.go keeper/internal/domain/claim.go \
-    web/src/config.ts web/src/lib/buildEnv.ts web/src/lib/coo.ts web/.env.development web/.env.example 2>/dev/null |
+    web/src/config.ts web/src/lib/buildEnv.ts web/src/lib/coo.ts web/e2e web/.env.development web/.env.example 2>/dev/null |
     grep -vE '(^|/)(node_modules|\.data)/' || true)
 
   # Claim signatures cover the realm path: swap every vector of the old

@@ -7,7 +7,7 @@ import { HDKey } from '@scure/bip32';
 import { mnemonicToSeed, validateMnemonic } from '@scure/bip39';
 import { wordlist as english } from '@scure/bip39/wordlists/english.js';
 
-import { makeArbitrarySignDoc, arbitrarySignBytes, type ArbitrarySignature } from './arbitrary';
+import { arbitrarySignBytes, makeArbitrarySignDoc, makeSignDataDoc, type ArbitrarySignature, type SignDataRequest } from './arbitrary';
 import { fromBase64, toBase64, utf8Decode } from './bytes';
 import { t } from '../i18n/core';
 import { ChainError, TxOutcomeUnknown } from './errors';
@@ -75,7 +75,15 @@ export class MnemonicSigner implements WalletSigner {
   }
 
   async signArbitrary(data: string): Promise<ArbitrarySignature> {
-    const doc = makeArbitrarySignDoc(this.#chainId, this.address, data);
+    return this.#signDoc(makeArbitrarySignDoc(this.#chainId, this.address, data));
+  }
+
+  /** Signs for req.origin as given: the dev wallet trusts the page, which Adena does not. */
+  async signData(req: SignDataRequest): Promise<ArbitrarySignature> {
+    return this.#signDoc(makeSignDataDoc(this.#chainId, this.address, req));
+  }
+
+  #signDoc(doc: Parameters<typeof arbitrarySignBytes>[0]): ArbitrarySignature {
     return {
       pubKey: { typeUrl: '/tm.PubKeySecp256k1', value: toBase64(this.#pub) },
       signature: toBase64(signBytes(arbitrarySignBytes(doc), this.#priv)),

@@ -2,7 +2,7 @@
  * Wallet signers that broadcast `/vm.m_call` txs: Adena (browser extension)
  * here, and a mnemonic signer (dev wallet, e2e script) in mnemonicSigner.ts.
  */
-import type { ArbitrarySignature, ArbitrarySignDoc } from './arbitrary';
+import type { ArbitrarySignature, ArbitrarySignDoc, SignDataRequest } from './arbitrary';
 import { fromBase64, utf8Decode } from './bytes';
 import { t } from '../i18n/core';
 import { ChainError, TxOutcomeUnknown } from './errors';
@@ -36,8 +36,18 @@ export interface WalletSigner {
   call(call: ContractCall, opts?: CallOptions): Promise<TxResult>;
   /** Several calls in one transaction (e.g. GRC20 Approve + CreateCampaign). */
   callMany(calls: ContractCall[], opts?: CallOptions): Promise<TxResult>;
-  /** Adena SignArbitrary-compatible signature (deterministic, RFC 6979). */
+  /**
+   * Legacy Adena SignArbitrary signature (Adena up to 1.23; deterministic,
+   * RFC 6979). Only campaigns with link keys v1 to v3 need it; a current
+   * Adena refuses it (LegacySignatureUnsupported).
+   */
   signArbitrary(data: string): Promise<ArbitrarySignature>;
+  /**
+   * Adena SignArbitrary signature in the gno sign-data format (Adena 1.24
+   * and later; deterministic, RFC 6979). The wallet binds the page's own
+   * origin: req.origin is the origin the caller expects it to be.
+   */
+  signData(req: SignDataRequest): Promise<ArbitrarySignature>;
   /** The signing account's secp256k1 public key when the wallet shares it (gas simulation of a first tx); null otherwise. */
   publicKey?(): Promise<Uint8Array | null>;
 }
@@ -55,7 +65,8 @@ interface AdenaResponse<D> {
 interface AdenaInjected {
   AddEstablish(name: string): Promise<AdenaResponse<unknown>>;
   GetAccount(): Promise<AdenaResponse<{ address: string; chainId: string; publicKey?: { value?: string } | null }>>;
-  SignArbitrary(p: { signer: string; data: string }): Promise<AdenaResponse<{ signed: ArbitrarySignDoc; signature: ArbitrarySignature }>>;
+  /** With purpose: the sign-data format (Adena 1.24+). Without: the legacy format, which Adena 1.24+ refuses (INVALID_FORMAT). */
+  SignArbitrary(p: { signer: string; data: string; purpose?: string }): Promise<AdenaResponse<{ signed: ArbitrarySignDoc; signature: ArbitrarySignature }>>;
   SwitchNetwork?(chainId: string): Promise<AdenaResponse<unknown>>;
   /** Wallet events: the account or network picked in the extension changed. */
   On?(event: 'changedAccount' | 'changedNetwork', cb: (payload: unknown) => void): void;
@@ -72,6 +83,30 @@ interface DoContractData {
   height?: string | number;
   check_tx?: { ResponseBase?: Partial<AbciResponseBase> };
   deliver_tx?: { ResponseBase?: Partial<AbciResponseBase> };
+}
+
+/**
+ * The wallet cannot sign the legacy SignArbitrary document any more (Adena
+ * 1.24 and later sign only the sign-data format), so the link keys of a
+ * campaign made before it cannot be derived again with this wallet.
+ */
+export class LegacySignatureUnsupported extends Error {
+  constructor() {
+    super(t('error.legacyKeySignature'));
+    this.name = 'LegacySignatureUnsupported';
+  }
+}
+
+/** Whether Adena refused a SignArbitrary request for lacking a purpose: it signs only the sign-data format. */
+function refusesLegacy(res: AdenaResponse<unknown>): boolean {
+  if (res.status === 'success' || res.type !== 'INVALID_FORMAT') return false;
+  let detail = res.message ?? '';
+  try {
+    detail += JSON.stringify(res.data ?? '');
+  } catch {
+    // unserializable data: the message alone decides
+  }
+  return /purpose/i.test(detail);
 }
 
 function adenaOk<D>(op: string, res: AdenaResponse<D>, allow: string[] = []): D {
@@ -219,7 +254,17 @@ export class AdenaSigner implements WalletSigner {
 
   async signArbitrary(data: string): Promise<ArbitrarySignature> {
     const signer = await this.signerOnChain();
-    const res = adenaOk('SignArbitrary', await this.adena.SignArbitrary({ signer, data }));
+    const answer = await this.adena.SignArbitrary({ signer, data });
+    if (refusesLegacy(answer)) throw new LegacySignatureUnsupported();
+    const res = adenaOk('SignArbitrary', answer);
+    if (!res.signature) throw new Error('Adena returned no signature');
+    return res.signature;
+  }
+
+  async signData(req: SignDataRequest): Promise<ArbitrarySignature> {
+    const signer = await this.signerOnChain();
+    // The origin is not sent: Adena takes it from the browser.
+    const res = adenaOk('SignArbitrary', await this.adena.SignArbitrary({ signer, data: req.data, purpose: req.purpose }));
     if (!res.signature) throw new Error('Adena returned no signature');
     return res.signature;
   }

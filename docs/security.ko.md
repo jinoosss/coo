@@ -37,23 +37,16 @@ secret_i = HMAC-SHA256(master, "coo:link:v1|<campaignId>|<i>")
 pin_i    = HMAC-SHA256(master, "coo:pin:v1|<campaignId>|<i>")[:8] as an integer mod 10^6
 ```
 
-**캠페인별 키(v3, 새 캠페인의 기본값. 그 전에는 v2).** 웹은 캠페인을 만들 때 128비트 랜덤 nonce를 캠페인 옵션(`k3=<32 hex>`, 기존 캠페인은 `k2=`)에 저장한다. 서명 메시지에는 사이트, 체인, realm, 계정, 캠페인, nonce가 들어간다(첫 줄은 `Coo link keys v3` 또는 `v2`).
+**캠페인별 키(v4, 새 캠페인의 기본값. 그 전에는 v3, v2).** 웹은 캠페인을 만들 때 128비트 랜덤 nonce를 캠페인 옵션(`k4=<32 hex>`, 기존 캠페인은 `k3=`나 `k2=`)에 저장한다. 서명 메시지에는 사이트, 체인, realm, 계정, 캠페인, nonce가 들어간다. sign-data 형식에서 Ledger가 줄바꿈에 서명하지 못하므로 v4는 한 줄이다(v3와 v2는 같은 항목을 여러 줄에 쓰고, 첫 줄은 `Coo link keys v3` 또는 `v2`).
 
 ```
-Coo link keys v3
-site: <web origin>
-chain: <chainId>
-realm: <realm>
-account: <creator address>
-campaign: <campaignId>
-nonce: <k3 nonce>
-
-Sign only on <web origin>. This signature unlocks the gift links of campaign #<campaignId>: never sign this message for another site.
-It is not a transaction and costs nothing.
+Coo link keys v4 for campaign #<campaignId> on <web origin> (chain <chainId>, realm <realm>, account <creator address>, nonce <k4 nonce>). Sign only on <web origin>: this signature unlocks the gift links of campaign #<campaignId>, so never sign it for another site. It is not a transaction and costs nothing.
 ```
 
-- 피싱으로 빼앗긴 v2나 v3 서명은 계정 전체가 아니라 **캠페인 하나**만 노출한다.
-- ECDSA 서명 `(r, s)`는 `(r, n − s)`로도 똑같이 유효하다. v2는 지갑이 돌려준 서명 바이트를 그대로 해시하므로, 어느 날 지갑이 다른 형태를 돌려주면 다른 링크가 유도된다. v3는 `r`과 `s`의 low 형태를 해시하므로(`master = sha256("coo:master:v3|" ‖ r ‖ s_low)`) 두 형태 모두 같은 링크를 유도한다. 캠페인은 만들어진 버전으로 계속 유도하므로 v1, v2 링크는 전과 똑같이 복구된다.
+- 피싱으로 빼앗긴 v2, v3, v4 서명은 계정 전체가 아니라 **캠페인 하나**만 노출한다.
+- v4는 gno sign-data 형식(Adena 1.24 이상)으로 서명한다. 서명 문서에는 요청한 페이지의 origin과 purpose `coo/link-keys`가 들어가고, origin은 페이지가 아니라 지갑이 브라우저에서 읽는다. 비슷하게 꾸민 사이트가 같은 텍스트를 요청해도 그 사이트의 origin에 대한 서명을 받으므로, 캠페인의 링크를 하나도 유도하지 못한다.
+- ECDSA 서명 `(r, s)`는 `(r, n − s)`로도 똑같이 유효하다. v2는 지갑이 돌려준 서명 바이트를 그대로 해시하므로, 어느 날 지갑이 다른 형태를 돌려주면 다른 링크가 유도된다. v3와 v4는 `r`과 `s`의 low 형태를 해시하므로(`master = sha256("coo:master:v<N>|" ‖ r ‖ s_low)`, `<N>`은 버전) 두 형태 모두 같은 링크를 유도한다. 캠페인은 만들어진 버전으로 계속 유도하므로 v1~v3 링크는 전과 똑같이 유도된다.
+- v1~v3는 이전 `SignArbitrary` 문서에 서명하는데, Adena 1.24 이상은 이 문서에 더 이상 서명하지 않는다. 그 링크는 브라우저 저장소나 CSV 백업, 또는 그 문서에 아직 서명하는 지갑으로 복구할 수 있고, 생성자는 캠페인을 종료해 환불받을 수 있다(트랜잭션이라 영향 없음). Adena가 요청을 거절하면 웹이 이 내용을 알린다.
 - nonce는 캠페인이 체인에 생긴 뒤에야 존재한다. 그래서 피싱 사이트가 아직 없는 캠페인의 서명을 모아 둘 수 없다.
 - nonce 도입 전에 만든 캠페인은 계정 전체용 **v1** 메시지를 계속 쓴다. 그 서명으로 계정의 모든 v1 링크와 PIN을 유도할 수 있다.
 
@@ -66,7 +59,7 @@ It is not a transaction and costs nothing.
 
 ### 사이트 origin 고정
 
-메시지에는 사이트 origin이 들어가고, origin이 다르면 다른 링크가 유도된다. `VITE_SITE_ORIGIN`을 설정하면(운영에서 권장) 링크 URL과 메시지가 항상 정식 사이트를 가리키고, 다른 origin(예: 스테이징 주소)에서는 링크 생성, 등록, 복구가 **막힌다**. 그래서 실제 도메인에서 링크를 복구할 수 있고, 비슷하게 꾸민 페이지의 요청은 눈에 띄게 달라진다. 지갑은 `SignArbitrary` 요청의 origin을 검증하지 않는다. 그래서 origin 줄은 사용자가 피싱을 알아차리게 도울 뿐, 피싱을 막지는 못한다.
+메시지에는 사이트 origin이 들어가고, origin이 다르면 다른 링크가 유도된다. `VITE_SITE_ORIGIN`을 설정하면(운영에서 권장) 링크 URL과 메시지가 항상 정식 사이트를 가리키고, 다른 origin(예: 스테이징 주소)에서는 링크 생성, 등록, 복구가 **막힌다**. 그래서 실제 도메인에서 링크를 복구할 수 있고, 비슷하게 꾸민 페이지의 요청은 눈에 띄게 달라진다. v1~v3에서는 지갑이 `SignArbitrary` 요청의 origin을 검증하지 않았으므로, origin 줄은 사용자가 피싱을 알아차리게 도울 뿐이었다. v4에서는 지갑이 요청한 페이지의 origin을 서명 문서에 직접 넣으므로, 다른 사이트에서 받은 서명으로는 다른 링크가 유도된다.
 
 ### PIN
 

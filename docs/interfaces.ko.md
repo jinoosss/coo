@@ -18,7 +18,14 @@
   - 여기서 `secret`은 base64url `#k=` 값의 43자 텍스트가 아니라 그것을 디코딩한 32바이트 원본이다. 카드와 seal의 HMAC 키도 같은 32바이트를 쓴다.
 - 결정적 링크 키(웹 `src/lib/linkKeys.ts`):
   - 생성자 지갑이 아래 메시지에 Adena `SignArbitrary`로 서명한다. 서명은 RFC 6979라서 같은 키로 서명하면 결과가 항상 같다.
-  - **v3(캠페인별, 새 캠페인의 기본값)**: 웹이 캠페인을 만들 때 128비트 랜덤 nonce를 옵션 `k3=<hex 32자>`에 넣는다. 그 캠페인의 링크는 아래 v2 메시지에서 첫 줄을 `Coo link keys v3`로 바꾼 메시지(`nonce: <k3 nonce>`)의 서명에서 유도한다. 서명 하나가 유출돼도 그 캠페인 하나만 노출된다. nonce는 캠페인이 생긴 뒤에야 알 수 있으므로, 피싱 사이트가 앞으로 만들 캠페인의 서명을 미리 받아 둘 수도 없다. 대신 캠페인마다 서명을 한 번씩 한다. v2와 달리, 지갑이 ECDSA 서명의 두 가지 유효한 형태 중 어느 것을 돌려줘도 master가 같다(아래 master 참고).
+  - v4는 gno sign-data 형식(Adena 1.24 이상, tm2 `std.SignDataPayload`)으로 서명한다. 서명되는 `sign/MsgSignData`에는 텍스트 그대로, 지갑이 브라우저에서 읽은 요청 페이지의 origin, purpose `coo/link-keys`가 들어간다. v1~v3는 이전 문서(텍스트를 base64로, origin과 purpose 없음)에 서명하는데, Adena 1.24 이상은 이 문서에 서명하지 않는다. 그래서 v1~v3 링크는 브라우저 저장소나 CSV 백업, 또는 그 문서에 아직 서명하는 지갑으로만 복구된다.
+  - **v4(캠페인별, 새 캠페인의 기본값)**: v3와 같되 옵션은 `k4=<hex 32자>`, 메시지는 아래 한 줄이다(sign-data 형식에서 Ledger가 줄바꿈에 서명하지 못하므로 한 줄로 쓴다). 지갑이 서명 문서에 페이지의 origin을 넣으므로, 다른 사이트가 요청해 받은 서명으로는 다른 링크가 유도된다.
+
+    ```
+    Coo link keys v4 for campaign #<campaignId> on <web origin> (chain <chainId>, realm <realm>, account <creator address>, nonce <k4 nonce>). Sign only on <web origin>: this signature unlocks the gift links of campaign #<campaignId>, so never sign it for another site. It is not a transaction and costs nothing.
+    ```
+
+  - **v3(캠페인별, `k3` 옵션이 있는 캠페인)**: 웹이 캠페인을 만들 때 128비트 랜덤 nonce를 옵션 `k3=<hex 32자>`에 넣는다. 그 캠페인의 링크는 아래 v2 메시지에서 첫 줄을 `Coo link keys v3`로 바꾼 메시지(`nonce: <k3 nonce>`)의 서명에서 유도한다. 서명 하나가 유출돼도 그 캠페인 하나만 노출된다. nonce는 캠페인이 생긴 뒤에야 알 수 있으므로, 피싱 사이트가 앞으로 만들 캠페인의 서명을 미리 받아 둘 수도 없다. 대신 캠페인마다 서명을 한 번씩 한다. v2와 달리, 지갑이 ECDSA 서명의 두 가지 유효한 형태 중 어느 것을 돌려줘도 master가 같다(아래 master 참고).
   - **v2(캠페인별, `k2` 옵션이 있는 캠페인)**: v3와 같되 옵션은 `k2=<hex 32자>`, 메시지는 아래와 같다. 이 방식으로 만든 캠페인은 계속 이 방식으로 유도한다.
 
     ```
@@ -47,11 +54,11 @@
     It is not a transaction and costs nothing.
     ```
 
-  - 캠페인의 버전은 옵션에서 읽는다. `k3=`(v3)가 먼저, 다음은 `k2=`(v2), 둘 다 없으면 v1이다. 캠페인은 항상 만들어진 버전으로 유도하므로 기존 링크도 같은 방식으로 복구된다.
-  - **v1 서명을 가진 사람은 그 계정의 모든 v1 링크와 PIN을 만들 수 있다**(v2나 v3 서명은 그 캠페인 하나). 그래서 메시지에 사이트 origin을 넣고, 다른 사이트에서는 서명하지 말라고 경고한다. origin이 바뀌면 다른 링크가 유도된다. 도메인을 옮길 때는 옛 origin에서 링크를 CSV로 백업해 둔다.
+  - 캠페인의 버전은 옵션에서 읽는다. `k4=`(v4)가 먼저, 다음은 `k3=`(v3), `k2=`(v2) 순이고, 모두 없으면 v1이다. 캠페인은 항상 만들어진 버전으로 유도하므로 기존 링크도 같은 방식으로 복구된다.
+  - **v1 서명을 가진 사람은 그 계정의 모든 v1 링크와 PIN을 만들 수 있다**(v2~v4 서명은 그 캠페인 하나). 그래서 메시지에 사이트 origin을 넣고, 다른 사이트에서는 서명하지 말라고 경고한다. origin이 바뀌면 다른 링크가 유도된다. 도메인을 옮길 때는 옛 origin에서 링크를 CSV로 백업해 둔다.
   - 서명(64바이트 compact secp256k1 `r ‖ s`)에서 아래 값을 차례로 만든다.
     - v1, v2: `master = sha256(signature bytes)`. 지갑이 돌려준 바이트 그대로다.
-    - v3: `master = sha256("coo:master:v3|" ‖ r ‖ s')`. `s'`는 `s`의 low 형태다(`s > n/2`이면 `s' = n − s`, `n`은 secp256k1 위수). `(r, s)`와 `(r, n − s)`는 같은 메시지의 유효한 서명이므로, 지갑이 어느 쪽을 돌려줘도 같은 링크가 유도된다.
+    - v3, v4: `master = sha256("coo:master:v<N>|" ‖ r ‖ s')`. `<N>`은 버전(`3` 또는 `4`)이다. `s'`는 `s`의 low 형태다(`s > n/2`이면 `s' = n − s`, `n`은 secp256k1 위수). `(r, s)`와 `(r, n − s)`는 같은 메시지의 유효한 서명이므로, 지갑이 어느 쪽을 돌려줘도 같은 링크가 유도된다.
     - `secret_i = HMAC-SHA256(master, "coo:link:v1|<campaignId>|<i>")`
     - `pin_i = HMAC-SHA256(master, "coo:pin:v1|<campaignId>|<i>")`의 앞 8바이트를 정수로 읽어 `mod 10^6` 한 값(0으로 채운 6자리).
   - 브라우저 저장소를 잃어도 같은 지갑으로 다시 서명하면 `i = 0…linkCount+25` 범위를 유도해 체인의 공개키와 대조하고 링크를 복구한다.
@@ -530,7 +537,7 @@ shared QR 캠페인:
 
 생성자 sign-in:
 
-- 관리 화면과 인쇄 화면은 캠페인 생성자 지갑만 연다. 지갑이 sign-in 메시지에 서명하면(수수료 없음, 아무것도 전송하지 않음) 24시간 동안 열린다. 캠페인을 만든 직후에는 생성 tx 서명으로 대신한다.
+- 관리 화면과 인쇄 화면은 캠페인 생성자 지갑만 연다. 지갑이 sign-in 메시지에 서명하면(수수료 없음, 아무것도 전송하지 않음. 한 줄이며 purpose `coo/sign-in`의 sign-data 형식) 24시간 동안 열린다. 캠페인을 만든 직후에는 생성 tx 서명으로 대신한다.
 - 세션은 계정 하나의 연결에 묶인다. 계정을 바꾸거나 연결을 끊으면 끝난다. 관리 종료(sign-out)를 누르면 세션이 끝나고, 페이지가 메모리에 들고 있던 링크 master 키도 버린다.
 - UX를 위한 장치다. 권한은 realm이 tx 서명자로 판단한다.
 

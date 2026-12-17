@@ -2,7 +2,7 @@ import type { Messages } from './en';
 
 /** Spanish messages. */
 export const es: Messages = {
-  'meta.title': 'Coo — envía regalos con un enlace',
+  'meta.title': 'Coo — regalos de GNOT y GRC20 con un enlace en gno.land',
   'lang.label': 'Idioma',
 
   // Layout
@@ -501,7 +501,8 @@ export const es: Messages = {
   'error.noFunds': 'La cuenta {addr} aún no tiene fondos en esta cadena.',
   'error.rpcDown': 'No se puede acceder al RPC de gno.land en {url}',
   'error.notCreator': 'La billetera está en {addr}, pero esta campaña la creó {creator}. Cambia la billetera a la cuenta creadora: los enlaces hechos con otra cuenta nunca se podrían recuperar.',
-  'error.badKeySignature': 'La billetera devolvió una firma de claves de enlace que no se verifica para {addr}, así que no se crearon enlaces con ella. Comprueba que Adena esté en esta cuenta e inténtalo de nuevo.',
+  'error.badKeySignature': 'La billetera devolvió una firma de claves de enlace que no se verifica para {addr}, así que no se crearon enlaces con ella. Comprueba que Adena esté actualizada (1.24 o posterior) y en esta cuenta, e inténtalo de nuevo.',
+  'error.legacyKeySignature': 'Los enlaces de esta campaña se crearon con el formato de firma anterior de Adena, que Adena 1.24 y posteriores ya no firman, así que esta billetera no puede volver a generarlos. Los enlaces guardados en este navegador o en una copia CSV siguen funcionando, y aún puedes cerrar la campaña para recuperar los fondos.',
   'error.gasPrice': 'No se pudo leer el precio del gas de la cadena para fijar la comisión. Inténtalo de nuevo en un momento.',
   'error.keeperOther': 'El keeper de Coo rechazó este cobro ({code}). Cóbralo con tu propia billetera o inténtalo más tarde.',
   'error.depositCap': 'Esta transacción bloquearía {gnot} GNOT de depósito de almacenamiento, más de lo que la cadena permite a una transacción. No se envió nada.',
@@ -512,7 +513,7 @@ export const es: Messages = {
   'creator.signButton': 'Firmar y gestionar',
   'creator.signing': 'Esperando la firma…',
   'creator.otherAccount': '¿No es esta cuenta? Cámbiala en Adena: Coo la sigue.',
-  'creator.badSignature': 'La firma de la billetera no se pudo verificar para {addr}. Comprueba que Adena esté en esta cuenta e inténtalo de nuevo.',
+  'creator.badSignature': 'La firma de la billetera no se pudo verificar para {addr}. Comprueba que Adena esté actualizada (1.24 o posterior) y en esta cuenta, e inténtalo de nuevo.',
   'creator.connectFirst': 'Conecta primero tu billetera.',
   'creator.signOut': 'Salir del modo gestión',
   'creator.bar': 'Modo gestión',

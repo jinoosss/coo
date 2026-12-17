@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import { verifyArbitrary } from './arbitrary';
+import { SIGN_PURPOSE, verifyArbitrary, type ArbitrarySignature } from './arbitrary';
 import { fromBase64, toBase64 } from './bytes';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 
@@ -38,8 +38,43 @@ describe('link-key signatures', () => {
   });
 });
 
+/** The high-S form (r, n - s) of a signature: as valid as the low one. */
+function highS(sig: ArbitrarySignature): ArbitrarySignature {
+  const s = secp256k1.Signature.fromBytes(fromBase64(sig.signature), 'compact');
+  return { ...sig, signature: toBase64(new secp256k1.Signature(s.r, secp256k1.Point.CURVE().n - s.s).toBytes('compact')) };
+}
+
 describe('getMaster', () => {
-  const campaign = (creator: string, version: 2 | 3 = 3) => ({ id: '5', options: keyNonceOption(NONCE, version), creator });
+  const campaign = (creator: string, version: 2 | 3 | 4 = 4) => ({ id: '5', options: keyNonceOption(NONCE, version), creator });
+
+  it('signs v4 in the sign-data format, bound to the origin and the link-keys purpose', async () => {
+    clearMasters();
+    const alice = await dev('alice');
+    const v4 = await getMaster(alice, 'dev', REALM, ORIGIN, campaign(alice.address));
+    const req = { data: campaignMasterMessage('dev', REALM, alice.address, ORIGIN, '5', NONCE, 4), purpose: SIGN_PURPOSE.linkKeys, origin: ORIGIN };
+    expect(v4).toEqual(canonicalMasterFromSignature((await alice.signData(req)).signature, 4));
+    // Another origin (a lookalike site) gets a signature that derives other links.
+    clearMasters();
+    expect(await getMaster(alice, 'dev', REALM, 'https://coo.example.evil', campaign(alice.address))).not.toEqual(v4);
+  });
+
+  it('refuses a v4 signature of the legacy document (an Adena older than 1.24)', async () => {
+    clearMasters();
+    const alice = await dev('alice');
+    const old: WalletSigner = { ...alice, kind: 'adena', label: 'x', getAddress: async () => alice.address, call: alice.call, callMany: alice.callMany, signArbitrary: (d) => alice.signArbitrary(d), signData: (r) => alice.signArbitrary(r.data) };
+    await expect(getMaster(old, 'dev', REALM, ORIGIN, campaign(alice.address))).rejects.toThrow(/does not verify/);
+  });
+
+  it('passes on the error of a wallet that no longer signs the legacy document (v1 to v3)', async () => {
+    clearMasters();
+    const alice = await dev('alice');
+    const current: WalletSigner = {
+      ...alice, kind: 'adena', label: 'x', getAddress: async () => alice.address, call: alice.call, callMany: alice.callMany, signData: (r) => alice.signData(r),
+      signArbitrary: async () => { throw new Error('legacy refused'); },
+    };
+    await expect(getMaster(current, 'dev', REALM, ORIGIN, campaign(alice.address, 3))).rejects.toThrow(/legacy refused/);
+    expect(await getMaster(current, 'dev', REALM, ORIGIN, campaign(alice.address, 4))).toBeInstanceOf(Uint8Array);
+  });
 
   it('derives the creator master from a verified signature, with the version the campaign was made with', async () => {
     clearMasters();
@@ -70,29 +105,29 @@ describe('getMaster', () => {
     useSessionStorage(null);
   });
 
-  it('derives the same v3 master whichever valid form of the signature the wallet returns', async () => {
+  it('derives the same v3 and v4 master whichever valid form of the signature the wallet returns', async () => {
     clearMasters();
     const alice = await dev('alice');
     // A wallet returning the high-S form (r, n - s) of the same signature: valid too.
-    const highS: WalletSigner = {
+    const high: WalletSigner = {
       ...alice,
       kind: 'adena',
       label: 'x',
       getAddress: async () => alice.address,
       call: alice.call,
       callMany: alice.callMany,
-      signArbitrary: async (d) => {
-        const sig = await alice.signArbitrary(d);
-        const s = secp256k1.Signature.fromBytes(fromBase64(sig.signature), 'compact');
-        return { ...sig, signature: toBase64(new secp256k1.Signature(s.r, secp256k1.Point.CURVE().n - s.s).toBytes('compact')) };
-      },
+      signArbitrary: async (d) => highS(await alice.signArbitrary(d)),
+      signData: async (r) => highS(await alice.signData(r)),
     };
-    const low = await getMaster(alice, 'dev', REALM, ORIGIN, campaign(alice.address, 3));
-    clearMasters();
-    expect(await getMaster(highS, 'dev', REALM, ORIGIN, campaign(alice.address, 3))).toEqual(low);
+    for (const v of [3, 4] as const) {
+      clearMasters();
+      const low = await getMaster(alice, 'dev', REALM, ORIGIN, campaign(alice.address, v));
+      clearMasters();
+      expect(await getMaster(high, 'dev', REALM, ORIGIN, campaign(alice.address, v))).toEqual(low);
+    }
     // v2 hashes the bytes as returned: the two forms would derive different links (why v3 exists).
     clearMasters();
-    const v2High = await getMaster(highS, 'dev', REALM, ORIGIN, campaign(alice.address, 2));
+    const v2High = await getMaster(high, 'dev', REALM, ORIGIN, campaign(alice.address, 2));
     clearMasters();
     expect(await getMaster(alice, 'dev', REALM, ORIGIN, campaign(alice.address, 2))).not.toEqual(v2High);
   });
@@ -109,7 +144,8 @@ describe('getMaster', () => {
     const alice = await dev('alice');
     const bob = await dev('bob');
     // Reports alice's address but signs with bob's key, like an account switch mid-request.
-    const mixed: WalletSigner = { ...bob, kind: 'adena', label: 'x', getAddress: async () => alice.address, signArbitrary: (d) => bob.signArbitrary(d), call: bob.call, callMany: bob.callMany };
+    const mixed: WalletSigner = { ...bob, kind: 'adena', label: 'x', getAddress: async () => alice.address, signArbitrary: (d) => bob.signArbitrary(d), signData: (r) => bob.signData(r), call: bob.call, callMany: bob.callMany };
     await expect(getMaster(mixed, 'dev', REALM, ORIGIN, campaign(alice.address))).rejects.toThrow(/does not verify/);
+    await expect(getMaster(mixed, 'dev', REALM, ORIGIN, campaign(alice.address, 3))).rejects.toThrow(/does not verify/);
   });
 });

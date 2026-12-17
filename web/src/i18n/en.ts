@@ -1,6 +1,6 @@
 /** English messages: the source dictionary. Placeholders are `{name}`. */
 export const en = {
-  'meta.title': 'Coo — send gifts with a link',
+  'meta.title': 'Coo — GNOT & GRC20 gift links on gno.land',
   'lang.label': 'Language',
 
   // Layout
@@ -499,7 +499,8 @@ export const en = {
   'error.noFunds': 'Account {addr} has no funds on this chain yet.',
   'error.rpcDown': 'Cannot reach the gno.land RPC at {url}',
   'error.notCreator': 'The wallet is on {addr}, but this campaign was created by {creator}. Switch the wallet to the creator account: links made with another account could never be recovered.',
-  'error.badKeySignature': 'The wallet returned a link-key signature that does not verify for {addr}, so no links were made from it. Make sure Adena is on this account and try again.',
+  'error.badKeySignature': 'The wallet returned a link-key signature that does not verify for {addr}, so no links were made from it. Make sure Adena is up to date (1.24 or later) and on this account, and try again.',
+  'error.legacyKeySignature': "This campaign's links were made with Adena's older signature format, which Adena 1.24 and later no longer sign, so this wallet cannot derive them again. Links saved in this browser or in a CSV backup still work, and you can still close the campaign for a refund.",
   'error.gasPrice': "Could not read the chain's gas price to set the transaction fee. Try again in a moment.",
   'error.keeperOther': 'The Coo keeper refused this claim ({code}). Claim with your own wallet, or try again later.',
   'error.depositCap': 'This transaction would lock {gnot} GNOT of storage deposit, more than the chain lets one transaction lock. Nothing was sent.',
@@ -510,7 +511,7 @@ export const en = {
   'creator.signButton': 'Sign and manage',
   'creator.signing': 'Waiting for the signature…',
   'creator.otherAccount': 'Not this account? Switch it in Adena: Coo follows.',
-  'creator.badSignature': "The wallet's signature did not verify for {addr}. Check that Adena is on this account and try again.",
+  'creator.badSignature': "The wallet's signature did not verify for {addr}. Check that Adena is up to date (1.24 or later) and on this account, and try again.",
   'creator.connectFirst': 'Connect your wallet first.',
   'creator.signOut': 'Leave manage mode',
   'creator.bar': 'Manage mode',

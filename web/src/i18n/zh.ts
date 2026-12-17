@@ -2,7 +2,7 @@ import type { Messages } from './en';
 
 /** Simplified Chinese messages. */
 export const zh: Messages = {
-  'meta.title': 'Coo — 用链接发送礼物',
+  'meta.title': 'Coo — 在 gno.land 用链接发送 GNOT·GRC20 礼物',
   'lang.label': '语言',
 
   // Layout
@@ -501,7 +501,8 @@ export const zh: Messages = {
   'error.noFunds': '账户 {addr} 在此链上尚无资金。',
   'error.rpcDown': '无法连接 {url} 的 gno.land RPC',
   'error.notCreator': '钱包当前是 {addr}，但此活动由 {creator} 创建。请将钱包切换到创建者账户：用其他账户生成的链接永远无法恢复。',
-  'error.badKeySignature': '钱包返回的链接密钥签名无法验证为 {addr} 的签名，因此没有用它生成链接。请确认 Adena 在此账户上后重试。',
+  'error.badKeySignature': '钱包返回的链接密钥签名无法验证为 {addr} 的签名，因此没有用它生成链接。请确认 Adena 已更新到最新版本（1.24 或更高）并在此账户上，然后重试。',
+  'error.legacyKeySignature': '此活动的链接是用 Adena 旧的签名格式生成的，Adena 1.24 及更高版本不再使用这种格式签名，因此无法用此钱包重新生成。保存在此浏览器或 CSV 备份中的链接仍然可用，你也仍然可以关闭活动取回资金。',
   'error.gasPrice': '无法读取链上的 gas 价格来设置交易手续费。请稍后重试。',
   'error.keeperOther': 'Coo keeper 拒绝了此次领取（{code}）。请用自己的钱包领取，或稍后再试。',
   'error.depositCap': '这笔交易需要锁定 {gnot} GNOT 存储押金，超过链对一笔交易允许的数额。未发送任何内容。',
@@ -512,7 +513,7 @@ export const zh: Messages = {
   'creator.signButton': '签名并管理',
   'creator.signing': '正在等待签名…',
   'creator.otherAccount': '不是这个账户？在 Adena 中切换，Coo 会跟着切换。',
-  'creator.badSignature': '钱包返回的签名无法验证为 {addr} 的签名。请确认 Adena 使用的是这个账户后重试。',
+  'creator.badSignature': '钱包返回的签名无法验证为 {addr} 的签名。请确认 Adena 已更新到最新版本（1.24 或更高）并使用这个账户，然后重试。',
   'creator.connectFirst': '请先连接钱包。',
   'creator.signOut': '退出管理模式',
   'creator.bar': '管理模式',

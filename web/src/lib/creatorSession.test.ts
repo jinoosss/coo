@@ -22,17 +22,19 @@ describe('creator sign-in message', () => {
   it('never reads like a link-key message', () => {
     expect(msg).not.toBe(masterMessage(CHAIN, REALM, ALICE, ORIGIN));
     expect(msg).not.toBe(campaignMasterMessage(CHAIN, REALM, ALICE, ORIGIN, '1', '00'.repeat(16)));
-    expect(msg.split('\n')[0]).toBe('Coo creator sign-in');
+    expect(msg).not.toBe(campaignMasterMessage(CHAIN, REALM, ALICE, ORIGIN, '1', '00'.repeat(16), 4));
+    expect(msg).toMatch(/^Coo creator sign-in on /);
     expect(msg).not.toMatch(/^Coo link keys/);
-    expect(masterMessage(CHAIN, REALM, ALICE, ORIGIN).split('\n')[0]).not.toBe(msg.split('\n')[0]);
   });
 
-  it('names the site, account, network and expiry', () => {
-    expect(msg).toContain(`site: ${ORIGIN}`);
-    expect(msg).toContain(`account: ${ALICE}`);
-    expect(msg).toContain(`chain: ${CHAIN}`);
-    expect(msg).toContain(`realm: ${REALM}`);
-    expect(msg).toContain(`expires: ${new Date(SESSION_MS).toISOString()}`);
+  it('is one line naming the site, account, network and expiry', () => {
+    // Ledger signs no line break in the sign-data format.
+    expect(msg).not.toContain('\n');
+    expect(msg).toContain(`on ${ORIGIN} (`);
+    expect(msg).toContain(`account ${ALICE}`);
+    expect(msg).toContain(`chain ${CHAIN}`);
+    expect(msg).toContain(`realm ${REALM}`);
+    expect(msg).toContain(`expires ${new Date(SESSION_MS).toISOString()}`);
   });
 });
 

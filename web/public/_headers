@@ -9,6 +9,8 @@
 # pages, which also allow Cloudflare Turnstile) are filled in by the build from
 # VITE_RPC_URL and VITE_KEEPER_URL (src/lib/csp.ts; COO_CSP=report-only|off).
 # Strict-Transport-Security gets includeSubDomains with COO_HSTS_INCLUDE_SUBDOMAINS=true.
+# X-Robots-Tag: claim, manage and print pages are never indexed; a build for
+# a chain other than mainnet also adds it to /* (src/lib/seo.ts).
 /*
   X-Frame-Options: DENY
   Cross-Origin-Opener-Policy: same-origin
@@ -23,6 +25,14 @@
 /c/*
   ! Content-Security-Policy
   Content-Security-Policy: __COO_CSP_CLAIM__
+  X-Robots-Tag: noindex, nofollow
+
+# Manage and print pages: a creator's tools, never search results.
+/campaigns/:id/manage
+  X-Robots-Tag: noindex, nofollow
+
+/campaigns/:id/print
+  X-Robots-Tag: noindex, nofollow
 
 # Vite emits content-hashed file names under /assets.
 /assets/*

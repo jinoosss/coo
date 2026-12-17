@@ -26,6 +26,7 @@ import { KeeperClient, KeeperError, keeperServes } from '../src/lib/keeper';
 import { openSeal, sealAmount } from '../src/lib/seal';
 import { RpcClient } from '../src/lib/rpc';
 import { MnemonicSigner } from '../src/lib/mnemonicSigner';
+import { LegacySignatureUnsupported, type WalletSigner } from '../src/lib/signer';
 import { randomSplit } from '../src/lib/split';
 import { sendSized } from '../src/lib/txGas';
 
@@ -327,6 +328,32 @@ describe('coo v2 e2e', () => {
     // Recovery: a fresh master (another device) finds the registered key.
     clearMasters();
     expect((await deriveLink(await getMaster(alice, CHAIN, REALM, origin, c), id, 0, false)).pubKey).toBe(l.pubKey);
+
+    const to = freshAddress();
+    const res = await keeper.claim({ campaignId: id, pubKey: l.pubKey, recipient: to, signature: signClaim(l.seed, claimMessage(CHAIN, REALM, id, to, info.keeper)) });
+    expect(res.amount).toBe('100000');
+  }, 120_000);
+
+  it('v3 campaign on a wallet that no longer signs the legacy document: links through the sign-data fallback', async () => {
+    const alice = await signer('alice');
+    const info = await keeper.info();
+    const nonce = newKeyNonce();
+    // Created before sign-data (k3): Adena 1.24+ refuses its legacy link-key request.
+    const id = await create(alice, { title: 'v3 on Adena 1.24', asset: 'ugnot', mode: 'fixed', pot: 100_000n, maxClaims: 1, options: keyNonceOption(nonce, 3) });
+    const c = (await coo.campaign(id))!;
+    const current: WalletSigner = {
+      kind: 'adena', label: 'Adena 1.24', getAddress: () => alice.getAddress(), call: (x, o) => alice.call(x, o), callMany: (x, o) => alice.callMany(x, o),
+      signData: (r) => alice.signData(r),
+      signArbitrary: async () => { throw new LegacySignatureUnsupported(); },
+    };
+    const origin = 'http://localhost:5175';
+    clearMasters();
+    const m = await getMaster(current, CHAIN, REALM, origin, c);
+    const l = await deriveLink(m, id, 0, false);
+    await alice.call(cooCalls.addLinks(REALM, id, await entries(id, [l])), { gasWanted: addLinksGas(1, 4096) });
+    // Another device on a current wallet recovers it.
+    clearMasters();
+    expect((await deriveLink(await getMaster(current, CHAIN, REALM, origin, c), id, 0, false)).pubKey).toBe(l.pubKey);
 
     const to = freshAddress();
     const res = await keeper.claim({ campaignId: id, pubKey: l.pubKey, recipient: to, signature: signClaim(l.seed, claimMessage(CHAIN, REALM, id, to, info.keeper)) });

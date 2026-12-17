@@ -149,6 +149,20 @@ label.lang-select:focus-within {
   text-align: center;
 }
 
+.footer-links {
+  margin: 6px 0;
+}
+
+.footer-links a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.footer-links a:hover {
+  color: var(--ink);
+}
+
 .btn {
   display: inline-flex;
   align-items: center;

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { config } from '../config';
+import type { Lang } from '../i18n/core';
 import { LanguageSelect, useI18n } from '../i18n/react';
 import { Link, usePath } from '../router';
 import { WalletMenu } from '../wallet/WalletMenu';
@@ -11,8 +12,16 @@ import { Flock, setFlockEnabled, useFlockEnabled } from './Flock';
 import { Pigeon } from './Pigeon';
 import { SortieLayer } from './Sortie';
 
+/** The source repository. */
+export const REPO_URL = 'https://github.com/jinoosss/coo';
+
+/** The service overview, in Korean for Korean and in English for the other languages (the docs have no others). */
+export function docsUrl(lang: Lang): string {
+  return `${REPO_URL}/blob/main/docs/overview${lang === 'ko' ? '.ko' : ''}.md`;
+}
+
 export function Layout({ children, bare = false }: { children: ReactNode; bare?: boolean }) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const flock = useFlockEnabled();
   const sound = useSoundOn();
   const health = useAppHealth();
@@ -58,6 +67,15 @@ export function Layout({ children, bare = false }: { children: ReactNode; bare?:
       <main>{children}</main>
       <footer className="footer">
         {t('footer.tagline')} · {t('footer.chain')} <code>{config.chainId}</code> · {t('footer.realm')} <code>{config.realm}</code>
+        <div className="footer-links">
+          <a href={REPO_URL} target="_blank" rel="noreferrer">
+            GitHub
+          </a>
+          {' · '}
+          <a href={docsUrl(lang)} target="_blank" rel="noreferrer">
+            {t('footer.docs')}
+          </a>
+        </div>
         <div>
           <button type="button" className="btn btn-ghost btn-sm flock-toggle" aria-pressed={flock} onClick={() => setFlockEnabled(!flock)}>
             🐦 {flock ? t('flock.on') : t('flock.off')}

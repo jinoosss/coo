@@ -11,6 +11,7 @@ export const ko: Messages = {
   'footer.tagline': 'Coo · gno.land 링크 선물',
   'footer.chain': '체인',
   'footer.realm': 'realm',
+  'footer.docs': '문서',
   'flock.on': '비둘기 숨기기',
   'flock.off': '비둘기 날리기',
   'sound.on': '구구 소리 끄기',

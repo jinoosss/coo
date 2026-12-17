@@ -11,6 +11,7 @@ export const ja: Messages = {
   'footer.tagline': 'Coo · gno.land のリンクギフト',
   'footer.chain': 'チェーン',
   'footer.realm': 'レルム',
+  'footer.docs': 'ドキュメント',
   'flock.on': 'ハトを隠す',
   'flock.off': 'ハトを飛ばす',
   'sound.on': 'クルッの音を消す',

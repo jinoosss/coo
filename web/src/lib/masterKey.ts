@@ -3,17 +3,19 @@
  * every link of every campaign of an account).
  */
 import { t } from '../i18n/core';
-import { verifyArbitrary } from './arbitrary';
-import { campaignMasterMessage, keyScheme, masterForVersion, masterMessage } from './linkKeys';
+import { SIGN_PURPOSE, verifyArbitrary, verifySignData } from './arbitrary';
+import { campaignMasterMessage, keyScheme, masterForVersion, masterMessage, signsSignData } from './linkKeys';
 import type { WalletSigner } from './signer';
 
 const cache = new Map<string, Uint8Array>();
 
 /**
  * The master key of a campaign's links: from the campaign's own message when
- * it has a key nonce (one signature per campaign: v3, or v2 for older
+ * it has a key nonce (one signature per campaign: v4, or v3 and v2 for older
  * campaigns), else from the account-wide v1 message (campaigns made before
- * nonces).
+ * nonces). v4 signs the gno sign-data format, bound to origin (which must be
+ * this page's own) and the link-keys purpose; v1 to v3 sign the legacy
+ * document, which a current Adena refuses (LegacySignatureUnsupported).
  *
  * Only the campaign's creator can derive its links: the wallet must be on
  * that account (a link made with another account's key could be registered
@@ -30,15 +32,24 @@ export async function getMaster(
 ): Promise<Uint8Array> {
   const address = await signer.getAddress();
   if (address !== campaign.creator) throw new Error(t('error.notCreator', { creator: campaign.creator, addr: address }));
-  // Each campaign derives with the version it was created with (v3 new, v2 and v1 older).
+  // Each campaign derives with the version it was created with (v4 new, v3 to v1 older).
   const scheme = keyScheme(campaign.options);
   const key = cacheKey(chainId, realm, origin, address, campaign);
   let m = cache.get(key);
   if (!m) {
     const msg =
       scheme.version === 1 ? masterMessage(chainId, realm, address, origin) : campaignMasterMessage(chainId, realm, address, origin, campaign.id, scheme.nonce, scheme.version);
-    const sig = await signer.signArbitrary(msg);
-    if (!verifyArbitrary(chainId, address, msg, sig)) throw new Error(t('error.badKeySignature', { addr: address }));
+    let ok: boolean;
+    let sig;
+    if (signsSignData(scheme.version)) {
+      const req = { data: msg, purpose: SIGN_PURPOSE.linkKeys, origin };
+      sig = await signer.signData(req);
+      ok = verifySignData(chainId, address, req, sig);
+    } else {
+      sig = await signer.signArbitrary(msg);
+      ok = verifyArbitrary(chainId, address, msg, sig);
+    }
+    if (!ok) throw new Error(t('error.badKeySignature', { addr: address }));
     m = masterForVersion(scheme.version, sig.signature);
     cache.set(key, m);
   }

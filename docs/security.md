@@ -37,23 +37,16 @@ secret_i = HMAC-SHA256(master, "coo:link:v1|<campaignId>|<i>")
 pin_i    = HMAC-SHA256(master, "coo:pin:v1|<campaignId>|<i>")[:8] as an integer mod 10^6
 ```
 
-**Per-campaign keys (v3, the default for new campaigns; v2 before it).** At creation the web app stores a 128-bit random nonce in the campaign options (`k3=<32 hex>`; older campaigns `k2=`). The signed message names the site, chain, realm, account, campaign and nonce (its first line is `Coo link keys v3` or `v2`):
+**Per-campaign keys (v4, the default for new campaigns; v3 and v2 before it).** At creation the web app stores a 128-bit random nonce in the campaign options (`k4=<32 hex>`; older campaigns `k3=` or `k2=`). The signed message names the site, chain, realm, account, campaign and nonce. v4 is one line, since Ledger signs no line break in the sign-data format (v3 and v2 spread the same fields over lines, starting `Coo link keys v3` or `v2`):
 
 ```
-Coo link keys v3
-site: <web origin>
-chain: <chainId>
-realm: <realm>
-account: <creator address>
-campaign: <campaignId>
-nonce: <k3 nonce>
-
-Sign only on <web origin>. This signature unlocks the gift links of campaign #<campaignId>: never sign this message for another site.
-It is not a transaction and costs nothing.
+Coo link keys v4 for campaign #<campaignId> on <web origin> (chain <chainId>, realm <realm>, account <creator address>, nonce <k4 nonce>). Sign only on <web origin>: this signature unlocks the gift links of campaign #<campaignId>, so never sign it for another site. It is not a transaction and costs nothing.
 ```
 
-- A phished v2 or v3 signature exposes **one campaign**, not the account.
-- An ECDSA signature `(r, s)` is equally valid as `(r, n − s)`. v2 hashes the signature bytes as the wallet returned them, so a wallet that one day returned the other form would derive other links. v3 hashes `r` and the low form of `s` (`master = sha256("coo:master:v3|" ‖ r ‖ s_low)`), so both forms derive the same links. Each campaign keeps deriving with the version it was created with: v1 and v2 links are recovered exactly as before.
+- A phished v2, v3 or v4 signature exposes **one campaign**, not the account.
+- v4 is signed in the gno sign-data format (Adena 1.24 and later). Its document binds the origin of the requesting page, which the wallet takes from the browser rather than from the page, and the purpose `coo/link-keys`. A lookalike site that asks for the same text gets a signature over its own origin, which derives none of the campaign's links.
+- An ECDSA signature `(r, s)` is equally valid as `(r, n − s)`. v2 hashes the signature bytes as the wallet returned them, so a wallet that one day returned the other form would derive other links. v3 and v4 hash `r` and the low form of `s` (`master = sha256("coo:master:v<N>|" ‖ r ‖ s_low)`, `<N>` the version), so both forms derive the same links. Each campaign keeps deriving with the version it was created with: v1 to v3 links are derived exactly as before.
+- v1 to v3 sign the legacy `SignArbitrary` document, which Adena 1.24 and later no longer sign. Their links are still recovered from browser storage or a CSV backup, or with a wallet that still signs that document, and the creator can still close the campaign for a refund (a transaction); the web app says so when Adena refuses the request.
 - The nonce exists only once the campaign is on chain, so a phishing site cannot collect signatures for campaigns that do not exist yet.
 - Campaigns created before nonces keep the account-wide **v1** message, whose signature derives every v1 link and PIN of the account.
 
@@ -66,7 +59,7 @@ It is not a transaction and costs nothing.
 
 ### Pinning the site origin
 
-The message names the site origin, and a different origin derives different links. With `VITE_SITE_ORIGIN` set (recommended in production), link URLs and the message always name the canonical site, and creating, registering and recovering links is **blocked on any other origin** (for example a staging address). This keeps links recoverable on the real domain and makes a lookalike page's request visibly different. Wallets do not verify the origin of a `SignArbitrary` request, so the origin line helps users notice phishing; it does not prevent it.
+The message names the site origin, and a different origin derives different links. With `VITE_SITE_ORIGIN` set (recommended in production), link URLs and the message always name the canonical site, and creating, registering and recovering links is **blocked on any other origin** (for example a staging address). This keeps links recoverable on the real domain and makes a lookalike page's request visibly different. For v1 to v3, wallets did not verify the origin of a `SignArbitrary` request, so the origin line only helped users notice phishing. For v4 the wallet itself binds the requesting page's origin into the signed document, so a signature asked for on another site derives other links.
 
 ### PINs
 

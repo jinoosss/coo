@@ -9,7 +9,7 @@ import { campaignMasterMessage, canonicalMasterFromSignature, keyNonceOption, ma
 import { signOutCreator, startSession, storedSession, useSessionStorage } from './creatorSession';
 import { clearMasters, getMaster, hasMaster } from './masterKey';
 import { MnemonicSigner } from './mnemonicSigner';
-import type { WalletSigner } from './signer';
+import { LegacySignatureUnsupported, type WalletSigner } from './signer';
 
 const REALM = 'gno.land/r/jinoosss/coo';
 const ORIGIN = 'https://coo.example';
@@ -63,6 +63,34 @@ describe('getMaster', () => {
     const alice = await dev('alice');
     const old: WalletSigner = { ...alice, kind: 'adena', label: 'x', getAddress: async () => alice.address, call: alice.call, callMany: alice.callMany, signArbitrary: (d) => alice.signArbitrary(d), signData: (r) => alice.signArbitrary(r.data) };
     await expect(getMaster(old, 'dev', REALM, ORIGIN, campaign(alice.address))).rejects.toThrow(/does not verify/);
+  });
+
+  it('derives a v2 or v3 campaign from its v4 message when the wallet no longer signs the legacy document', async () => {
+    const alice = await dev('alice');
+    const current: WalletSigner = {
+      ...alice, kind: 'adena', label: 'x', getAddress: async () => alice.address, call: alice.call, callMany: alice.callMany, signData: (r) => alice.signData(r),
+      signArbitrary: async () => { throw new LegacySignatureUnsupported(); },
+    };
+    clearMasters();
+    const v4 = await getMaster(alice, 'dev', REALM, ORIGIN, campaign(alice.address, 4));
+    for (const v of [2, 3] as const) {
+      clearMasters();
+      const m = await getMaster(current, 'dev', REALM, ORIGIN, campaign(alice.address, v));
+      // The same campaign and nonce under the v4 rules: recovered the same way on any current wallet.
+      expect(m).toEqual(v4);
+      clearMasters();
+      expect(await getMaster(current, 'dev', REALM, ORIGIN, campaign(alice.address, v))).toEqual(m);
+      // A wallet that still signs the legacy document keeps the campaign's own version.
+      clearMasters();
+      expect(await getMaster(alice, 'dev', REALM, ORIGIN, campaign(alice.address, v))).not.toEqual(m);
+    }
+    // v1 has no nonce of its own: the refusal stands.
+    clearMasters();
+    await expect(getMaster(current, 'dev', REALM, ORIGIN, { id: '5', options: 'pin', creator: alice.address })).rejects.toBeInstanceOf(LegacySignatureUnsupported);
+    // The fallback signature is verified like any other.
+    const mixed: WalletSigner = { ...current, signData: async (r) => (await dev('bob')).signData(r) };
+    clearMasters();
+    await expect(getMaster(mixed, 'dev', REALM, ORIGIN, campaign(alice.address, 3))).rejects.toThrow(/does not verify/);
   });
 
   it('passes on the error of a wallet that no longer signs the legacy document (v1 to v3)', async () => {

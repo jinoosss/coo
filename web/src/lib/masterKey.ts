@@ -5,7 +5,7 @@
 import { t } from '../i18n/core';
 import { SIGN_PURPOSE, verifyArbitrary, verifySignData } from './arbitrary';
 import { campaignMasterMessage, keyScheme, masterForVersion, masterMessage, signsSignData } from './linkKeys';
-import type { WalletSigner } from './signer';
+import { LegacySignatureUnsupported, type WalletSigner } from './signer';
 
 const cache = new Map<string, Uint8Array>();
 
@@ -16,6 +16,13 @@ const cache = new Map<string, Uint8Array>();
  * nonces). v4 signs the gno sign-data format, bound to origin (which must be
  * this page's own) and the link-keys purpose; v1 to v3 sign the legacy
  * document, which a current Adena refuses (LegacySignatureUnsupported).
+ *
+ * When the wallet refuses it, a v2 or v3 campaign derives from the v4
+ * message of the same campaign and nonce instead, signed in the sign-data
+ * format: its new links are made, and later recovered, that way, so a
+ * campaign created before the change still gets links. Links made with the
+ * legacy signature come back only from storage or a CSV backup then. A v1
+ * campaign has no nonce of its own, so its refusal stands.
  *
  * Only the campaign's creator can derive its links: the wallet must be on
  * that account (a link made with another account's key could be registered
@@ -37,20 +44,26 @@ export async function getMaster(
   const key = cacheKey(chainId, realm, origin, address, campaign);
   let m = cache.get(key);
   if (!m) {
-    const msg =
-      scheme.version === 1 ? masterMessage(chainId, realm, address, origin) : campaignMasterMessage(chainId, realm, address, origin, campaign.id, scheme.nonce, scheme.version);
-    let ok: boolean;
-    let sig;
-    if (signsSignData(scheme.version)) {
-      const req = { data: msg, purpose: SIGN_PURPOSE.linkKeys, origin };
-      sig = await signer.signData(req);
-      ok = verifySignData(chainId, address, req, sig);
+    const signDataMaster = async (nonce: string): Promise<Uint8Array> => {
+      const req = { data: campaignMasterMessage(chainId, realm, address, origin, campaign.id, nonce, 4), purpose: SIGN_PURPOSE.linkKeys, origin };
+      const sig = await signer.signData(req);
+      if (!verifySignData(chainId, address, req, sig)) throw new Error(t('error.badKeySignature', { addr: address }));
+      return masterForVersion(4, sig.signature);
+    };
+    if (scheme.version !== 1 && signsSignData(scheme.version)) {
+      m = await signDataMaster(scheme.nonce);
     } else {
-      sig = await signer.signArbitrary(msg);
-      ok = verifyArbitrary(chainId, address, msg, sig);
+      const msg =
+        scheme.version === 1 ? masterMessage(chainId, realm, address, origin) : campaignMasterMessage(chainId, realm, address, origin, campaign.id, scheme.nonce, scheme.version);
+      try {
+        const sig = await signer.signArbitrary(msg);
+        if (!verifyArbitrary(chainId, address, msg, sig)) throw new Error(t('error.badKeySignature', { addr: address }));
+        m = masterForVersion(scheme.version, sig.signature);
+      } catch (e) {
+        if (!(e instanceof LegacySignatureUnsupported) || scheme.version === 1) throw e;
+        m = await signDataMaster(scheme.nonce);
+      }
     }
-    if (!ok) throw new Error(t('error.badKeySignature', { addr: address }));
-    m = masterForVersion(scheme.version, sig.signature);
     cache.set(key, m);
   }
   return m;

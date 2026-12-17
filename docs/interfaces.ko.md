@@ -18,7 +18,7 @@
   - 여기서 `secret`은 base64url `#k=` 값의 43자 텍스트가 아니라 그것을 디코딩한 32바이트 원본이다. 카드와 seal의 HMAC 키도 같은 32바이트를 쓴다.
 - 결정적 링크 키(웹 `src/lib/linkKeys.ts`):
   - 생성자 지갑이 아래 메시지에 Adena `SignArbitrary`로 서명한다. 서명은 RFC 6979라서 같은 키로 서명하면 결과가 항상 같다.
-  - v4는 gno sign-data 형식(Adena 1.24 이상, tm2 `std.SignDataPayload`)으로 서명한다. 서명되는 `sign/MsgSignData`에는 텍스트 그대로, 지갑이 브라우저에서 읽은 요청 페이지의 origin, purpose `coo/link-keys`가 들어간다. v1~v3는 이전 문서(텍스트를 base64로, origin과 purpose 없음)에 서명하는데, Adena 1.24 이상은 이 문서에 서명하지 않는다. 그래서 v1~v3 링크는 브라우저 저장소나 CSV 백업, 또는 그 문서에 아직 서명하는 지갑으로만 복구된다.
+  - v4는 gno sign-data 형식(Adena 1.24 이상, tm2 `std.SignDataPayload`)으로 서명한다. 서명되는 `sign/MsgSignData`에는 텍스트 그대로, 지갑이 브라우저에서 읽은 요청 페이지의 origin, purpose `coo/link-keys`가 들어간다. v1~v3는 이전 문서(텍스트를 base64로, origin과 purpose 없음)에 서명하는데, Adena 1.24 이상은 이 문서에 서명하지 않는다. 지갑이 거절하면 v2·v3 캠페인은 같은 캠페인과 nonce의 v4 메시지에 sign-data로 서명해 v4 master로 대신 유도한다. 그래서 변경 전에 만든 캠페인도 링크를 만들 수 있고, 그 링크는 같은 방식으로 복구된다. 이전 서명으로 만든 링크와 v1 캠페인의 모든 링크는 그때 브라우저 저장소나 CSV 백업, 또는 이전 문서에 아직 서명하는 지갑으로만 복구된다.
   - **v4(캠페인별, 새 캠페인의 기본값)**: v3와 같되 옵션은 `k4=<hex 32자>`, 메시지는 아래 한 줄이다(sign-data 형식에서 Ledger가 줄바꿈에 서명하지 못하므로 한 줄로 쓴다). 지갑이 서명 문서에 페이지의 origin을 넣으므로, 다른 사이트가 요청해 받은 서명으로는 다른 링크가 유도된다.
 
     ```

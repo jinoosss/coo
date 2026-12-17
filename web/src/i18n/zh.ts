@@ -11,6 +11,7 @@ export const zh: Messages = {
   'footer.tagline': 'Coo · gno.land 上的链接礼物',
   'footer.chain': '链',
   'footer.realm': '合约',
+  'footer.docs': '文档',
   'flock.on': '藏起鸽子',
   'flock.off': '放飞鸽子',
   'sound.on': '关闭咕咕声',

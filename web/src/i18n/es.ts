@@ -11,6 +11,7 @@ export const es: Messages = {
   'footer.tagline': 'Coo · regalos con enlace en gno.land',
   'footer.chain': 'cadena',
   'footer.realm': 'realm',
+  'footer.docs': 'Documentación',
   'flock.on': 'Ocultar las palomas',
   'flock.off': 'Dejar volar a las palomas',
   'sound.on': 'Silenciar el arrullo',

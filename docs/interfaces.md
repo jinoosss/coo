@@ -18,7 +18,14 @@ These are the agreements the contract, the keeper and the web app keep together.
   - Here `secret` is the 32 raw bytes decoded from the base64url `#k=` value, not its 43-character text; the same raw bytes key the card and seal HMACs.
 - Deterministic link keys (web `src/lib/linkKeys.ts`):
   - The creator's wallet signs the message below with Adena `SignArbitrary`. Signatures follow RFC 6979, so the same key always gives the same signature.
-  - **v3 (per campaign, the default for new campaigns)**: when the web app creates a campaign, it puts a 128-bit random nonce in the option `k3=<32 hex characters>`. That campaign's links are derived from the signature of the v2 message below with its first line `Coo link keys v3` (and `nonce: <k3 nonce>`). A leaked signature exposes only that one campaign. The nonce is known only after the campaign exists, so a phishing site cannot collect signatures for future campaigns in advance. The cost is one signature per campaign. Unlike v2, the master does not depend on which of the two valid forms of an ECDSA signature the wallet returns (see the master below).
+  - v4 signs in the gno sign-data format (Adena 1.24 and later, tm2 `std.SignDataPayload`): the signed `sign/MsgSignData` holds the text itself, the origin of the requesting page as the wallet takes it from the browser, and the purpose `coo/link-keys`. v1 to v3 sign the legacy document (the text in base64, no origin or purpose), which Adena 1.24 and later refuse: their links are recovered from browser storage or a CSV backup, or with a wallet that still signs that document.
+  - **v4 (per campaign, the default for new campaigns)**: as v3, with the option `k4=<32 hex characters>` and the one-line message below (one line because Ledger signs no line break in the sign-data format). The wallet binds the page's origin into the signed document, so a signature requested by another site derives other links.
+
+    ```
+    Coo link keys v4 for campaign #<campaignId> on <web origin> (chain <chainId>, realm <realm>, account <creator address>, nonce <k4 nonce>). Sign only on <web origin>: this signature unlocks the gift links of campaign #<campaignId>, so never sign it for another site. It is not a transaction and costs nothing.
+    ```
+
+  - **v3 (per campaign, campaigns with the `k3` option)**: when the web app creates a campaign, it puts a 128-bit random nonce in the option `k3=<32 hex characters>`. That campaign's links are derived from the signature of the v2 message below with its first line `Coo link keys v3` (and `nonce: <k3 nonce>`). A leaked signature exposes only that one campaign. The nonce is known only after the campaign exists, so a phishing site cannot collect signatures for future campaigns in advance. The cost is one signature per campaign. Unlike v2, the master does not depend on which of the two valid forms of an ECDSA signature the wallet returns (see the master below).
   - **v2 (per campaign, campaigns with the `k2` option)**: as v3, with the option `k2=<32 hex characters>` and the message below. Campaigns created with it keep deriving this way.
 
     ```
@@ -47,11 +54,11 @@ These are the agreements the contract, the keeper and the web app keep together.
     It is not a transaction and costs nothing.
     ```
 
-  - A campaign's version is read from its options: `k3=` (v3) first, then `k2=` (v2), else v1. A campaign always derives with the version it was created with, so existing links are recovered the same way.
-  - **Anyone who holds a v1 signature can make every v1 link and PIN of that account** (a v2 or v3 signature, only that one campaign). So the message includes the site origin and warns not to sign it on another site. A different origin derives different links. When you move to another domain, back up the links as CSV from the old origin.
+  - A campaign's version is read from its options: `k4=` (v4) first, then `k3=` (v3), then `k2=` (v2), else v1. A campaign always derives with the version it was created with, so existing links are recovered the same way.
+  - **Anyone who holds a v1 signature can make every v1 link and PIN of that account** (a v2 to v4 signature, only that one campaign). So the message includes the site origin and warns not to sign it on another site. A different origin derives different links. When you move to another domain, back up the links as CSV from the old origin.
   - The signature (64-byte compact secp256k1 `r ‖ s`) gives the following values, in order.
     - v1 and v2: `master = sha256(signature bytes)`, the bytes exactly as the wallet returned them.
-    - v3: `master = sha256("coo:master:v3|" ‖ r ‖ s')`, where `s'` is `s` in its low form (`s' = n − s` when `s > n/2`, `n` the secp256k1 order). `(r, s)` and `(r, n − s)` are both valid signatures of the same message, so a wallet returning either form derives the same links.
+    - v3 and v4: `master = sha256("coo:master:v<N>|" ‖ r ‖ s')` with `<N>` the version (`3` or `4`), where `s'` is `s` in its low form (`s' = n − s` when `s > n/2`, `n` the secp256k1 order). `(r, s)` and `(r, n − s)` are both valid signatures of the same message, so a wallet returning either form derives the same links.
     - `secret_i = HMAC-SHA256(master, "coo:link:v1|<campaignId>|<i>")`
     - `pin_i`: the first 8 bytes of `HMAC-SHA256(master, "coo:pin:v1|<campaignId>|<i>")` read as an integer, `mod 10^6` (6 digits, zero-padded).
   - If browser storage is lost, signing again with the same wallet derives the range `i = 0…linkCount+25`, matches it against the public keys on chain and recovers the links.
@@ -530,7 +537,7 @@ Keeper relay status:
 
 Creator sign-in:
 
-- Only the campaign creator's wallet opens the manage and print pages. When the wallet signs a sign-in message (no fee, nothing is sent), they stay open for 24 hours. Right after creating a campaign, the signature of the creation tx stands in for it.
+- Only the campaign creator's wallet opens the manage and print pages. When the wallet signs a sign-in message (no fee, nothing is sent; one line, in the sign-data format with the purpose `coo/sign-in`), they stay open for 24 hours. Right after creating a campaign, the signature of the creation tx stands in for it.
 - The session is bound to the connection of one account. Switching accounts or disconnecting ends it. Signing out ends it and also forgets the link master keys the page holds in memory.
 - It is a UX convenience. The realm decides permissions by the tx signer.
 

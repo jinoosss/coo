@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { config } from '../config';
 import { t } from '../i18n/core';
-import { verifyArbitrary } from '../lib/arbitrary';
+import { SIGN_PURPOSE, verifySignData } from '../lib/arbitrary';
 import { creatorSessionMessage, newSessionNonce, SESSION_MS, sessionValid, signOutCreator, startSession, storedSession, subscribeSession } from '../lib/creatorSession';
 import { useWallet } from './WalletContext';
 
@@ -44,8 +44,9 @@ export function useCreatorSession(): CreatorSessionState {
       expiresAt: issuedAt + SESSION_MS,
       nonce: newSessionNonce(),
     });
-    const sig = await signer.signArbitrary(message);
-    if (!verifyArbitrary(config.chainId, account, message, sig)) throw new Error(t('creator.badSignature', { addr: account }));
+    const req = { data: message, purpose: SIGN_PURPOSE.signIn, origin: location.origin };
+    const sig = await signer.signData(req);
+    if (!verifySignData(config.chainId, account, req, sig)) throw new Error(t('creator.badSignature', { addr: account }));
     startSession(config.chainId, config.realm, account, 'signature', issuedAt);
     setNow(Date.now());
   }, [wallet.signer]);

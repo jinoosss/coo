@@ -31,7 +31,7 @@ import { sendSized } from '../src/lib/txGas';
 
 const RPC = process.env.COO_RPC_URL ?? 'http://127.0.0.1:26657';
 const CHAIN = process.env.COO_CHAIN_ID ?? 'dev';
-const REALM = process.env.COO_REALM ?? 'gno.land/r/jinoosss/coo';
+const REALM = process.env.COO_REALM ?? 'gno.land/r/nym-pigeon999/rc2/coo';
 const KEEPER = process.env.COO_KEEPER_URL ?? 'http://127.0.0.1:8095';
 const FOO = 'gno.land/r/demo/defi/foo20.FOO';
 
@@ -311,13 +311,13 @@ describe('coo v2 e2e', () => {
     expect(res.amount).toBe('100000');
   }, 120_000);
 
-  it('v3 link keys (new campaigns): the campaign nonce in k3, the master independent of the signature form', async () => {
+  it('v4 link keys (new campaigns): the campaign nonce in k4, signed in the sign-data format', async () => {
     const alice = await signer('alice');
     const info = await keeper.info();
     const nonce = newKeyNonce();
     const options = keyNonceOption(nonce);
-    expect(options).toBe(`k3=${nonce}`);
-    const id = await create(alice, { title: 'v3 keys', asset: 'ugnot', mode: 'fixed', pot: 100_000n, maxClaims: 1, options });
+    expect(options).toBe(`k4=${nonce}`);
+    const id = await create(alice, { title: 'v4 keys', asset: 'ugnot', mode: 'fixed', pot: 100_000n, maxClaims: 1, options });
     const c = (await coo.campaign(id))!;
     const origin = 'http://localhost:5175';
     clearMasters();

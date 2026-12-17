@@ -2,7 +2,7 @@ import type { Messages } from './en';
 
 /** Spanish messages. */
 export const es: Messages = {
-  'meta.title': 'Coo — envía regalos con un enlace',
+  'meta.title': 'Coo — regalos de GNOT y GRC20 con un enlace en gno.land',
   'lang.label': 'Idioma',
 
   // Layout

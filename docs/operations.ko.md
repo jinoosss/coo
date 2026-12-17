@@ -238,5 +238,6 @@ dev 체인은 이를 허용한다(일부는 경고를 남긴다). 어느 체인�
 
 - `web/dist`에 정적 파일이 생긴다. `index.html`, `/assets` 아래의 내용 해시 파일, public 파일이다. source map은 만들지 않는다.
 - `web/dist/_headers`에는 함께 내줄 응답 헤더가 있다. `web/public/_headers`에서 온 `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `nosniff`, `no-referrer`, HSTS, `Permissions-Policy`, `/assets`의 긴 캐시, 그리고 빌드가 `VITE_RPC_URL`과 `VITE_KEEPER_URL`로 채우는 Content-Security-Policy(사이트용 하나, Cloudflare Turnstile도 허용하는 claim 화면 `/c/*`용 하나)다.
+- 검색 엔진은 메인넷 빌드(`VITE_CHAIN_ID=gnoland-1`)만 색인한다. 다른 체인용 빌드는 `_headers`에서 모든 페이지에 `X-Robots-Tag: noindex, nofollow`를 더한다. 어느 체인에서든 claim 화면(`/c/*`)과 캠페인의 관리·인쇄 화면은 이 헤더와 함께 나간다. `web/dist/robots.txt`는 크롤링을 허용해 크롤러가 이 헤더를 읽게 한다. `VITE_SITE_ORIGIN`을 설정한 메인넷 빌드는 `web/dist/sitemap.xml`(홈 화면)도 만들고 robots.txt에 그 위치를 적는다.
 - 모르는 경로(`/c/<id>` 같은 클라이언트 경로)에는 `index.html`을 내주고, `_headers`의 헤더를 함께 보낸다. `_headers` 형식을 읽지 않는 정적 호스트는 같은 헤더를 직접 설정해야 한다.
 - 릴리스 뒤 claim 화면과 생성 화면을 열어 브라우저 콘솔에 Content-Security-Policy 오류가 없는지 확인한다.

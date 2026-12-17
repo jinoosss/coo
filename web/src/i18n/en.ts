@@ -1,6 +1,6 @@
 /** English messages: the source dictionary. Placeholders are `{name}`. */
 export const en = {
-  'meta.title': 'Coo — send gifts with a link',
+  'meta.title': 'Coo — GNOT & GRC20 gift links on gno.land',
   'lang.label': 'Language',
 
   // Layout

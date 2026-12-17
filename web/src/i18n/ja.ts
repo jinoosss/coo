@@ -2,7 +2,7 @@ import type { Messages } from './en';
 
 /** Japanese messages. */
 export const ja: Messages = {
-  'meta.title': 'Coo — リンクでギフトを贈ろう',
+  'meta.title': 'Coo — gno.land で GNOT・GRC20 をリンクで贈ろう',
   'lang.label': '言語',
 
   // Layout

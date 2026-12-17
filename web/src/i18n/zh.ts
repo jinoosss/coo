@@ -2,7 +2,7 @@ import type { Messages } from './en';
 
 /** Simplified Chinese messages. */
 export const zh: Messages = {
-  'meta.title': 'Coo — 用链接发送礼物',
+  'meta.title': 'Coo — 在 gno.land 用链接发送 GNOT·GRC20 礼物',
   'lang.label': '语言',
 
   // Layout

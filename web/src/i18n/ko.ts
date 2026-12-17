@@ -2,7 +2,7 @@ import type { Messages } from './en';
 
 /** Korean messages. */
 export const ko: Messages = {
-  'meta.title': 'Coo — 링크로 보내는 선물',
+  'meta.title': 'Coo — gno.land GNOT·GRC20 링크 선물',
   'lang.label': '언어',
 
   // Layout

@@ -9,6 +9,7 @@ export const en = {
   'footer.tagline': 'Coo · link gifts on gno.land',
   'footer.chain': 'chain',
   'footer.realm': 'realm',
+  'footer.docs': 'Docs',
   'flock.on': 'Hide the pigeons',
   'flock.off': 'Let the pigeons fly',
   'sound.on': 'Mute the coo',
